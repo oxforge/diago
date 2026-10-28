@@ -6,10 +6,12 @@
     "ActorSpec": {
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "description": "Text shown in the actor's header (its box, or under its figure). A \\n starts a new line."
         },
         "kind": {
@@ -67,13 +69,15 @@
           "items": {
             "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "sections": {
           "items": {
             "$ref": "#/$defs/FragmentSectionSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         }
       },
       "additionalProperties": false,
@@ -115,6 +119,14 @@
                 ]
               }
             ]
+          },
+          "properties": {
+            "from": {
+              "minLength": 1
+            },
+            "to": {
+              "minLength": 1
+            }
           },
           "required": [
             "from",
@@ -196,6 +208,11 @@
               }
             ]
           },
+          "properties": {
+            "note": {
+              "minLength": 1
+            }
+          },
           "required": [
             "note",
             "actors"
@@ -243,6 +260,7 @@
             "type": "string"
           },
           "type": "array",
+          "minItems": 1,
           "description": "The actors a note lies on: one or two for over (spanning both), exactly one for left and right."
         },
         "place": {
@@ -261,7 +279,8 @@
     "SequenceSpec": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "title": {
           "type": "string",
@@ -271,7 +290,8 @@
           "items": {
             "$ref": "#/$defs/ActorSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "interactions": {
           "items": {

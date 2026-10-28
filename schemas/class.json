@@ -7,6 +7,7 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
@@ -49,7 +50,8 @@
     "ClassSpec": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "title": {
           "type": "string",
@@ -80,7 +82,8 @@
           "items": {
             "$ref": "#/$defs/ClassNodeSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "relations": {
           "items": {
@@ -125,10 +128,12 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "description": "Title shown at the top of the group. A \\n starts a new line."
         },
         "contains": {
@@ -161,7 +166,8 @@
           ]
         },
         "text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "static": {
           "type": "boolean"
@@ -180,13 +186,16 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Optional stable identifier. Keep ids stable across edits because diffs and layout anchoring key on them. Defaults to from-\u003eto#n over the endpoints as written."
         },
         "from": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "to": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "kind": {
           "type": "string",

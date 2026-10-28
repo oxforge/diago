@@ -11,11 +11,11 @@ import (
 
 // ClassSpec is the JSON-tagged input struct for class diagram specs.
 type ClassSpec struct {
-	Type         string            `json:"type"`
+	Type         string            `json:"type" jsonschema:"minLength=1"`
 	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram. A \\n starts a new line."`
 	Theme        string            `json:"theme,omitempty" jsonschema:"enum=default,enum=dark,enum=midnight,enum=sketch,description=Theme the render uses unless the -theme flag overrides it. Defaults to the default theme."`
 	Direction    string            `json:"direction,omitempty" jsonschema:"enum=DOWN,enum=UP,enum=RIGHT,enum=LEFT,enum=AUTO,description=Layout direction. Defaults to DOWN."`
-	Classes      []ClassNodeSpec   `json:"classes"`
+	Classes      []ClassNodeSpec   `json:"classes" jsonschema:"minItems=1"`
 	Relations    []RelationSpec    `json:"relations,omitempty"`
 	Packages     []GroupSpec       `json:"packages,omitempty" jsonschema:"description=Packages group classes like flow groups: contains holds class ids or package ids (max 3 levels deep)."`
 	Legend       bool              `json:"legend,omitempty" jsonschema:"description=Render a legend row per relation kind present in the diagram."`
@@ -25,7 +25,7 @@ type ClassSpec struct {
 
 // ClassNodeSpec is the JSON representation of a class.
 type ClassNodeSpec struct {
-	ID         string       `json:"id" jsonschema:"description=Unique id. It must not contain -> or end in @ followed by digits."`
+	ID         string       `json:"id" jsonschema:"minLength=1,description=Unique id. It must not contain -> or end in @ followed by digits."`
 	Label      string       `json:"label,omitempty" jsonschema:"description=Class name. Defaults to the id."`
 	Stereotype string       `json:"stereotype,omitempty" jsonschema:"description=Rendered as «stereotype» above the name; abstract also italicises the name."`
 	TypeParams []string     `json:"type_params,omitempty" jsonschema:"description=Generic parameters. Rendered after the class name as a comma-separated list inside angle brackets."`
@@ -37,16 +37,16 @@ type ClassNodeSpec struct {
 // MemberSpec is one attribute or method.
 type MemberSpec struct {
 	Visibility string `json:"visibility,omitempty" jsonschema:"enum=+,enum=-,enum=#,enum=~"`
-	Text       string `json:"text"`
+	Text       string `json:"text" jsonschema:"minLength=1"`
 	Static     bool   `json:"static,omitempty"`
 	Abstract   bool   `json:"abstract,omitempty"`
 }
 
 // RelationSpec is the JSON representation of a relation between classes.
 type RelationSpec struct {
-	ID       *string `json:"id,omitempty" jsonschema:"description=Optional stable identifier. Keep ids stable across edits because diffs and layout anchoring key on them. Defaults to from->to#n over the endpoints as written."`
-	From     string  `json:"from"`
-	To       string  `json:"to"`
+	ID       *string `json:"id,omitempty" jsonschema:"minLength=1,description=Optional stable identifier. Keep ids stable across edits because diffs and layout anchoring key on them. Defaults to from->to#n over the endpoints as written."`
+	From     string  `json:"from" jsonschema:"minLength=1"`
+	To       string  `json:"to" jsonschema:"minLength=1"`
 	Kind     string  `json:"kind,omitempty" jsonschema:"enum=association,enum=inheritance,enum=realization,enum=dependency,enum=aggregation,enum=composition,description=Relation kind. Defaults to association. For inheritance and realization from is the subtype and to is the supertype or interface."`
 	Label    string  `json:"label,omitempty" jsonschema:"description=Text shown beside the relation. A \\n starts a new line."`
 	FromCard string  `json:"from_card,omitempty" jsonschema:"description=Cardinality at the from end. Examples: 1 or 0..*. A \\n starts a new line."`

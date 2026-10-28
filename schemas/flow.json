@@ -7,13 +7,16 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Optional stable identifier. Keep ids stable across edits because diffs and layout anchoring key on them. Defaults to from-\u003eto#n where n is the edge's ordinal among edges with the same endpoints in spec order."
         },
         "from": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "to": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "label": {
           "type": "string",
@@ -56,7 +59,8 @@
     "FlowSpec": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "title": {
           "type": "string",
@@ -87,7 +91,8 @@
           "items": {
             "$ref": "#/$defs/NodeSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "edges": {
           "items": {
@@ -120,10 +125,12 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "description": "Title shown at the top of the group. A \\n starts a new line."
         },
         "contains": {
@@ -148,10 +155,12 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "description": "Text shown in the node. A \\n starts a new line; without one a long label wraps."
         },
         "shape": {

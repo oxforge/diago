@@ -22,12 +22,25 @@ var optionalProperties = map[string][]string{
 // JSONSchemaExtend makes a sequence step either a message, which needs from
 // and to and sets none of a note's fields, or a note, which needs its text
 // and its actors and sets none of a message's: the schema takes one or the
-// other, never both, as validation does (SQ3).
+// other, never both, as validation does (SQ3). A message's from and to and
+// a note's text must not be empty in that alternative only: in the other
+// one an empty value reads as unset.
 func (InteractionSpec) JSONSchemaExtend(s *jsonschema.Schema) {
 	s.OneOf = []*jsonschema.Schema{
-		{Required: []string{"from", "to"}, Not: setsAny(s, "note", "actors", "place")},
-		{Required: []string{"note", "actors"}, Not: setsAny(s, "from", "to", "label", "style", "color", "activate", "deactivate")},
+		notEmpty(&jsonschema.Schema{Required: []string{"from", "to"}, Not: setsAny(s, "note", "actors", "place")}, "from", "to"),
+		notEmpty(&jsonschema.Schema{Required: []string{"note", "actors"}, Not: setsAny(s, "from", "to", "label", "style", "color", "activate", "deactivate")}, "note"),
 	}
+}
+
+// notEmpty returns alt with each of the string keys, when set, required to
+// hold at least one character.
+func notEmpty(alt *jsonschema.Schema, keys ...string) *jsonschema.Schema {
+	one := uint64(1)
+	alt.Properties = jsonschema.NewProperties()
+	for _, key := range keys {
+		alt.Properties.Set(key, &jsonschema.Schema{MinLength: &one})
+	}
+	return alt
 }
 
 // setsAny is a schema an object matches when it sets any of the keys of
