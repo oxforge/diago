@@ -96,31 +96,74 @@ func TestSequence_ArrowsAndActivations(t *testing.T) {
 	assert.Empty(t, reports)
 }
 
-func TestSequence_NotesFold(t *testing.T) {
-	// notes: over one, over two, left of, right of: all fold onto the
-	// nearest preceding message in the same block
-	spec, reports := parseSeq(t, "A->>B: x\nNote over A: one\nNote over A,B: both\nNote left of A: l\nNote right of B: r")
-	assert.Len(t, spec.Interactions, 1)
-	assert.Equal(t, "x (note: one) (note: both) (note: l) (note: r)", spec.Interactions[0].Label)
+// note is a note step on actors, at place ("" for over, the default).
+func note(text, place string, actors ...string) schema.InteractionSpec {
+	return schema.InteractionSpec{Note: text, Actors: actors, Place: place}
+}
+
+// SQ3: a Mermaid note translates to a note step of its own, in timeline
+// order among the messages, and reports nothing: no "note folded" line,
+// and its text is in no message's label. The control: the same source
+// without the note reports nothing either.
+func TestTranslate_NotesWithoutALossyReport(t *testing.T) {
+	res, err := Parse([]byte("sequenceDiagram\n    participant A\n    participant B\n    A->>B: ping\n    B-->>A: pong\n"))
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports, "the control has no note and no report")
+
+	src, err := os.ReadFile(filepath.Join("testdata", "notes.mmd"))
+	require.NoError(t, err)
+	res, err = Parse(src)
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports, "a note reports nothing")
+	requireValid(t, res.Kind, res.JSON)
+	var spec schema.SequenceSpec
+	require.NoError(t, json.Unmarshal(res.JSON, &spec))
+	assert.Equal(t, []schema.InteractionSpec{msg("A", "B", "ping", ""), note("checks the cache", "right", "B"), msg("B", "A", "pong", "dashed")},
+		spec.Interactions)
+	assert.NotContains(t, string(res.JSON), "(note:", "no message label carries the note")
+	d, err := schema.ParseSequence(res.JSON)
+	require.NoError(t, err)
+	assert.True(t, d.Interactions[1].IsNote(), "the spec draws a note")
+}
+
+// Every note placement translates: over one actor or two, as written,
+// left of and right of one, the keyword in either case; a note before any
+// message is kept, and an actor a note names alone is declared. A note
+// counts in its blocks' ranges, so a block holding only a note is kept,
+// over the note's actors, and a note in a branch widens it. A note over
+// one actor twice is over it once; an empty note, which diago cannot
+// draw, is dropped with a report.
+func TestSequence_Notes(t *testing.T) {
+	spec, reports := parseSeq(t, "Note over A: early\nA->>B: x\nNote over B , A: both\nnote left of A: l\nNote right of C: r\nNote over B,B: once")
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.ActorSpec{actor("A", "A"), actor("B", "B"), actor("C", "C")}, spec.Actors)
+	assert.Equal(t, []schema.InteractionSpec{
+		note("early", "", "A"), msg("A", "B", "x", ""), note("both", "", "B", "A"), note("l", "left", "A"),
+		note("r", "right", "C"), note("once", "", "B"),
+	}, spec.Interactions)
+
+	spec, reports = parseSeq(t, "A->>B: x\nloop wait\n  Note over B: thinking\nend\nalt a\n  A->>B: y\n  Note left of A: n\nelse b\n  Note right of C: m\nend")
+	assert.Empty(t, reports, "no block is empty")
+	assert.Equal(t, []schema.FragmentSpec{
+		{Type: "loop", Over: []string{"B"}, Sections: []schema.FragmentSectionSpec{section("wait", 1, 1)}},
+		{Type: "alt", Over: []string{"A", "B", "C"}, Sections: []schema.FragmentSectionSpec{section("a", 2, 3), section("b", 4, 4)}},
+	}, spec.Fragments)
+
+	spec, reports = parseSeq(t, "A->>B: x\nNote over A:\nopt maybe\n  Note over B:   \nend")
+	assert.Equal(t, []schema.InteractionSpec{msg("A", "B", "x", "")}, spec.Interactions)
+	assert.Empty(t, spec.Fragments)
 	assert.Equal(t, []Report{
-		{3, `note folded into "x"`},
-		{4, `note folded into "x (note: one)"`},
-		{5, `note folded into "x (note: one) (note: both)"`},
-		{6, `note folded into "x (note: one) (note: both) (note: l)"`},
+		{3, "empty note dropped"},
+		{4, `empty "opt" block dropped`},
+		{5, "empty note dropped"},
 	}, reports)
-	// a note before any message in its block is dropped
-	_, reports = parseSeq(t, "Note over A: early\nA->>B: x\nloop l\n  Note over A: first\n  A->>B: y\nend")
-	assert.Equal(t, []Report{
-		{2, "note dropped, no preceding message in its block"},
-		{5, "note dropped, no preceding message in its block"},
-	}, reports)
-	// inside a nested branch the note folds onto that branch's last message
-	spec, _ = parseSeq(t, "A->>B: outer\nalt a\n  A->>B: inner\n  Note over B: n\nelse b\n  Note over B: m\nend")
-	assert.Equal(t, "outer", spec.Interactions[0].Label)
-	assert.Equal(t, "inner (note: n)", spec.Interactions[1].Label)
-	// a note on an unlabeled message
-	spec, _ = parseSeq(t, "A->>B:\nNote over A: n")
-	assert.Equal(t, "(note: n)", spec.Interactions[0].Label)
+
+	pe := errOf(t, "sequenceDiagram\nA->>B: x\nNote left of A,B: two")
+	assert.Equal(t, 3, pe.Line)
+	assert.Equal(t, `a note left of an actor takes one actor, got "A,B"`, pe.Message)
+	pe = errOf(t, "sequenceDiagram\nNote right of A,A: one")
+	assert.Equal(t, 2, pe.Line)
+	assert.Equal(t, `a note right of an actor takes one actor, got "A,A"`, pe.Message)
 }
 
 func TestSequence_Blocks(t *testing.T) {

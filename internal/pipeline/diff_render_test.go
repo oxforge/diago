@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -237,6 +238,104 @@ func TestRenderDiff_SequenceTextPrefixesAndLegend(t *testing.T) {
 	}, strings.Split(strings.TrimRight(legend, "\n"), "\n"))
 }
 
+// noteDiffBefore and noteDiffAfter differ in three notes, every other
+// step the same: the note right of Server changes its text (interaction
+// 1), a note over Client is removed (2) and a note left of Queue added
+// (3).
+const (
+	noteDiffBefore = `{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server"},{"id":"q","label":"Queue"}],
+ "interactions":[{"from":"c","to":"s","label":"submit"},{"note":"checks cache","actors":["s"],"place":"right"},
+  {"note":"waits","actors":["c"]},{"from":"s","to":"q","label":"enqueue"}]}`
+	noteDiffAfter = `{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"s","label":"Server"},{"id":"q","label":"Queue"}],
+ "interactions":[{"from":"c","to":"s","label":"submit"},{"note":"checks the cache","actors":["s"],"place":"right"},
+  {"note":"queued","actors":["q"],"place":"left"},{"from":"s","to":"q","label":"enqueue"}]}`
+)
+
+// SQ3: a diff carries each note's status by its union index into every
+// format: the SVG classes its note group, the text art stamps its text and
+// dashes the removed note's box, the exports paint its cell, and every
+// change list words it. The control: the unchanged messages stay dimmed.
+func TestRenderDiff_SequenceNotes(t *testing.T) {
+	render := func(format string) string {
+		t.Helper()
+		out, err := RenderDiff(context.Background(), []byte(noteDiffBefore), []byte(noteDiffAfter), DiffOptions{Format: format})
+		require.NoError(t, err)
+		return string(out)
+	}
+	legend := []string{
+		`added: note left of Queue "queued"`,
+		`removed: note over Client "waits"`,
+		`changed: note right of Server: note "checks cache" → "checks the cache"`,
+	}
+
+	t.Run("svg", func(t *testing.T) {
+		s := render("svg")
+		assert.Contains(t, s, `<g id="interaction-0" class="dimmed">`, "the control")
+		assert.Contains(t, s, `<g id="interaction-1" class="changed">`)
+		assert.Contains(t, s, `<g id="interaction-2" class="removed">`)
+		assert.Contains(t, s, `<g id="interaction-3" class="added">`)
+		assert.Contains(t, s, `<g id="interaction-4" class="dimmed">`, "the control")
+		for _, l := range legend {
+			assert.Contains(t, s, strings.ReplaceAll(l, `"`, "&quot;"))
+		}
+	})
+	t.Run("text", func(t *testing.T) {
+		art, foot, found := strings.Cut(render("text"), "\n\n")
+		require.True(t, found)
+		for _, want := range []string{"~ checks the cache", "- waits", "+ queued"} {
+			assert.Contains(t, art, want)
+		}
+		assert.Equal(t, legend, strings.Split(strings.TrimRight(foot, "\n"), "\n"))
+		var removed string
+		for _, row := range strings.Split(art, "\n") {
+			if strings.Contains(row, "- waits") {
+				removed = row
+			}
+		}
+		assert.Contains(t, removed, "╎", "the removed note's sides are dashed: %q", removed)
+	})
+	th, err := resolveTheme("default")
+	require.NoError(t, err)
+	stroke := map[int]string{1: th.Diff.Changed, 2: th.Diff.Removed, 3: th.Diff.Added}
+	t.Run("drawio", func(t *testing.T) {
+		s := render("drawio")
+		for i, want := range stroke {
+			cell := cellStyle(t, s, "note#"+strconv.Itoa(i))
+			assert.Contains(t, cell, "shape=note;")
+			assert.Contains(t, cell, "strokeColor="+want+";", "note#%d", i)
+		}
+		assert.Contains(t, s, `value="checks the cache"`)
+	})
+	t.Run("excalidraw", func(t *testing.T) {
+		var doc struct {
+			Elements []struct {
+				ID, Type, Text, StrokeColor string
+			} `json:"elements"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(render("excalidraw")), &doc))
+		got := map[string]string{}
+		for _, el := range doc.Elements {
+			got[el.ID] = el.Type + " " + el.StrokeColor + " " + el.Text
+		}
+		for i, want := range stroke {
+			id := "note#" + strconv.Itoa(i)
+			assert.Equal(t, "rectangle "+want+" ", got[id], id)
+		}
+		assert.Equal(t, "text "+th.Diff.Changed+" checks the cache", got["note#1/text"])
+	})
+}
+
+// cellStyle is the style of the draw.io cell id in an exported file.
+func cellStyle(t *testing.T, file, id string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(file, `id="`+id+`"`)
+	require.True(t, found, "no cell %s", id)
+	_, rest, found = strings.Cut(rest, `style="`)
+	require.True(t, found, "cell %s has no style", id)
+	style, _, _ := strings.Cut(rest, `"`)
+	return style
+}
+
 func TestRenderDiff_SequenceIdenticalHasNoLegend(t *testing.T) {
 	v1 := example(t, "sequence-checkout-v1.json")
 	out, err := RenderDiff(context.Background(), v1, v1, DiffOptions{Format: "text"})
@@ -317,7 +416,8 @@ func TestRenderDiff_TextDropsALeadingMarkAfterTheStatusPrefix(t *testing.T) {
 	t.Run("sequence", func(t *testing.T) {
 		before := []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`)
 		after := []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"` + mark + `svc"}],` +
-			`"interactions":[{"from":"a","to":"b","label":"hi"},{"from":"b","to":"c","label":"` + mark + `call"}],` +
+			`"interactions":[{"from":"a","to":"b","label":"hi"},{"from":"b","to":"c","label":"` + mark + `call"},` +
+			`{"note":"` + mark + `waits","actors":["a"]}],` +
 			`"fragments":[{"type":"opt","over":["b","c"],"sections":[{"label":"` + mark + `ok","start":1,"end":1}]}]}`)
 		out, err := RenderDiff(context.Background(), before, after, DiffOptions{Format: "text"})
 		require.NoError(t, err)
@@ -325,6 +425,7 @@ func TestRenderDiff_TextDropsALeadingMarkAfterTheStatusPrefix(t *testing.T) {
 		assert.Contains(t, art, "+ svc", art)
 		assert.Contains(t, art, "+ call", art)
 		assert.Contains(t, art, "[+ ok]", art)
+		assert.Contains(t, art, "+ waits", art)
 		assert.NotContains(t, art, mark)
 	})
 }

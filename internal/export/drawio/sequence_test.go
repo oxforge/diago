@@ -256,19 +256,23 @@ func TestExportSequence_Deterministic(t *testing.T) {
 
 func TestExportSequence_EveryCellIDIsUnique(t *testing.T) {
 	th := themetest.Default()
-	ps := laidOut(t, loginSpec, th)
-	ps.Title = "Login"
-	var file mxFile
-	require.NoError(t, xml.Unmarshal(ExportSequence(ps, th, nil), &file))
-	ids := map[string]bool{}
-	for _, c := range file.Diagram.GraphModel.Root.Cells {
-		assert.False(t, ids[c.ID], "duplicate id %q", c.ID)
-		ids[c.ID] = true
-	}
-	for _, c := range file.Diagram.GraphModel.Root.Cells {
-		if c.Parent != "" {
-			assert.True(t, ids[c.Parent], "%q's parent %q", c.ID, c.Parent)
-		}
+	for name, spec := range map[string]string{"login": loginSpec, "notes": notesSpec} {
+		t.Run(name, func(t *testing.T) {
+			ps := laidOut(t, spec, th)
+			ps.Title = "Login"
+			var file mxFile
+			require.NoError(t, xml.Unmarshal(ExportSequence(ps, th, nil), &file))
+			ids := map[string]bool{}
+			for _, c := range file.Diagram.GraphModel.Root.Cells {
+				assert.False(t, ids[c.ID], "duplicate id %q", c.ID)
+				ids[c.ID] = true
+			}
+			for _, c := range file.Diagram.GraphModel.Root.Cells {
+				if c.Parent != "" {
+					assert.True(t, ids[c.Parent], "%q's parent %q", c.ID, c.Parent)
+				}
+			}
+		})
 	}
 }
 
@@ -332,4 +336,74 @@ func TestExportSequence_AStickFigureHeader(t *testing.T) {
 
 	d := &export.Diff{Actors: map[string]diff.Status{"u": diff.Removed}}
 	assertPaint(t, cellMap(t, ExportSequence(ps, th, d))[actorCell("u")].Style, diff.Removed, th)
+}
+
+// notesSpec has a note over one actor, one over two (on two lines), one
+// left of the first actor and one right of the last, between two
+// messages.
+const notesSpec = `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],
+	"interactions":[{"from":"a","to":"b","label":"hello"},{"note":"checks","actors":["b"]},{"note":"spans\nall","actors":["c","a"]},
+	{"note":"left","actors":["a"],"place":"left"},{"note":"right","actors":["c"],"place":"right"},{"from":"b","to":"a","label":"bye"}]}`
+
+// SQ3: a note exports as draw.io's note shape at its laid-out box, its
+// fold as deep as the SVG's (model.NoteFold), filled, stroked and
+// lettered in the theme's note colors, its text's lines kept, in the
+// message label size; it takes its step's index (note#<i>), draws no
+// message and lies over the lifelines it covers. A diff paints it in its
+// step's status; a same note keeps the note's colors, faded. The control:
+// the messages beside the notes keep their arrows.
+func TestExportSequence_Notes(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, notesSpec, th)
+	data := ExportSequence(ps, th, nil)
+	cells := cellMap(t, data)
+	order := cellOrder(t, data)
+	for i, it := range ps.Interactions {
+		if !it.IsNote() {
+			assert.Contains(t, cells, messageCell(i), "the control: message %d keeps its arrow", i)
+			continue
+		}
+		t.Run(it.Note, func(t *testing.T) {
+			n, ok := cells[noteCell(i)]
+			require.True(t, ok, "the note's cell")
+			assert.NotContains(t, cells, messageCell(i), "a note draws no message")
+			assert.Equal(t, "1", n.Vertex)
+			assert.Equal(t, [4]float64{round(it.NoteX), round(it.NoteY), round(it.NoteW), round(it.NoteH)}, box(n))
+			assert.Equal(t, htmlValue(it.Note), n.Value)
+			for _, s := range []string{"shape=note;", fmt.Sprintf("size=%g;", model.NoteFold), "whiteSpace=wrap;html=1;",
+				"fillColor=" + th.Note.Fill + ";", "strokeColor=" + th.Note.Stroke + ";", "fontColor=" + th.Note.Text + ";",
+				fmt.Sprintf("fontSize=%g;", th.Edge.LabelFont.Size)} {
+				assert.Contains(t, n.Style, s)
+			}
+			for _, a := range ps.Actors {
+				assert.Greater(t, order[noteCell(i)], order[lifelineCell(a.ID)], "over %s's lifeline", a.ID)
+			}
+		})
+	}
+	assert.Equal(t, "spans<br>all", cells[noteCell(2)].Value, "a note's lines kept")
+
+	d := &export.Diff{Interactions: []diff.Status{diff.Same, diff.Added, diff.Changed, diff.Removed, diff.Same, diff.Same}}
+	painted := cellMap(t, ExportSequence(ps, th, d))
+	for i, s := range []diff.Status{1: diff.Added, 2: diff.Changed, 3: diff.Removed} {
+		if s != "" {
+			assertPaint(t, painted[noteCell(i)].Style, s, th)
+		}
+	}
+	same := painted[noteCell(4)].Style
+	stroke, _ := styleOf(same, "strokeColor")
+	opacity, _ := styleOf(same, "opacity")
+	assert.Equal(t, th.Note.Stroke, stroke, "a same note keeps its stroke")
+	assert.Equal(t, "50", opacity, "and fades")
+}
+
+// cellOrder is each cell's position in an exported file, back to front.
+func cellOrder(t *testing.T, data []byte) map[string]int {
+	t.Helper()
+	var file mxFile
+	require.NoError(t, xml.Unmarshal(data, &file))
+	m := map[string]int{}
+	for i, c := range file.Diagram.GraphModel.Root.Cells {
+		m[c.ID] = i
+	}
+	return m
 }

@@ -14,8 +14,9 @@ type FragmentStatus struct {
 	Sections []Status
 }
 
-// MessageChange records a changed message: its union index and its before
-// content, so the legend can show the old label or style.
+// MessageChange records a changed step, a message or a note: its union
+// index and its before content, so the legend can show the old label,
+// style or text.
 type MessageChange struct {
 	Index  int
 	Before model.Interaction
@@ -30,7 +31,8 @@ type SectionRef struct {
 	Type     model.FragmentType
 }
 
-// SequenceDiff holds the legend records of a sequence diff.
+// SequenceDiff holds the legend records of a sequence diff. Its messages
+// are the timeline's steps, messages and notes alike (SQ3), by union index.
 type SequenceDiff struct {
 	AddedActors, RemovedActors, ChangedActors []string
 	AddedMessages, RemovedMessages            []int
@@ -167,10 +169,10 @@ func (u *UnionSequence) unionActors(before, after *model.SequenceDiagram) {
 	}
 }
 
-// unionInteractions appends the aligned steps' messages in union order, a
-// removed one from before and every other from after, records each one's
-// status, and returns the maps from before's and after's message indices
-// to the union's.
+// unionInteractions appends the aligned steps, messages and notes, in
+// union order, a removed one from before and every other from after,
+// records each one's status, and returns the maps from before's and
+// after's step indices to the union's.
 func (u *UnionSequence) unionInteractions(before, after *model.SequenceDiagram) (beforeToUnion, afterToUnion []int) {
 	beforeToUnion = make([]int, len(before.Interactions))
 	afterToUnion = make([]int, len(after.Interactions))

@@ -59,12 +59,15 @@ func cardinalityID(arrowID, side string) string {
 // index; a fragment's section k by k after its fragment's: its divider
 // f#<i>s#<k> and its guard f#<i>s#<k>/guard. A message's label is ml#<i>,
 // bound to its arrow or, a self-message's, free; never "l" and the arrow's
-// id, where it would meet an edge label's prefix.
+// id, where it would meet an edge label's prefix. A note is the step at
+// its index: its box note#<i> and its text note#<i>/text, bound to it.
 func actorID(actor string) string     { return "a:" + actor }
 func actorTextID(actor string) string { return "at:" + actor }
 func lifelineID(actor string) string  { return "ll:" + actor }
 func messageID(i int) string          { return fmt.Sprintf("m#%d", i) }
 func messageLabelID(i int) string     { return fmt.Sprintf("ml#%d", i) }
+func noteID(i int) string             { return fmt.Sprintf("note#%d", i) }
+func noteTextID(i int) string         { return noteID(i) + "/text" }
 func activationID(i int) string       { return fmt.Sprintf("act#%d", i) }
 func fragmentID(i int) string         { return fmt.Sprintf("f#%d", i) }
 func fragmentTabID(i int) string      { return fragmentID(i) + "/tab" }

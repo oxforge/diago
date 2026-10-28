@@ -8,9 +8,10 @@ import (
 )
 
 // StampSequenceLabels returns a copy of the union diagram whose actor
-// labels, message labels and section guards carry their status prefix. It
-// runs before layout so boxes and rows are sized for the stamped text. An
-// unlabeled non-same message gets the bare marker as its label.
+// labels, message labels, note texts and section guards carry their status
+// prefix. It runs before layout so boxes and rows are sized for the
+// stamped text. An unlabeled non-same message gets the bare marker as its
+// label; a note's text is never empty.
 func StampSequenceLabels(u UnionSequence) model.SequenceDiagram {
 	d := u.Diagram
 	d.Actors = append([]model.Actor(nil), u.Diagram.Actors...)
@@ -22,6 +23,8 @@ func StampSequenceLabels(u UnionSequence) model.SequenceDiagram {
 		p := textPrefix(u.Interactions[i])
 		switch {
 		case p == "":
+		case d.Interactions[i].IsNote():
+			d.Interactions[i].Note = p + d.Interactions[i].Note
 		case d.Interactions[i].Label == "":
 			d.Interactions[i].Label = strings.TrimSpace(p)
 		default:
@@ -51,11 +54,14 @@ func StampSequenceLabels(u UnionSequence) model.SequenceDiagram {
 }
 
 // SequenceChanges lists every change, one line each, in the fixed order
-// added / removed / changed × actor / message / fragment / section.
-// Removed actors and the endpoints of removed messages are named by their
-// before labels; a message is named by its endpoints and, unless the label
-// is one of its changed fields, its label. A changed line names the fields
-// that differ; changed fragments have no line of their own.
+// added / removed / changed × actor / step / fragment / section, a step
+// being a message or a note in timeline order. Removed actors and the
+// actors of removed steps are named by their before labels; a message is
+// named by its endpoints and, unless the label is one of its changed
+// fields, its label; a note by its place, its actors and, unless the text
+// changed, its text: `note over A, B "text"`, `note left of A "text"`. A
+// changed line names the fields that differ; changed fragments have no
+// line of their own. A message's line is a wire's, a note's a box's.
 func SequenceChanges(u UnionSequence) []Change {
 	unionLabel := func(id string) string {
 		for _, a := range u.Diagram.Actors {
@@ -71,18 +77,35 @@ func SequenceChanges(u UnionSequence) []Change {
 		}
 		return unionLabel(id)
 	}
-	endpoints := func(it model.Interaction, removed bool) string {
-		name := unionLabel
-		if removed {
-			name = beforeLabel
-		}
-		return name(it.From) + " -> " + name(it.To)
-	}
 	quoted := func(label string) string {
 		if label == "" {
 			return ""
 		}
 		return " " + strconv.Quote(label)
+	}
+	// step names a message by its endpoints, or a note by its place and
+	// actors, then its label or text unless bare.
+	step := func(it model.Interaction, removed, bare bool) string {
+		name := unionLabel
+		if removed {
+			name = beforeLabel
+		}
+		if it.IsNote() {
+			actors := make([]string, len(it.Actors))
+			for k, id := range it.Actors {
+				actors[k] = name(id)
+			}
+			s := "note " + notePlace(it.Place) + " " + strings.Join(actors, ", ")
+			if !bare {
+				s += quoted(it.Note)
+			}
+			return s
+		}
+		s := "message " + name(it.From) + " -> " + name(it.To)
+		if !bare {
+			s += quoted(it.Label)
+		}
+		return s
 	}
 	var out []Change
 	add := func(s Status, wire bool, rest string) {
@@ -94,7 +117,7 @@ func SequenceChanges(u UnionSequence) []Change {
 	}
 	for _, i := range u.Diff.AddedMessages {
 		it := u.Diagram.Interactions[i]
-		add(Added, true, "message "+endpoints(it, false)+quoted(it.Label))
+		add(Added, !it.IsNote(), step(it, false, false))
 	}
 	for _, i := range u.Diff.AddedFragments {
 		add(Added, false, "fragment "+u.Diagram.Fragments[i].Type.String())
@@ -107,7 +130,7 @@ func SequenceChanges(u UnionSequence) []Change {
 	}
 	for _, i := range u.Diff.RemovedMessages {
 		it := u.Diagram.Interactions[i]
-		add(Removed, true, "message "+endpoints(it, true)+quoted(it.Label))
+		add(Removed, !it.IsNote(), step(it, true, false))
 	}
 	for _, i := range u.Diff.RemovedFragments {
 		add(Removed, false, "fragment "+u.Diagram.Fragments[i].Type.String())
@@ -120,13 +143,19 @@ func SequenceChanges(u UnionSequence) []Change {
 	}
 	for _, c := range u.Diff.ChangedMessages {
 		now := u.Diagram.Interactions[c.Index]
-		name := endpoints(now, false)
-		if c.Before.Label == now.Label {
-			name += quoted(now.Label)
-		}
-		add(Changed, true, "message "+name+changedSuffix(messageFields(c.Before, now)))
+		bare := c.Before.Label != now.Label || c.Before.Note != now.Note
+		add(Changed, !now.IsNote(), step(now, false, bare)+changedSuffix(stepFields(c.Before, now)))
 	}
 	return out
+}
+
+// notePlace words a note's place as the change list names it: "over",
+// "left of" or "right of".
+func notePlace(p model.NotePlace) string {
+	if p == model.NoteOver {
+		return "over"
+	}
+	return p.String() + " of"
 }
 
 // SequenceLegend is the text diff's footer: SequenceChanges' lines.

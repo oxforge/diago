@@ -19,6 +19,11 @@ func checkSequence(spec *SequenceSpec) []Advisory {
 	}
 	for i, it := range spec.Interactions {
 		field := fmt.Sprintf("interactions[%d]", i)
+		if it.Note != "" {
+			subject := fmt.Sprintf("note %s %s at %s text", notePlaceWords(it.Place), strings.Join(it.Actors, ", "), field)
+			out = append(out, labelAdvisories(field, subject, "the diagram", it.Note)...)
+			continue // vague-message-label is a message's rule
+		}
 		subject := fmt.Sprintf("message %s->%s at %s label", it.From, it.To, field)
 		out = append(out, labelAdvisories(field, subject, "the diagram", it.Label)...)
 		if isVague(it.Label) {
@@ -50,6 +55,15 @@ func checkSequence(spec *SequenceSpec) []Advisory {
 		}
 	}
 	return out
+}
+
+// notePlaceWords is a note's place as an advisory names it: "over", the
+// default, "left of" or "right of".
+func notePlaceWords(place string) string {
+	if place == "" || place == "over" {
+		return "over"
+	}
+	return place + " of"
 }
 
 // span is a fragment's outer range: its lowest section start to its highest

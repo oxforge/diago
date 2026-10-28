@@ -12,9 +12,10 @@ import (
 // ExportSequence converts a PositionedSequence to a draw.io XML file,
 // ending in a newline. It draws what the SVG draws, where the layout put
 // it, back to front as the SVG does: the fragments, the lifelines, the
-// activation bars, the messages, then the actor headers, and the title
-// above. Every cell is a plain one (rectangles, free edges, text, and
-// draw.io's umlFrame and umlActor), so the geometry stays diago's. d is
+// activation bars, the steps (messages and notes), then the actor headers,
+// and the title above. Every cell is a plain one (rectangles, free edges,
+// text, and draw.io's umlFrame, umlActor and note), so the geometry stays
+// diago's. d is
 // nil for a plain export; a diff export paints each element in its
 // status, as the SVG does (an actor's lifeline and activation bars in the
 // actor's, a same section in its fragment's), and draws the change list
@@ -31,6 +32,10 @@ func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff
 		cells = append(cells, activation(i, act, th, d))
 	}
 	for i, it := range ps.Interactions {
+		if it.IsNote() {
+			cells = append(cells, note(i, it, th, d))
+			continue
+		}
 		cells = appendMessage(cells, i, it, th, d)
 	}
 	for _, a := range ps.Actors {
@@ -103,8 +108,8 @@ func activation(i int, act model.PositionedActivation, th theme.Theme, d *export
 // four points draws nothing, as in the SVG. A diff paints the message and
 // its label in its status and drops its accent, as the SVG does.
 func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th theme.Theme, d *export.Diff) []mxCell {
-	if it.IsNote() || (it.IsSelf && len(it.SelfPoints) < 4) {
-		return cells // a note is no message: the export draws none yet
+	if it.IsSelf && len(it.SelfPoints) < 4 {
+		return cells
 	}
 	style := "startArrow=none;endArrow=block;endFill=1;"
 	switch it.Style {
@@ -142,6 +147,26 @@ func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th the
 		Parent:   layerCell,
 		Geometry: vertexGeometry(sp[1].X+model.SelfMessageLabelGap, (sp[0].Y+sp[2].Y)/2-h/2, w, h),
 	})
+}
+
+// note is a note (SQ3): draw.io's note shape at its laid-out box, its
+// folded corner as deep as the SVG's (model.NoteFold, at most half the
+// box's side), filled, stroked and lettered in the theme's note colors,
+// its text centered, its lines kept, in the message label font. A diff
+// paints it in its step's status, as the SVG does.
+func note(i int, it model.PositionedInteraction, th theme.Theme, d *export.Diff) mxCell {
+	lf := th.Edge.LabelFont
+	fold := min(model.NoteFold, it.NoteW/2, it.NoteH/2)
+	style := fmt.Sprintf("shape=note;size=%g;whiteSpace=wrap;html=1;fillColor=%s;strokeColor=%s;fontColor=%s;fontSize=%g;%s",
+		round(fold), th.Note.Fill, th.Note.Stroke, th.Note.Text, lf.Size, bold(lf))
+	return mxCell{
+		ID:       noteCell(i),
+		Value:    htmlValue(it.Note),
+		Style:    paintShape(style, d.Interaction(i), th),
+		Vertex:   "1",
+		Parent:   layerCell,
+		Geometry: vertexGeometry(it.NoteX, it.NoteY, it.NoteW, it.NoteH),
+	}
 }
 
 // appendFragment appends a fragment: draw.io's umlFrame at its box, its

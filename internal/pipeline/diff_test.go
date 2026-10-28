@@ -99,3 +99,22 @@ func TestRenderDiff_SVGChangeList(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(same), `id="changes"`, "identical inputs list nothing")
 }
+
+// The text diff drops the zero-width runes that open a note's text before
+// stamping it, as it does a label's (unmarkedSequence), but a note whose
+// text is such runes alone keeps them: its text is what makes it a note.
+// The control: a note with letters after its mark loses the mark.
+func TestUnmarkedSequence_ANoteOfMarksAloneStaysANote(t *testing.T) {
+	const mark = "́"
+	spec := []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[` +
+		`{"note":"` + mark + `","actors":["a"]},{"note":"` + mark + `waits","actors":["a"]}]}`)
+	in, err := parseDiffInputs(spec, spec)
+	require.NoError(t, err)
+	d := unmarkedSequence(diff.BuildUnionSequence(in.seqBefore, in.seqAfter)).Diagram
+	assert.Equal(t, mark, d.Interactions[0].Note)
+	assert.True(t, d.Interactions[0].IsNote())
+	assert.Equal(t, "waits", d.Interactions[1].Note, "the control")
+	out, err := RenderDiff(context.Background(), spec, spec, DiffOptions{Format: "text"})
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(out), "╭"), "both notes draw their boxes")
+}

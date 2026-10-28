@@ -115,6 +115,23 @@ func actorFields(o, n model.Actor) []FieldChange {
 	return f
 }
 
+// stepFields lists a changed step's differing fields: a note's
+// (noteFields) or a message's (messageFields).
+func stepFields(o, n model.Interaction) []FieldChange {
+	if n.IsNote() {
+		return noteFields(o, n)
+	}
+	return messageFields(o, n)
+}
+
+// noteFields lists a changed note's differing fields: its text, the one
+// field its weak key leaves out (SQ3).
+func noteFields(o, n model.Interaction) []FieldChange {
+	var f fieldDiffer
+	f.add("note", quotedValue(o.Note), quotedValue(n.Note))
+	return f
+}
+
 // messageFields lists a changed message's differing fields.
 func messageFields(o, n model.Interaction) []FieldChange {
 	var f fieldDiffer

@@ -267,24 +267,28 @@ func TestExportSequence_Deterministic(t *testing.T) {
 
 func TestExportSequence_EveryElementIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	th := themetest.Default()
-	ps := laidOut(t, loginSpec, th)
-	ps.Title = "Login"
-	data, err := ExportSequence(ps, th, nil)
-	require.NoError(t, err)
-	doc := parseDoc(t, data)
-	ids := map[string]bool{}
-	for _, el := range doc.Elements {
-		assert.False(t, ids[el.ID], "duplicate id %q", el.ID)
-		ids[el.ID] = true
-		assert.NotRegexp(t, "^le", el.ID, "le is the edge labels' prefix")
-	}
-	for _, el := range doc.Elements {
-		if el.ContainerID != nil {
-			assert.True(t, ids[*el.ContainerID], "%q's container %q", el.ID, *el.ContainerID)
-		}
-		for _, b := range el.BoundElements {
-			assert.True(t, ids[b.ID], "%q binds %q", el.ID, b.ID)
-		}
+	for name, spec := range map[string]string{"login": loginSpec, "notes": notesSpec} {
+		t.Run(name, func(t *testing.T) {
+			ps := laidOut(t, spec, th)
+			ps.Title = "Login"
+			data, err := ExportSequence(ps, th, nil)
+			require.NoError(t, err)
+			doc := parseDoc(t, data)
+			ids := map[string]bool{}
+			for _, el := range doc.Elements {
+				assert.False(t, ids[el.ID], "duplicate id %q", el.ID)
+				ids[el.ID] = true
+				assert.NotRegexp(t, "^le", el.ID, "le is the edge labels' prefix")
+			}
+			for _, el := range doc.Elements {
+				if el.ContainerID != nil {
+					assert.True(t, ids[*el.ContainerID], "%q's container %q", el.ID, *el.ContainerID)
+				}
+				for _, b := range el.BoundElements {
+					assert.True(t, ids[b.ID], "%q binds %q", el.ID, b.ID)
+				}
+			}
+		})
 	}
 }
 
@@ -392,4 +396,82 @@ func TestExportSequence_AStickFigureHeader(t *testing.T) {
 		assertShape(t, removed[id], diff.Removed, th)
 	}
 	assertText(t, removed[actorTextID("u")], diff.Removed, th)
+}
+
+// notesSpec has a note over one actor, one over two (on two lines), one
+// left of the first actor and one right of the last, between two
+// messages.
+const notesSpec = `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],
+	"interactions":[{"from":"a","to":"b","label":"hello"},{"note":"checks","actors":["b"]},{"note":"spans\nall","actors":["c","a"]},
+	{"note":"left","actors":["a"],"place":"left"},{"note":"right","actors":["c"],"place":"right"},{"from":"b","to":"a","label":"bye"}]}`
+
+// SQ3: a note exports as a rectangle at its laid-out box, square-cornered,
+// filled and stroked in the theme's note colors, with its text bound to
+// it, centered, its lines kept, in the message label size and the note's
+// text color; the two share the group note#<i>, its step's index, draw no
+// message and lie over the lifelines they cover. A diff paints both in
+// the step's status; a same note keeps the note's stroke, faded. The
+// control: the messages beside the notes keep their arrows.
+func TestExportSequence_Notes(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, notesSpec, th)
+	data, err := ExportSequence(ps, th, nil)
+	require.NoError(t, err)
+	els := map[string]testElement{}
+	order := map[string]int{}
+	for k, el := range parseDoc(t, data).Elements {
+		els[el.ID], order[el.ID] = el, k
+	}
+	lf := th.Edge.LabelFont
+	for i, it := range ps.Interactions {
+		if !it.IsNote() {
+			assert.Contains(t, els, messageID(i), "the control: message %d keeps its arrow", i)
+			continue
+		}
+		t.Run(it.Note, func(t *testing.T) {
+			box, ok := els[noteID(i)]
+			require.True(t, ok, "the note's rectangle")
+			assert.NotContains(t, els, messageID(i), "a note draws no message")
+			assert.Equal(t, "rectangle", box.Type)
+			assert.Equal(t, at(it.NoteX, it.NoteY, it.NoteW, it.NoteH), rect(box))
+			assert.Nil(t, box.Roundness, "square corners")
+			assert.Equal(t, th.Note.Fill, box.BackgroundColor)
+			assert.Equal(t, th.Note.Stroke, box.StrokeColor)
+			assert.Equal(t, []boundRef{{ID: noteTextID(i), Type: "text"}}, box.BoundElements)
+
+			text, ok := els[noteTextID(i)]
+			require.True(t, ok, "the note's text")
+			require.NotNil(t, text.ContainerID)
+			assert.Equal(t, noteID(i), *text.ContainerID, "bound to its box")
+			assert.Equal(t, it.Note, text.Text, "its lines kept")
+			assert.Equal(t, "center", text.TextAlign)
+			assert.Equal(t, fontSize(lf.Size), text.FontSize)
+			assert.Equal(t, th.Note.Text, text.StrokeColor)
+			assert.InDelta(t, it.NoteY+it.NoteH/2, text.Y+text.Height/2, 0.5, "centered on the box")
+			assert.InDelta(t, it.NoteX+it.NoteW/2, text.X+text.Width/2, 0.5, "centered on the box")
+			for _, el := range []testElement{box, text} {
+				assert.Equal(t, []string{noteID(i)}, el.GroupIDs, "%s moves with its note", el.ID)
+			}
+			for _, a := range ps.Actors {
+				assert.Greater(t, order[noteID(i)], order[lifelineID(a.ID)], "over %s's lifeline", a.ID)
+			}
+		})
+	}
+
+	d := &export.Diff{Interactions: []diff.Status{diff.Same, diff.Added, diff.Changed, diff.Removed, diff.Same, diff.Same}}
+	data, err = ExportSequence(ps, th, d)
+	require.NoError(t, err)
+	painted := map[string]testElement{}
+	for _, el := range parseDoc(t, data).Elements {
+		painted[el.ID] = el
+	}
+	for i, s := range []diff.Status{1: diff.Added, 2: diff.Changed, 3: diff.Removed} {
+		if s != "" {
+			assertShape(t, painted[noteID(i)], s, th)
+			assertText(t, painted[noteTextID(i)], s, th)
+		}
+	}
+	same := painted[noteID(4)]
+	assert.Equal(t, th.Note.Stroke, same.StrokeColor, "a same note keeps its stroke")
+	assert.Equal(t, 50, same.Opacity, "and fades")
 }

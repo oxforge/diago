@@ -33,7 +33,7 @@ var (
 var seqStyles = map[string]string{"->>": "", "-->>": "dashed", "-)": "async", "--)": "async"}
 
 // seqSection is one branch of an open block: its interaction range, with
-// start -1 until the first message lands in it.
+// start -1 until the first step, a message or a note, lands in it.
 type seqSection struct {
 	keyword, label string
 	line           int // the branch keyword's line, where an empty branch is reported
@@ -55,7 +55,7 @@ type seqParser struct {
 	actors   []schema.ActorSpec
 	actorIdx map[string]int
 	explicit map[string]bool
-	msgs     []schema.InteractionSpec
+	steps    []schema.InteractionSpec // the messages and notes, in timeline order
 	stack    []*seqFrame
 	frags    []seqFragment
 	reports  []Report
@@ -82,18 +82,6 @@ func (p *seqParser) current() *seqSection {
 	return f.sections[len(f.sections)-1]
 }
 
-// lastInBlock is the index of the last interaction emitted in the current
-// block, or -1 when the block has none yet.
-func (p *seqParser) lastInBlock() int {
-	if s := p.current(); s != nil {
-		if s.start < 0 {
-			return -1
-		}
-		return s.end
-	}
-	return len(p.msgs) - 1
-}
-
 // blockStart is the first interaction index of the current block (0 at
 // top level, -1 when the block has none yet).
 func (p *seqParser) blockStart() int {
@@ -103,9 +91,11 @@ func (p *seqParser) blockStart() int {
 	return 0
 }
 
-func (p *seqParser) addMessage(m schema.InteractionSpec) {
-	idx := len(p.msgs)
-	p.msgs = append(p.msgs, m)
+// addStep appends a message or a note to the timeline, widening the open
+// section of every enclosing block to hold it.
+func (p *seqParser) addStep(m schema.InteractionSpec) {
+	idx := len(p.steps)
+	p.steps = append(p.steps, m)
 	for _, f := range p.stack {
 		s := f.sections[len(f.sections)-1]
 		if s.start < 0 {
@@ -143,7 +133,7 @@ func parseSequence(title string, body []line) (any, []Report, error) {
 		return nil, nil, perr(f.line, "unclosed %q block", f.kind)
 	}
 	sort.SliceStable(p.frags, func(i, j int) bool { return p.frags[i].line < p.frags[j].line })
-	spec := schema.SequenceSpec{Type: "sequence", Title: title, Actors: p.actors, Interactions: p.msgs}
+	spec := schema.SequenceSpec{Type: "sequence", Title: title, Actors: p.actors, Interactions: p.steps}
 	if spec.Actors == nil {
 		spec.Actors = []schema.ActorSpec{}
 	}
@@ -192,27 +182,13 @@ func (p *seqParser) statement(ln line) error {
 		return p.closeBlock(ln)
 	}
 	if m := seqNoteRE.FindStringSubmatch(text); m != nil {
-		for _, id := range []string{m[2], m[3]} {
-			if id != "" {
-				p.ensure(id)
-			}
-		}
-		note := strings.TrimSpace(m[4])
-		idx := p.lastInBlock()
-		if idx < 0 {
-			p.report(ln.n, "note dropped, no preceding message in its block")
-			return nil
-		}
-		target := &p.msgs[idx]
-		p.report(ln.n, "note folded into %q", target.Label)
-		target.Label = strings.TrimSpace(target.Label + " (note: " + note + ")")
-		return nil
+		return p.note(ln, m[1], m[2], m[3], strings.TrimSpace(m[4]))
 	}
 	if m := seqActivateRE.FindStringSubmatch(text); m != nil {
 		verb, id := m[1], m[2]
 		found := false
-		for i := len(p.msgs) - 1; i >= p.blockStart() && i >= 0; i-- {
-			if (verb == "activate" && p.msgs[i].To == id) || (verb == "deactivate" && p.msgs[i].From == id) {
+		for i := len(p.steps) - 1; i >= p.blockStart() && i >= 0; i-- {
+			if (verb == "activate" && p.steps[i].To == id) || (verb == "deactivate" && p.steps[i].From == id) {
 				found = true
 				break
 			}
@@ -233,13 +209,42 @@ func (p *seqParser) statement(ln line) error {
 		if sign != "" {
 			p.report(ln.n, "activation mark ignored, activations are engine-computed")
 		}
-		p.addMessage(schema.InteractionSpec{From: from, To: to, Label: label, Style: seqStyles[arrow]})
+		p.addStep(schema.InteractionSpec{From: from, To: to, Label: label, Style: seqStyles[arrow]})
 		return nil
 	}
 	if seqLostRE.MatchString(text) {
 		return perr(ln.n, "lost-message arrows (-x) are not supported")
 	}
 	return perr(ln.n, "expected a message, note, participant, block, or end near %q", text)
+}
+
+// seqNotePlaces maps a Mermaid note placement to a note's place, over
+// being the default.
+var seqNotePlaces = map[string]string{"over": "", "left of": "left", "right of": "right"}
+
+// note translates `Note <placement> A[,B]: text` into a note step (SQ3):
+// over one actor or two, as written, a second naming the first again
+// dropped; left of or right of one, a second being an error, as Mermaid
+// has it. Each actor named is declared. An empty note, which diago cannot
+// draw, is dropped with a report.
+func (p *seqParser) note(ln line, placement, first, second, text string) error {
+	actors := []string{first}
+	switch {
+	case second == "":
+	case placement != "over":
+		return perr(ln.n, "a note %s an actor takes one actor, got %q", placement, first+","+second)
+	case second != first:
+		actors = append(actors, second)
+	}
+	for _, id := range actors {
+		p.ensure(id)
+	}
+	if text == "" {
+		p.report(ln.n, "empty note dropped")
+		return nil
+	}
+	p.addStep(schema.InteractionSpec{Note: text, Actors: actors, Place: seqNotePlaces[placement]})
+	return nil
 }
 
 // branch opens the next section of the innermost block, which must be of
@@ -260,7 +265,9 @@ func (p *seqParser) branch(ln line, keyword, kind, label string) error {
 // closeBlock pops the innermost block into a fragment: empty branches are
 // dropped with a report on the branch keyword's line, an entirely empty
 // block is dropped with a report on its opening line, and "over" is every
-// actor a message in the block's range touches, in declaration order.
+// actor a step in the block's range touches, a message's two ends or a
+// note's actors, in declaration order. A note is a step: a block holding
+// only notes is not empty.
 // Parse sorts reports by line afterwards, so these late reports land in
 // source order.
 func (p *seqParser) closeBlock(ln line) error {
@@ -289,7 +296,13 @@ func (p *seqParser) closeBlock(ln line) error {
 		return nil
 	}
 	touched := map[string]bool{}
-	for _, m := range p.msgs[first : last+1] {
+	for _, m := range p.steps[first : last+1] {
+		if m.Note != "" {
+			for _, id := range m.Actors {
+				touched[id] = true
+			}
+			continue
+		}
 		touched[m.From], touched[m.To] = true, true
 	}
 	var over []string

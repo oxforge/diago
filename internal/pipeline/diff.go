@@ -248,9 +248,10 @@ func graphRemoved(u diff.UnionGraph) *textrender.Options {
 	return &textrender.Options{RemovedNodes: removedIDs(u.Nodes), RemovedGroups: removedIDs(u.Groups), RemovedEdges: removedIDs(u.Edges)}
 }
 
-// sequenceRemoved is a sequence union's removed actors and messages (by
-// their index in the union), which the text diff draws dashed besides the
-// "- " prefix diff.StampSequenceLabels gives their labels.
+// sequenceRemoved is a sequence union's removed actors and steps, messages
+// and notes (by their index in the union), which the text diff draws
+// dashed besides the "- " prefix diff.StampSequenceLabels gives their
+// labels and texts.
 func sequenceRemoved(u diff.UnionSequence) *textrender.Options {
 	messages := map[int]bool{}
 	for i, s := range u.Interactions {
@@ -277,7 +278,8 @@ func unmarkedGraph(u diff.UnionGraph) diff.UnionGraph {
 }
 
 // unmarkedSequence is unmarkedGraph for a sequence union: actor and
-// message labels and section guards (diff.StampSequenceLabels).
+// message labels, note texts and section guards
+// (diff.StampSequenceLabels).
 func unmarkedSequence(u diff.UnionSequence) diff.UnionSequence {
 	d := &u.Diagram
 	d.Actors = slices.Clone(d.Actors)
@@ -287,6 +289,9 @@ func unmarkedSequence(u diff.UnionSequence) diff.UnionSequence {
 	d.Interactions = slices.Clone(d.Interactions)
 	for i := range d.Interactions {
 		d.Interactions[i].Label = cells.TrimMarks(d.Interactions[i].Label)
+		if note := cells.TrimMarks(d.Interactions[i].Note); note != "" {
+			d.Interactions[i].Note = note // a note of marks alone stays a note
+		}
 	}
 	d.Fragments = slices.Clone(d.Fragments)
 	for i := range d.Fragments {
