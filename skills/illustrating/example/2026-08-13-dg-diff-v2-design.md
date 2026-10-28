@@ -94,9 +94,9 @@ Additionally, users may have only the old spec plus a textual diff of the spec
   │                    ╎      ╎                                     │
   │            ┌╌╌╌╌╌╌╌┘      ╎                                     │
   │            ▼              ╎                                     │
-  │  ┌──────────────────┐     ╎                                     │
-  │  │ - ghost overlay  │     ╎                                     │
-  │  └──────────────────┘     ╎ rasterizes                          │
+  │  ┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐     ╎                                     │
+  │  ╎ - ghost overlay  ╎     ╎                                     │
+  │  └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘     ╎ rasterizes                          │
   └───────────────────────────┼─────────────────────────────────────┘
                               ╎
                               ╎
