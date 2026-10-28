@@ -3,6 +3,7 @@ package mermaid
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,27 +12,54 @@ import (
 
 func init() { dialects[KindFlowchart] = parseFlowchart }
 
-// flowID is a node or subgraph id: letters, digits, "_" and ".", with "-"
-// allowed only between two such runs, so "a-->b" splits as id "a" plus
-// the arrow "-->".
-const flowID = `[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*`
+// flowID is a node or subgraph id: Unicode letters and digits, "_" and
+// ".", with "-" allowed only between two such runs, so "a-->b" splits as
+// id "a" plus the link "-->".
+const flowID = `[` + idChar + `.]+(?:-[` + idChar + `.]+)*`
 
 const quotedLabel = `"[^"]*"`
 
 var (
-	flowHeaderRE      = regexp.MustCompile(`^(graph|flowchart)\s+(\S+)\s*$`)
-	flowUnsupportedRE = regexp.MustCompile(`^(classDef|class|style|linkStyle|click|accTitle|accDescr|direction)\b`)
-	flowSubgraphRE    = regexp.MustCompile(`^subgraph\s+(` + flowID + `)\s*(?:\[(.*?)\])?\s*$`)
-	// Arrow alternatives are ordered longest first: <--> before -->, -.->
-	// before -.-, ==> before ===, --> before ---.
-	flowArrowRE     = regexp.MustCompile(`^(<-->|-->|---|-\.->|-\.-|==>|===)\s*(?:\|([^|]*)\|\s*)?`)
-	flowDashLabelRE = regexp.MustCompile(`^--\s+(.+?)\s+-->\s*`)
+	flowHeaderRE = regexp.MustCompile(`^(graph|flowchart)\s+(\S+)\s*$`)
+	// A keyword ends where an id character cannot continue it, so the id
+	// "classé" is a node.
+	flowUnsupportedRE    = regexp.MustCompile(`^(classDef|class|style|linkStyle|click|accTitle|accDescr|direction)(?:[^` + idChar + `]|$)`)
+	flowSubgraphRE       = regexp.MustCompile(`^subgraph\s+(` + flowID + `)\s*(?:\[(.*?)\])?\s*$`)
+	flowQuotedSubgraphRE = regexp.MustCompile(`^subgraph\s+"([^"]*)"\s*$`)
+	// flowLinkRE is a link the importer translates, at its normal length
+	// or longer: solid, thick or dotted, headless or headed, and the solid
+	// "<-->"; then an optional "|text|". Submatch 1 is the link, 2 the text.
+	flowLinkRE = regexp.MustCompile(`^(<-{2,}>|-{2,}>|-{3,}|={2,}>|={3,}|-\.+->|-\.+-)\s*(?:\|([^|]*)\|\s*)?`)
+	// flowEndedLinkRE is a link with a cross or circle end, before a space
+	// or a "|text|" ("-.-x b"): flowLinkRE would read "-.-" and a node "x".
+	// Submatch 1 is the link.
+	flowEndedLinkRE = regexp.MustCompile(`^([xo<]?(?:-{2,}|={2,}|-?\.+-)[xo])[\s|]`)
+	// flowTextLinkREs hold text inside a link, "-- t -->", "== t ===",
+	// "-. t .->", each line style closed by a link of its own style, at
+	// any length. Submatch 1 is the text, 2 the closing link.
+	flowTextLinkREs = []*regexp.Regexp{
+		regexp.MustCompile(`^--\s*(.+?)\s*(-{2,}>|-{3,})\s*`),
+		regexp.MustCompile(`^==\s*(.+?)\s*(={2,}>|={3,})\s*`),
+		regexp.MustCompile(`^-\.\s*(.+?)\s*(-?\.+->|-?\.+-)\s*`),
+	}
+	// flowOtherLinkRE is a link Mermaid reads where flowLinkRE matches
+	// nothing, before it tries text inside a link: "~~~", a cross or
+	// circle end ("--x", "o--o"), "<" with no head or on a thick or dotted
+	// line, a dotted link opening on ".". diago has no form for any.
+	flowOtherLinkRE = regexp.MustCompile(`^(?:~{3,}|[xo<]?-{2,}[-xo>]|[xo<]?={2,}[=xo>]|[xo<]?-?\.+-[xo>]?)`)
+	// flowOtherTextLinkRE is text inside a link that opens or closes on a
+	// link diago has no form for, or closes in another style ("-- t --x",
+	// "<-- t -->", "-- t ==>").
+	flowOtherTextLinkRE = regexp.MustCompile(`^[xo<]?(?:--|==|-\.)\s*.+?\s+[xo<]?[-=.~]{2,}[xo>]?`)
+	// flowLinkCharsRE is any other run of link characters ("=>", "->").
+	flowLinkCharsRE = regexp.MustCompile(`^[xo<]?[-=.~]+[xo>]?`)
+	flowPipeTextRE  = regexp.MustCompile(`^\|[^|]*\|\s*`)
 	// An edge id, Mermaid 11's "e1@" before an arrow: shaped like a node id,
 	// so an "@" inside a label never starts one.
 	flowEdgeIDRE = regexp.MustCompile(`^(` + flowID + `)@`)
 	// An edge's properties, "e1@{ animate: true }", set after the edge.
 	flowEdgePropsRE = regexp.MustCompile(`^([^\s"@|]+)@\{.*\}$`)
-	// One node reference: id, optional shape bracket (submatch 2 to 12, in
+	// One node reference: id, optional shape bracket (submatch 2 to 14, in
 	// the order of flowShapes), trailing whitespace.
 	flowNodeRefRE = regexp.MustCompile(`^(` + flowID + `)\s*(?:` +
 		`\(\(\((` + quotedLabel + `|[^)]*)\)\)\)|` + // 2 doublecircle
@@ -42,27 +70,112 @@ var (
 		`\{\{(` + quotedLabel + `|[^}]*)\}\}|` + // 7 hexagon
 		`\[/(` + quotedLabel + `|[^/\\\]]*)/\]|` + // 8 parallelogram
 		`\[/(` + quotedLabel + `|[^/\\\]]*)\\\]|` + // 9 trapezoid
-		`\[(` + quotedLabel + `|[^\]]*)\]|` + // 10 rect
-		`\((` + quotedLabel + `|[^)]*)\)|` + // 11 rounded
-		`\{(` + quotedLabel + `|[^}]*)\}` + // 12 diamond
+		`\[\\(` + quotedLabel + `|[^/\\\]]*)/\]|` + // 10 inverted trapezoid
+		`\[\\(` + quotedLabel + `|[^/\\\]]*)\\\]|` + // 11 left-leaning parallelogram
+		`\[(` + quotedLabel + `|[^\]]*)\]|` + // 12 rect
+		`\((` + quotedLabel + `|[^)]*)\)|` + // 13 rounded
+		`\{(` + quotedLabel + `|[^}]*)\}` + // 14 diamond
 		`)?\s*`)
+	// flowNonIDRunRE is a run of characters a flowchart id cannot hold.
+	flowNonIDRunRE = regexp.MustCompile(`[^` + idChar + `.]+`)
 )
+
+// flowShapeGroups is the last flowNodeRefRE submatch that is a shape
+// bracket's label.
+const flowShapeGroups = 14
 
 // flowShapes maps a flowNodeRefRE submatch index to the diago shape and,
 // for a lossy bracket, its Mermaid name.
 var flowShapes = map[int]struct{ shape, mermaid string }{
 	2: {"circle", "doublecircle"}, 3: {"rect", "subroutine"}, 4: {"cylinder", ""},
 	5: {"rounded", "stadium"}, 6: {"circle", ""}, 7: {"hexagon", ""}, 8: {"parallelogram", ""},
-	9: {"parallelogram", "trapezoid"}, 10: {"rect", ""}, 11: {"rounded", ""}, 12: {"diamond", ""},
+	9: {"parallelogram", "trapezoid"}, 10: {"parallelogram", "inverted trapezoid"},
+	11: {"parallelogram", "left-leaning parallelogram"}, 12: {"rect", ""}, 13: {"rounded", ""}, 14: {"diamond", ""},
 }
 
 var flowDirections = map[string]string{"TD": "DOWN", "TB": "DOWN", "LR": "RIGHT", "BT": "UP", "RL": "LEFT"}
 
-// flowArrows maps an arrow token to the edge style and direction it emits
-// ("" is the default in both cases).
-var flowArrows = map[string]struct{ style, dir string }{
-	"-->": {}, "---": {"", "none"}, "-.->": {"dotted", ""}, "-.-": {"dotted", "none"},
-	"==>": {"thick", ""}, "===": {"thick", "none"}, "<-->": {"", "both"},
+// flowLink is one link read from a statement: the edge style and
+// direction it emits ("" is the default in both cases), its label, and
+// whether it is longer than its normal form.
+type flowLink struct {
+	label, style, dir string
+	long              bool
+}
+
+// readLink classifies a link token flowLinkRE or a flowTextLinkREs
+// closing link matched. Its line style is dotted for a ".", thick for a
+// "=", else solid; it is headed when it ends in ">", both-headed when it
+// also starts with "<". Mermaid's length is a dotted link's dots and any
+// other's dashes or equals beyond the normal "-->", "---", "==>", "===".
+func readLink(tok, label string) flowLink {
+	l := flowLink{label: label}
+	head := strings.HasSuffix(tok, ">")
+	body := strings.Trim(tok, "<>")
+	normal := 3
+	if head {
+		normal = 2
+	}
+	switch {
+	case strings.Contains(body, "."):
+		l.style, l.long = "dotted", strings.Count(body, ".") > 1
+	case strings.Contains(body, "="):
+		l.style, l.long = "thick", len(body) > normal
+	default:
+		l.long = len(body) > normal
+	}
+	switch {
+	case !head:
+		l.dir = "none"
+	case strings.HasPrefix(tok, "<"):
+		l.dir = "both"
+	}
+	return l
+}
+
+// link reads the link at the head of s, returning it and the text after
+// it: a plain link with an optional "|text|", or text inside a link. A
+// link it has no translation for that sits between two node references
+// fails naming it; anything else fails with the generic message near
+// stmt, the rest of the statement.
+func link(s, stmt string, n int) (flowLink, string, error) {
+	if m := flowEndedLinkRE.FindStringSubmatch(s); m != nil && betweenNodes(s[len(m[1]):]) {
+		return flowLink{}, "", perr(n, "unsupported link %q", m[1])
+	}
+	if m := flowLinkRE.FindStringSubmatch(s); m != nil {
+		return readLink(m[1], unquote(m[2])), s[len(m[0]):], nil
+	}
+	// Mermaid reads a link before text inside one: "--x b" is the link
+	// "--x", never text opening on "--".
+	unknown := []string{flowOtherLinkRE.FindString(s)}
+	if unknown[0] == "" {
+		for _, re := range flowTextLinkREs {
+			if m := re.FindStringSubmatch(s); m != nil {
+				return readLink(m[2], strings.TrimSpace(m[1])), s[len(m[0]):], nil
+			}
+		}
+		unknown = []string{flowOtherTextLinkRE.FindString(s), flowLinkCharsRE.FindString(s)}
+	}
+	for _, tok := range unknown {
+		if tok != "" && betweenNodes(s[len(tok):]) {
+			return flowLink{}, "", perr(n, "unsupported link %q", tok)
+		}
+	}
+	return flowLink{}, "", perr(n, "expected an arrow near %q", strings.TrimSpace(stmt))
+}
+
+// betweenNodes reports whether s, the text after a link, is an optional
+// "|text|" and a node reference that ends the statement or leads to "&",
+// another link or an edge id: then what came before s was a link.
+func betweenNodes(s string) bool {
+	s = strings.TrimLeft(s, " \t")
+	s = s[len(flowPipeTextRE.FindString(s)):]
+	loc := flowNodeRefRE.FindStringIndex(s)
+	if loc == nil {
+		return false
+	}
+	s = s[loc[1]:]
+	return s == "" || strings.ContainsAny(s[:1], "&-=.~<") || flowEdgeIDRE.MatchString(s)
 }
 
 type flowNode struct {
@@ -70,9 +183,13 @@ type flowNode struct {
 	order                    int // first-mention order, shared with groups
 }
 
+// flowGroup is a subgraph. A quoted title's group is keyed in
+// flowParser.groups by a placeholder no id can equal, and takes its id in
+// assemble, once every id the source names is known.
 type flowGroup struct {
 	id, label, parent string
 	order             int
+	quoted            bool
 }
 
 type flowEdge struct {
@@ -95,6 +212,15 @@ func (p *flowParser) top() string {
 		return ""
 	}
 	return p.stack[len(p.stack)-1]
+}
+
+// name is how a message names the group keyed by key: by its title when
+// the title was quoted, else by its id.
+func (p *flowParser) name(key string) string {
+	if g, ok := p.groups[key]; ok && g.quoted {
+		return g.label
+	}
+	return key
 }
 
 func parseFlowchart(title string, body []line) (any, []Report, error) {
@@ -127,7 +253,19 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 			return nil, nil, perr(ln.n, "%q is not supported by diago's flowchart subset", m[1])
 		}
 		if m := flowSubgraphRE.FindStringSubmatch(text); m != nil {
-			p.openSubgraph(m[1], m[2], ln.n)
+			label := m[1]
+			if t := unquote(m[2]); t != "" {
+				label = t
+			}
+			if err := p.openSubgraph(m[1], label, false, ln.n); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		if m := flowQuotedSubgraphRE.FindStringSubmatch(text); m != nil {
+			if err := p.openSubgraph(fmt.Sprintf("\x00%d", ln.n), m[1], true, ln.n); err != nil {
+				return nil, nil, err
+			}
 			continue
 		}
 		if text == "end" {
@@ -145,29 +283,34 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 		return nil, nil, perr(1, `empty source: expected a "graph <dir>" header`)
 	}
 	if len(p.stack) > 0 {
-		return nil, nil, perr(lastLine, "unclosed subgraph %q", p.top())
+		return nil, nil, perr(lastLine, "unclosed subgraph %q", p.name(p.top()))
 	}
 	return p.assemble(title, direction)
 }
 
-// openSubgraph declares a group under the current one or, past
+// openSubgraph declares a group keyed key under the current one or, past
 // schema.MaxGroupDepth, flattens it into its ancestor at that depth with a
-// report.
-func (p *flowParser) openSubgraph(id, bracketTitle string, n int) {
+// report. A group may not reuse the id of a group that encloses it. A
+// quoted title's key is a placeholder (see flowGroup).
+func (p *flowParser) openSubgraph(key, label string, quoted bool, n int) error {
 	parent := p.top()
 	if len(p.stack) >= schema.MaxGroupDepth {
-		p.reports = append(p.reports, Report{Line: n, Message: fmt.Sprintf("subgraph %q flattened into %q, depth limit %d", id, parent, schema.MaxGroupDepth)})
+		name := key
+		if quoted {
+			name = label
+		}
+		p.reports = append(p.reports, Report{Line: n, Message: fmt.Sprintf("subgraph %q flattened into %q, depth limit %d", name, p.name(parent), schema.MaxGroupDepth)})
 		p.stack = append(p.stack, parent)
-		return
+		return nil
 	}
-	label := id
-	if t := unquote(bracketTitle); t != "" {
-		label = t
+	if slices.Contains(p.stack, key) {
+		return perr(n, "subgraph %q reuses the id of an enclosing subgraph", key)
 	}
 	p.order++
-	p.groups[id] = &flowGroup{id: id, label: label, parent: parent, order: p.order}
-	delete(p.nodes, id) // a bare earlier mention becomes the group itself (Mermaid's rule)
-	p.stack = append(p.stack, id)
+	p.groups[key] = &flowGroup{id: key, label: label, parent: parent, order: p.order, quoted: quoted}
+	delete(p.nodes, key) // a bare earlier mention becomes the group itself (Mermaid's rule)
+	p.stack = append(p.stack, key)
+	return nil
 }
 
 // ensureNode records a mention. The first bracketed mention sets label and
@@ -208,7 +351,7 @@ func (p *flowParser) endpoint(rest string, n int) ([]string, string, error) {
 		}
 		id := rest[loc[2]:loc[3]]
 		label, shape, lossy := "", "", ""
-		for g := 2; g <= 12; g++ {
+		for g := 2; g <= flowShapeGroups; g++ {
 			if loc[2*g] >= 0 {
 				label = unquote(rest[loc[2*g]:loc[2*g+1]])
 				shape, lossy = flowShapes[g].shape, flowShapes[g].mermaid
@@ -242,20 +385,16 @@ func (p *flowParser) statement(ln line) error {
 		return err
 	}
 	for rest != "" {
-		var id, label, style, dir string
-		arrow := rest
+		id, arrow := "", rest
 		if m := flowEdgeIDRE.FindStringSubmatch(arrow); m != nil {
 			id, arrow = m[1], arrow[len(m[0]):]
 		}
-		if m := flowDashLabelRE.FindStringSubmatch(arrow); m != nil {
-			label = strings.TrimSpace(m[1])
-			arrow = arrow[len(m[0]):]
-		} else if m := flowArrowRE.FindStringSubmatch(arrow); m != nil {
-			style, dir = flowArrows[m[1]].style, flowArrows[m[1]].dir
-			label = unquote(m[2])
-			arrow = arrow[len(m[0]):]
-		} else {
-			return perr(ln.n, "expected an arrow near %q", strings.TrimSpace(rest))
+		l, arrow, err := link(arrow, rest, ln.n)
+		if err != nil {
+			return err
+		}
+		if l.long {
+			p.reports = append(p.reports, Report{Line: ln.n, Message: "link length not kept"})
 		}
 		targets, remaining, err := p.endpoint(arrow, ln.n)
 		if err != nil {
@@ -266,7 +405,7 @@ func (p *flowParser) statement(ln line) error {
 			for _, t := range targets {
 				// Mermaid gives a fan-out's id to the edge from its last
 				// source to its first target only.
-				e := flowEdge{from: s, to: t, label: label, style: style, dir: dir, line: ln.n}
+				e := flowEdge{from: s, to: t, label: l.label, style: l.style, dir: l.dir, line: ln.n}
 				if id != "" && s == current[len(current)-1] && t == targets[0] {
 					e.id = p.edgeID(id, s, t, ln.n)
 				}
@@ -302,6 +441,7 @@ func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 		groups = append(groups, g)
 	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i].order < groups[j].order })
+	ids := p.groupIDs(groups)
 
 	spec := schema.FlowSpec{Type: "flow", Title: title, Direction: direction, Nodes: []schema.NodeSpec{}, Edges: []schema.EdgeSpec{}}
 	for _, n := range nodes {
@@ -338,7 +478,7 @@ func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 	}
 	for _, g := range groups {
 		if g.parent != "" {
-			members[g.parent] = append(members[g.parent], member{g.id, g.order})
+			members[g.parent] = append(members[g.parent], member{ids[g.id], g.order})
 		}
 	}
 	for _, g := range groups {
@@ -348,7 +488,53 @@ func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 		for _, m := range ms {
 			contains = append(contains, m.id)
 		}
-		spec.Groups = append(spec.Groups, schema.GroupSpec{ID: g.id, Label: g.label, Contains: contains})
+		label := g.label
+		if label == "" {
+			label = ids[g.id] // an empty quoted title
+		}
+		spec.Groups = append(spec.Groups, schema.GroupSpec{ID: ids[g.id], Label: label, Contains: contains})
 	}
 	return spec, p.reports, nil
+}
+
+// groupIDs maps each group's key to its id: an ordinary subgraph's key is
+// its id; a quoted title's group, in declaration order, takes the id
+// titleID derives, made unique against every node and group id with
+// "-2", "-3"….
+func (p *flowParser) groupIDs(groups []*flowGroup) map[string]string {
+	taken := map[string]bool{}
+	for id := range p.nodes {
+		taken[id] = true
+	}
+	for _, g := range groups {
+		if !g.quoted {
+			taken[g.id] = true
+		}
+	}
+	ids := make(map[string]string, len(groups))
+	for _, g := range groups {
+		if !g.quoted {
+			ids[g.id] = g.id
+			continue
+		}
+		base := titleID(g.label)
+		id := base
+		for i := 2; taken[id]; i++ {
+			id = fmt.Sprintf("%s-%d", base, i)
+		}
+		taken[id] = true
+		ids[g.id] = id
+	}
+	return ids
+}
+
+// titleID derives a group id from a quoted subgraph title: lowercased,
+// each run of characters a flowchart id cannot hold one "-", none at
+// either end, and "group" when nothing is left.
+func titleID(title string) string {
+	id := strings.Trim(flowNonIDRunRE.ReplaceAllString(strings.ToLower(title), "-"), "-")
+	if id == "" {
+		return "group"
+	}
+	return id
 }

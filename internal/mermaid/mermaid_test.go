@@ -2,6 +2,8 @@ package mermaid
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/oxforge/diago/internal/schema"
@@ -169,4 +171,67 @@ func TestParse_TheSpecKeepsAngleBracketsAndAmpersands(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(res.JSON), `"a & b"`)
 	assert.NotContains(t, string(res.JSON), `\u00`)
+}
+
+// example reads a Mermaid source of testdata/.
+func example(t *testing.T, name string) string {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join("testdata", name))
+	require.NoError(t, err)
+	return string(src)
+}
+
+// An %%{init: …}%% directive configures Mermaid itself (theme, fonts,
+// layout), which has no diago meaning: it is dropped as a comment is, with
+// a report on its line, in every dialect.
+func TestMermaid_InitDirectiveIsReported(t *testing.T) {
+	res, err := Parse([]byte(example(t, "init-directive.mmd")))
+	require.NoError(t, err)
+	assert.Equal(t, []Report{{1, "init directive ignored"}}, res.Reports)
+	assert.NotContains(t, string(res.JSON), "dark", "the directive's theme is not carried")
+
+	// after the header, as "initialize", in any case, in a sequence diagram
+	res, err = Parse([]byte("sequenceDiagram\n  %%{ Initialize: {\"wrap\": true} }%%\n  A->>B: hi\n"))
+	require.NoError(t, err)
+	assert.Equal(t, []Report{{2, "init directive ignored"}}, res.Reports)
+
+	// in a class diagram, after a frontmatter block, merged in line order
+	// with the dialect's own reports
+	res, err = Parse([]byte("---\ntitle: T\n---\n%%{init: {}}%%\nclassDiagram\n  class A {\n    +f~T()\n  }\n"))
+	require.NoError(t, err)
+	assert.Equal(t, []Report{{4, "init directive ignored"}, {7, `unbalanced "~" generic in "f~T()" left as written`}}, res.Reports)
+
+	// the control: a comment that only mentions init reports nothing
+	res, err = Parse([]byte("flowchart TD\n  %% {init: x} is a comment\n  a --> b\n"))
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports)
+}
+
+// A source with a header and no statement is an importer error on the
+// header's line, in every dialect: diago has no empty diagram, and the
+// importer never invents an element.
+func TestMermaid_HeaderOnlyIsAnError(t *testing.T) {
+	pe := errOf(t, example(t, "header-only.mmd"))
+	assert.Equal(t, 1, pe.Line)
+	assert.Equal(t, "no statements after the header", pe.Message)
+	for _, c := range []struct {
+		src  string
+		line int
+	}{
+		{"flowchart LR\n\n  %% a comment\n", 1},
+		{"%% c\ngraph TD;\n", 2},
+		{"graph TD\n  %%{init: {\"theme\": \"dark\"}}%%\n", 1},
+		{"---\ntitle: T\n---\nsequenceDiagram\n", 4},
+		{"classDiagram", 1},
+	} {
+		pe := errOf(t, c.src)
+		assert.Equal(t, c.line, pe.Line, c.src)
+		assert.Equal(t, "no statements after the header", pe.Message, c.src)
+	}
+	// a header the dialect rejects keeps its own error
+	pe = errOf(t, "graph XX\n")
+	assert.Equal(t, `direction "XX" is not supported (supported: TD, TB, LR, BT, RL)`, pe.Message)
+	// the control: one statement is enough
+	spec, _ := parseFlow(t, "graph TD\n  a\n")
+	assert.Equal(t, []schema.NodeSpec{node("a", "a", "")}, spec.Nodes)
 }

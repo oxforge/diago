@@ -53,6 +53,12 @@ type Result struct {
 	Reports []Report // in source-line order
 }
 
+// idChar is the body of the character class every dialect's id pattern
+// is built from: Unicode letters and digits and "_", as diago ids allow
+// them. A dialect adds its own extras inside the brackets, "." for a
+// flowchart id: `[` + idChar + `.]`.
+const idChar = `\p{L}\p{N}_`
+
 // line is one source line, 1-based, with its %% comment and surrounding
 // whitespace removed. Blank lines are kept so numbering stays exact.
 type line struct {
@@ -105,6 +111,39 @@ func unquote(s string) string {
 }
 
 var frontmatterTitleRE = regexp.MustCompile(`^title:\s*(.*)$`)
+
+// initDirectiveRE is a line holding Mermaid's %%{init: …}%% (or
+// %%{initialize: …}%%) directive, in any case.
+var initDirectiveRE = regexp.MustCompile(`(?i)^%%\{\s*init(?:ialize)?\s*:`)
+
+// initReports reports every %%{init}%% directive line of src. The
+// directive configures Mermaid itself (theme, fonts, layout), which has
+// no diago meaning; splitLines drops it as the comment it starts with.
+func initReports(src []byte) []Report {
+	var out []Report
+	for i, r := range strings.Split(strings.TrimPrefix(string(src), "\ufeff"), "\n") {
+		if initDirectiveRE.MatchString(strings.TrimSpace(r)) {
+			out = append(out, Report{Line: i + 1, Message: "init directive ignored"})
+		}
+	}
+	return out
+}
+
+// headerOnly returns the header's line when no statement follows it in
+// body, whose first non-blank line is the header Sniff found.
+func headerOnly(body []line) (int, bool) {
+	header := 0
+	for _, l := range body {
+		switch {
+		case l.text == "":
+		case header == 0:
+			header = l.n
+		default:
+			return 0, false
+		}
+	}
+	return header, true
+}
 
 // parseFrontmatter recognizes a block only when the first line is exactly
 // "---". It supports a single "title:" key; any other key is a ParseError
@@ -174,7 +213,9 @@ func Sniff(src []byte) Kind {
 }
 
 // Parse translates src. err is nil or a *ParseError; a source Sniff does
-// not recognize is a ParseError on line 1.
+// not recognize is a ParseError on line 1, and one with nothing after its
+// header a ParseError on the header's line. A dialect's own error comes
+// first, so a header it rejects is named as such.
 func Parse(src []byte) (*Result, error) {
 	title, body, err := parseFrontmatter(splitLines(src))
 	if err != nil {
@@ -192,6 +233,10 @@ func Parse(src []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if n, ok := headerOnly(body); ok {
+		return nil, perr(n, "no statements after the header")
+	}
+	reports = append(initReports(src), reports...)
 	sort.SliceStable(reports, func(i, j int) bool { return reports[i].Line < reports[j].Line })
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

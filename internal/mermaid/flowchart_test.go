@@ -248,24 +248,14 @@ func TestFlowchart_Errors(t *testing.T) {
 	pe = errOf(t, "graph TD\n  a --> b\n  ???")
 	assert.Equal(t, 3, pe.Line)
 	assert.Equal(t, `expected a node reference near "???"`, pe.Message)
-	pe = errOf(t, "graph TD\n  a => b")
-	assert.Equal(t, `expected an arrow near "=> b"`, pe.Message)
+	pe = errOf(t, "graph TD\n  a b")
+	assert.Equal(t, `expected an arrow near "b"`, pe.Message)
 	// unbalanced end, unclosed subgraph, duplicate header
 	assert.Equal(t, `"end" without a matching "subgraph"`, errOf(t, "graph TD\n  end").Message)
 	pe = errOf(t, "graph TD\n  subgraph s\n  a --> b\n")
 	assert.Equal(t, `unclosed subgraph "s"`, pe.Message)
 	assert.Equal(t, 4, pe.Line)
 	assert.Equal(t, "duplicate graph header", errOf(t, "graph TD\ngraph LR\n").Message)
-	// a header with nothing after it is a valid, empty translation: the
-	// importer never invents nodes; schema.ParseFlow owns "must have at
-	// least one node" when such a spec is rendered
-	// parseFlow is not used here: its requireValid property does not hold
-	// for a node-less spec, which is exactly what this case pins.
-	res, err := Parse([]byte("%% c\ngraph TD\n"))
-	require.NoError(t, err)
-	var spec schema.FlowSpec
-	require.NoError(t, json.Unmarshal(res.JSON, &spec))
-	assert.Empty(t, spec.Nodes)
 }
 
 // An @ inside a node's label is not an edge id: only an id shaped like a
@@ -287,4 +277,269 @@ func TestFlowchart_PercentPercentInAQuotedLabelIsText(t *testing.T) {
 	spec, _ := parseFlow(t, "flowchart TD\n  A[\"50%% done\"] --> B %% a real comment")
 	assert.Equal(t, "50%% done", spec.Nodes[0].Label)
 	assert.Len(t, spec.Nodes, 2)
+}
+
+// reports repeats msg once per line in lines.
+func reportsOn(msg string, lines ...int) []Report {
+	out := make([]Report, 0, len(lines))
+	for _, n := range lines {
+		out = append(out, Report{Line: n, Message: msg})
+	}
+	return out
+}
+
+// A link longer than its normal form translates as that form does, in
+// each line style, headless or headed, "<-->" too. Mermaid's extra length
+// asks for a longer rank span, which diago has no form for: each long link
+// reports it once.
+func TestFlowchart_LongLinks(t *testing.T) {
+	id := func(s string) *string { return &s }
+	spec, reports := parseFlow(t, example(t, "long-link.mmd"))
+	assert.Equal(t, []schema.EdgeSpec{edge("a", "b")}, spec.Edges)
+	assert.Equal(t, reportsOn("link length not kept", 2), reports)
+
+	spec, reports = parseFlow(t, "graph TD\n  a ---> b\n  b ---- c\n  c -..-> d\n  d -...- e\n  e ===> f\n  f ==== g\n  g <---> h\n  h ----->|far| i\n  i e1@---> j\n  j---->k\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		edge("a", "b"),
+		{From: "b", To: "c", Direction: "none"},
+		{From: "c", To: "d", Style: "dotted"},
+		{From: "d", To: "e", Style: "dotted", Direction: "none"},
+		{From: "e", To: "f", Style: "thick"},
+		{From: "f", To: "g", Style: "thick", Direction: "none"},
+		{From: "g", To: "h", Direction: "both"},
+		{From: "h", To: "i", Label: "far"},
+		{ID: id("e1"), From: "i", To: "j"},
+		edge("j", "k"),
+	}, spec.Edges)
+	assert.Equal(t, reportsOn("link length not kept", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), reports)
+
+	// one report per link: a chain of two long links reports twice, a
+	// fan-out over one long link once
+	spec, reports = parseFlow(t, "graph TD\n  a & b ---> c ---> d\n")
+	assert.Equal(t, []schema.EdgeSpec{edge("a", "c"), edge("b", "c"), edge("c", "d")}, spec.Edges)
+	assert.Equal(t, reportsOn("link length not kept", 2, 2), reports)
+
+	// the control: the normal lengths report nothing
+	_, reports = parseFlow(t, "graph TD\n  a --> b\n  b --- c\n  c -.-> d\n  d -.- e\n  e ==> f\n  f === g\n  g <--> h\n")
+	assert.Empty(t, reports)
+}
+
+// Text inside a link labels the edge in each line style, headless or
+// headed: "-- t -->", "-- t ---", "-. t .->", "-. t .-", "== t ==>" and
+// "== t ===". The translation is exact: no report.
+func TestFlowchart_TextInLinks(t *testing.T) {
+	id := func(s string) *string { return &s }
+	for _, c := range []struct{ file, style string }{
+		{"dotted-text-link.mmd", "dotted"},
+		{"thick-text-link.mmd", "thick"},
+	} {
+		spec, reports := parseFlow(t, example(t, c.file))
+		assert.Equal(t, []schema.EdgeSpec{{From: "a", To: "b", Label: "text", Style: c.style}}, spec.Edges, c.file)
+		assert.Empty(t, reports, c.file)
+	}
+
+	spec, reports := parseFlow(t, "graph TD\n  a -- go --> b\n  b -- link --- c\n  c -. maybe .-> d\n  d -. maybe not .- e\n  e == hot ==> f\n  f == hot path === g\n  g -. v1.2 -.-> h\n  h e1@== id ==> i\n  i --tight--> j\n  j == a=b ==> k\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "b", Label: "go"},
+		{From: "b", To: "c", Label: "link", Direction: "none"},
+		{From: "c", To: "d", Label: "maybe", Style: "dotted"},
+		{From: "d", To: "e", Label: "maybe not", Style: "dotted", Direction: "none"},
+		{From: "e", To: "f", Label: "hot", Style: "thick"},
+		{From: "f", To: "g", Label: "hot path", Style: "thick", Direction: "none"},
+		{From: "g", To: "h", Label: "v1.2", Style: "dotted"},
+		{ID: id("e1"), From: "h", To: "i", Label: "id", Style: "thick"},
+		{From: "i", To: "j", Label: "tight"},
+		{From: "j", To: "k", Label: "a=b", Style: "thick"},
+	}, spec.Edges)
+	assert.Empty(t, reports)
+
+	// a text link in a chain, then a plain one
+	spec, _ = parseFlow(t, "graph LR\n  a -. retry .-> b --> c\n")
+	assert.Equal(t, []schema.EdgeSpec{{From: "a", To: "b", Label: "retry", Style: "dotted"}, edge("b", "c")}, spec.Edges)
+
+	// the text ends at the first link that closes it, as Mermaid's lexer
+	// ends it: a link written inside it is one, spaced or not
+	spec, _ = parseFlow(t, "graph LR\n  a -- x --- y --> b\n  c -- u-->v --> d\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "y", Label: "x", Direction: "none"}, edge("y", "b"),
+		{From: "c", To: "v", Label: "u"}, edge("v", "d"),
+	}, spec.Edges)
+}
+
+// A long text-in-link is labelled as its normal form is and reports the
+// length once.
+func TestFlowchart_LongTextLink(t *testing.T) {
+	spec, reports := parseFlow(t, "graph TD\n  a -- text ----> b\n  b -. text ..-> c\n  c == text ====> d\n  d -- text ---- e\n  e -. text ...- f\n  f == text ==== g\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "b", Label: "text"},
+		{From: "b", To: "c", Label: "text", Style: "dotted"},
+		{From: "c", To: "d", Label: "text", Style: "thick"},
+		{From: "d", To: "e", Label: "text", Direction: "none"},
+		{From: "e", To: "f", Label: "text", Style: "dotted", Direction: "none"},
+		{From: "f", To: "g", Label: "text", Style: "thick", Direction: "none"},
+	}, spec.Edges)
+	assert.Equal(t, reportsOn("link length not kept", 2, 3, 4, 5, 6, 7), reports)
+}
+
+// The inverted trapezoid [\x/] and the left-leaning parallelogram [\x\]
+// have no diago shape: each is a parallelogram with a report, as the
+// trapezoid [/x\] is.
+func TestFlowchart_TrapezoidVariants(t *testing.T) {
+	spec, reports := parseFlow(t, example(t, "inverted-trapezoid.mmd"))
+	assert.Equal(t, []schema.NodeSpec{node("a", "x", "parallelogram"), node("b", "b", "")}, spec.Nodes)
+	assert.Equal(t, []Report{{2, `inverted trapezoid "a" rendered as parallelogram`}}, reports)
+
+	spec, reports = parseFlow(t, "graph TD\n  a[\\Lean left\\] --> b[\\\"Quoted [x]\"/]\n  c[/Trap\\]\n  d[/Slant/]\n")
+	assert.Equal(t, []schema.NodeSpec{node("a", "Lean left", "parallelogram"), node("b", "Quoted [x]", "parallelogram"),
+		node("c", "Trap", "parallelogram"), node("d", "Slant", "parallelogram")}, spec.Nodes)
+	assert.Equal(t, []Report{
+		{2, `left-leaning parallelogram "a" rendered as parallelogram`},
+		{2, `inverted trapezoid "b" rendered as parallelogram`},
+		{3, `trapezoid "c" rendered as parallelogram`},
+	}, reports)
+}
+
+// A quoted subgraph title is the group's label; its id is derived from
+// the title: lowercased, each run of characters an id cannot hold one
+// "-", "group" when nothing is left. Messages name the subgraph by its
+// title.
+func TestFlowchart_QuotedSubgraphTitle(t *testing.T) {
+	spec, reports := parseFlow(t, example(t, "quoted-subgraph-title.mmd"))
+	assert.Equal(t, []schema.GroupSpec{{ID: "my-title", Label: "My Title", Contains: []string{"a", "b"}}}, spec.Groups)
+	assert.Empty(t, reports)
+
+	// nested, Unicode, punctuation runs, a title with no id character
+	spec, _ = parseFlow(t, "graph TD\n  subgraph \"Région: Europe / Ouest\"\n    subgraph \"API v2.1\"\n      a\n    end\n    subgraph \"!!!\"\n      b\n    end\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{
+		{ID: "région-europe-ouest", Label: "Région: Europe / Ouest", Contains: []string{"api-v2.1", "group"}},
+		{ID: "api-v2.1", Label: "API v2.1", Contains: []string{"a"}},
+		{ID: "group", Label: "!!!", Contains: []string{"b"}},
+	}, spec.Groups)
+
+	// an empty title is labelled by the id it gets
+	spec, _ = parseFlow(t, "graph TD\n  subgraph \"\"\n    a\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{{ID: "group", Label: "group", Contains: []string{"a"}}}, spec.Groups)
+
+	// an unclosed one and a flattened one, by title
+	pe := errOf(t, "graph TD\n  subgraph \"My Title\"\n    a\n")
+	assert.Equal(t, `unclosed subgraph "My Title"`, pe.Message)
+	_, reports = parseFlow(t, "graph TD\nsubgraph l1\nsubgraph l2\nsubgraph \"Level 3\"\nsubgraph \"Level 4\"\n  a\nend\nend\nend\nend\n")
+	assert.Equal(t, []Report{{5, `subgraph "Level 4" flattened into "Level 3", depth limit 3`}}, reports)
+}
+
+// A quoted title's derived id is unique against every id the source
+// names, nodes and groups alike, before or after it: "-2", "-3"… are added.
+func TestFlowchart_QuotedSubgraphIdIsUnique(t *testing.T) {
+	ids := func(spec schema.FlowSpec) []string {
+		var out []string
+		for _, g := range spec.Groups {
+			out = append(out, g.ID)
+		}
+		return out
+	}
+	// a node before it, and a second title deriving the same id
+	spec, _ := parseFlow(t, "graph TD\n  my-title --> x\n  subgraph \"My Title\"\n    a\n  end\n  subgraph \"my title\"\n    b\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{
+		{ID: "my-title-2", Label: "My Title", Contains: []string{"a"}},
+		{ID: "my-title-3", Label: "my title", Contains: []string{"b"}},
+	}, spec.Groups)
+	assert.Equal(t, "my-title", spec.Nodes[0].ID)
+
+	// a node after it
+	spec, _ = parseFlow(t, "graph TD\n  subgraph \"Cache\"\n    a\n  end\n  a --> cache\n")
+	assert.Equal(t, []string{"cache-2"}, ids(spec))
+
+	// an ordinary subgraph declared after it
+	spec, _ = parseFlow(t, "graph TD\n  subgraph \"Web\"\n    a\n  end\n  subgraph web\n    b\n  end\n")
+	assert.Equal(t, []string{"web-2", "web"}, ids(spec))
+
+	// a suffixed id the source already names is skipped
+	spec, _ = parseFlow(t, "graph TD\n  db & db-2 --> x\n  subgraph \"DB\"\n    a\n  end\n")
+	assert.Equal(t, []string{"db-3"}, ids(spec))
+}
+
+// Node and subgraph ids take Unicode letters and digits, as diago ids do.
+func TestFlowchart_UnicodeIds(t *testing.T) {
+	id := func(s string) *string { return &s }
+	spec, reports := parseFlow(t, example(t, "unicode-id.mmd"))
+	assert.Equal(t, []schema.NodeSpec{node("é", "é", ""), node("b", "b", "")}, spec.Nodes)
+	assert.Equal(t, []schema.EdgeSpec{edge("é", "b")}, spec.Edges)
+	assert.Empty(t, reports)
+
+	spec, reports = parseFlow(t, "flowchart LR\n  数据[Data store] --> 服务-一\n  Ωmega_٣ e边@--> ü.ber\n  classé --> 数据\n  subgraph 区域[Zone]\n    数据\n  end\n")
+	assert.Equal(t, []schema.NodeSpec{node("数据", "Data store", ""), node("服务-一", "服务-一", ""),
+		node("Ωmega_٣", "Ωmega_٣", ""), node("ü.ber", "ü.ber", ""), node("classé", "classé", "")}, spec.Nodes)
+	assert.Equal(t, []schema.EdgeSpec{edge("数据", "服务-一"), {ID: id("e边"), From: "Ωmega_٣", To: "ü.ber"}, edge("classé", "数据")}, spec.Edges)
+	assert.Equal(t, []schema.GroupSpec{{ID: "区域", Label: "Zone", Contains: []string{"数据"}}}, spec.Groups)
+	assert.Empty(t, reports)
+}
+
+// A nested subgraph that reuses the id of an enclosing one fails on its
+// own line, the inner subgraph's.
+func TestFlowchart_SubgraphReusingParentIdFailsOnItsLine(t *testing.T) {
+	pe := errOf(t, example(t, "subgraph-reusing-parent-id.mmd"))
+	assert.Equal(t, 3, pe.Line)
+	assert.Equal(t, `subgraph "g" reuses the id of an enclosing subgraph`, pe.Message)
+
+	// a grandparent's id, with a title bracket
+	pe = errOf(t, "graph TD\n  subgraph g\n    subgraph h\n      subgraph g[Again]\n        a\n      end\n    end\n  end\n")
+	assert.Equal(t, 4, pe.Line)
+	assert.Equal(t, `subgraph "g" reuses the id of an enclosing subgraph`, pe.Message)
+
+	// the control: a sibling whose namesake is closed is merged into it
+	spec, _ := parseFlow(t, "graph TD\n  subgraph g\n    a\n  end\n  subgraph g\n    b\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{{ID: "g", Label: "g", Contains: []string{"a", "b"}}}, spec.Groups)
+}
+
+// A link the importer has no translation for, between two node
+// references, fails on its line naming the link; a line it cannot
+// delimit a link in keeps the generic message.
+func TestFlowchart_UnknownLinkIsNamed(t *testing.T) {
+	for _, c := range []struct{ src, link string }{
+		{"a ~~~ b", "~~~"},
+		{"a --x b", "--x"},
+		{"a --o b", "--o"},
+		{"a o--o b", "o--o"},
+		{"a <==> b", "<==>"},
+		{"a .-> b", ".->"},
+		{"a => b", "=>"},
+		{"a -> b", "->"},
+		{"a--xb", "--x"},
+		{"a e1@~~~ b", "~~~"},
+		{"a ~~~|hidden| b", "~~~"},
+		{"a --> b ~~~ c", "~~~"},
+		{"a ~~~ b --> c", "~~~"},
+		{"a & b ~~~ c & d", "~~~"},
+		{"a --x b --> c", "--x"},
+		{"a -- t --x b", "-- t --x"},
+		{"a -- t ==> b", "-- t ==>"},
+		{"a <-- t --> b", "<-- t -->"},
+		{"a -.-x b", "-.-x"},
+		{"a ---o|t| b", "---o"},
+		{"a ===x b --> c", "===x"},
+	} {
+		pe := errOf(t, "graph TD\n  x --> y\n  "+c.src+"\n")
+		assert.Equal(t, 3, pe.Line, c.src)
+		assert.Equal(t, `unsupported link "`+c.link+`"`, pe.Message, c.src)
+	}
+	// an x or o after a link the importer reads starts a node when no
+	// node reference follows it
+	spec, _ := parseFlow(t, "graph TD\n  a ---obj\n  b -.-xb\n  c ---x & d\n  e ---o --> f\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "obj", Direction: "none"},
+		{From: "b", To: "xb", Style: "dotted", Direction: "none"},
+		{From: "c", To: "x", Direction: "none"}, {From: "c", To: "d", Direction: "none"},
+		{From: "e", To: "o", Direction: "none"}, edge("o", "f"),
+	}, spec.Edges)
+	for _, c := range []struct{ src, msg string }{
+		{"a ~~~", `expected an arrow near "~~~"`},
+		{"a ~~~ b c", `expected an arrow near "~~~ b c"`},
+		{"a --x --> b", `expected an arrow near "--x --> b"`},
+		{"a -- text b", `expected an arrow near "-- text b"`},
+		{"a b", `expected an arrow near "b"`},
+	} {
+		pe := errOf(t, "graph TD\n  "+c.src+"\n")
+		assert.Equal(t, 2, pe.Line, c.src)
+		assert.Equal(t, c.msg, pe.Message, c.src)
+	}
 }
