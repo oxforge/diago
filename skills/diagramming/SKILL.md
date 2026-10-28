@@ -50,11 +50,10 @@ diago diff <slug>.v1.json <slug>.v2.json -format text
 `diago diff` marks each element added (`+`, green), removed (`-`, red) or
 changed (`~`, blue) and lists the changes under the drawing. It draws the
 new spec's `title` above the diagram, and text art draws removed boxes,
-frames, wires and lifelines dashed. Its `id-drift`
-warning means v2 gave something from v1 a new id, so the diff draws it
-twice: give it back the old id. No label, color or key in a single spec
-marks a change. When and how to show one: diago:illustrating's *Changes are
-diff diagrams*.
+frames, wires and lifelines dashed. Its `id-drift` warning means v2 gave
+something from v1 a new id, so the diff draws it twice: give it back the
+old id. No label, color or key in a single spec marks a change. When and
+how to show one: diago:illustrating's *Changes are diff diagrams*.
 
 ## Choosing the type
 
