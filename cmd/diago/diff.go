@@ -31,7 +31,7 @@ JSON or Mermaid (.mmd).
 func runDiff(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	themeName := fs.String("theme", "", "theme name (default, dark, midnight, sketch). Overrides the new spec's theme field.")
-	format := fs.String("format", "svg", "output format: svg, png (requires resvg), or text (alias: txt)")
+	format := fs.String("format", "svg", "output format: svg, png (requires resvg), text (alias: txt), drawio [beta], or excalidraw [beta]")
 	scale := fs.Float64("scale", 0, "PNG scale factor (default 2.0). Ignored if --width is set.")
 	width := fs.Int("width", 0, "PNG output width in pixels. Overrides --scale.")
 	debug := fs.Bool("debug", false, "emit JSON Lines layout/routing debug log to stderr")

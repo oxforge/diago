@@ -2,7 +2,6 @@ package excalidraw
 
 import (
 	"math"
-	"strings"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -46,7 +45,7 @@ func arrowBindings(e model.PositionedEdge) (*binding, *binding) {
 func arrowheadStart(d model.EdgeDirection) *string {
 	switch d {
 	case model.EdgeBackward, model.EdgeBoth:
-		s := "arrow"
+		s := "triangle"
 		return &s
 	default:
 		return nil
@@ -57,16 +56,16 @@ func arrowheadStart(d model.EdgeDirection) *string {
 func arrowheadEnd(d model.EdgeDirection) *string {
 	switch d {
 	case model.EdgeForward, model.EdgeBoth:
-		s := "arrow"
+		s := "triangle"
 		return &s
 	default:
 		return nil
 	}
 }
 
-// edgeLabelPos returns the position for an edge label (top-left).
-func edgeLabelPos(e model.PositionedEdge) (float64, float64) {
-	h := edgeLabelHeight(e)
+// edgeLabelPos returns the position for an edge label of height h
+// (top-left).
+func edgeLabelPos(e model.PositionedEdge, h float64) (float64, float64) {
 	if e.LabelPos != nil {
 		return e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - h/2
 	}
@@ -76,11 +75,6 @@ func edgeLabelPos(e model.PositionedEdge) (float64, float64) {
 		return e.Points[mid].X - e.LabelWidth/2, e.Points[mid].Y - h/2
 	}
 	return 0, 0
-}
-
-// edgeLabelHeight is the label's height as Excalidraw draws it: 20 px a line.
-func edgeLabelHeight(e model.PositionedEdge) float64 {
-	return float64(20 * (strings.Count(e.Label, "\n") + 1))
 }
 
 // round rounds to 1 decimal place.

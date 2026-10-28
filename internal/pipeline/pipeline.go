@@ -73,11 +73,7 @@ func renderWithOptions(ctx context.Context, input []byte, opts *Options) ([]byte
 	// An unknown format is an error, never SVG.
 	format := normalizeFormat(opts.Format)
 	switch format {
-	case "svg", "png", "text":
-	case "drawio", "excalidraw":
-		if kind != "flow" {
-			return nil, nil, nil, fmt.Errorf("render: %s format is not supported for %s diagrams", format, kind)
-		}
+	case "svg", "png", "text", "drawio", "excalidraw":
 	default:
 		return nil, nil, nil, fmt.Errorf("render: unsupported format %q: want svg, png, text, drawio, or excalidraw", opts.Format)
 	}
@@ -98,7 +94,7 @@ func renderWithOptions(ctx context.Context, input []byte, opts *Options) ([]byte
 	case "text":
 		return renderTextArt(ctx, input, kind, opts)
 	case "drawio", "excalidraw":
-		data, flatRanked, err := renderExport(ctx, input, format, opts.Theme, opts)
+		data, flatRanked, err := renderExport(ctx, input, kind, format, opts)
 		return data, nil, flatRanked, err
 	}
 	data, flatRanked, err := renderImage(ctx, input, kind, format, opts)
@@ -212,21 +208,38 @@ func discardPreviousForSequence(opts *Options) {
 	}
 }
 
-// renderExport lays a flow spec out under the theme's screen profile and
-// converts the positioned graph to a draw.io or Excalidraw document. The
-// exporters work from the laid-out model, never from the SVG, and cover flow
-// diagrams only (renderWithOptions).
-func renderExport(ctx context.Context, input []byte, format, themeName string, opts *Options) ([]byte, []flatRankedField, error) {
-	pg, th, err := layoutGraph(ctx, input, "flow", schema.ParseFlow, themeName, opts.Previous)
+// renderExport lays a spec of the given kind out under the theme's screen
+// profile, as its SVG is laid out, and converts the positioned graph or
+// sequence to a draw.io or Excalidraw document. The exporters work from the
+// laid-out model, never from the SVG. A sequence export discards a
+// -previous, as every sequence render does.
+func renderExport(ctx context.Context, input []byte, kind, format string, opts *Options) ([]byte, []flatRankedField, error) {
+	if kind == "sequence" {
+		discardPreviousForSequence(opts)
+		ps, th, err := layoutSequence(input, opts.Theme)
+		if err != nil {
+			return nil, nil, err
+		}
+		if format == "drawio" {
+			return drawio.ExportSequence(ps, th, nil), nil, nil
+		}
+		data, err := excalidraw.ExportSequence(ps, th, nil)
+		return data, nil, err
+	}
+	parse := schema.ParseFlow
+	if kind == "class" {
+		parse = schema.ParseClass
+	}
+	pg, th, err := layoutGraph(ctx, input, kind, parse, opts.Theme, opts.Previous)
 	if err != nil {
 		return nil, nil, err
 	}
 	opts.keepHints(pg.LayoutHints)
 	flatRanked := flatRankedFields(pg, opts.Previous)
 	if format == "drawio" {
-		return drawio.Export(pg, th), flatRanked, nil
+		return drawio.Export(pg, th, nil), flatRanked, nil
 	}
-	data, err := excalidraw.Export(pg, th)
+	data, err := excalidraw.Export(pg, th, nil)
 	return data, flatRanked, err
 }
 
@@ -279,22 +292,9 @@ func renderSequenceText(_ context.Context, input []byte) (textrender.Result, err
 }
 
 func renderSequenceFull(_ context.Context, input []byte, themeName string) (string, error) {
-	// Step 1: Parse and validate the JSON spec.
-	diagram, err := schema.ParseSequence(input)
+	positioned, th, err := layoutSequence(input, themeName)
 	if err != nil {
-		return "", fmt.Errorf("render sequence: %w", err)
+		return "", err
 	}
-
-	th, err := specTheme(input, themeName)
-	if err != nil {
-		return "", fmt.Errorf("render sequence: %w", err)
-	}
-
-	// Steps 2 and 2b: lay out with the timeline engine and normalize.
-	positioned := layoutSequenceScreen(*diagram, th)
-
-	// Step 3: Render to SVG using the resolved theme.
-	svg := svgrender.RenderSequence(positioned, th)
-
-	return svg, nil
+	return svgrender.RenderSequence(positioned, th), nil
 }

@@ -2,10 +2,14 @@ package excalidraw
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/theme"
 	"github.com/oxforge/diago/internal/theme/themetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,7 +18,7 @@ import (
 // TestExport_EndsInOneNewline: the file ends in a newline, as a text file
 // does.
 func TestExport_EndsInOneNewline(t *testing.T) {
-	data, err := Export(&model.PositionedGraph{}, themetest.Default())
+	data, err := Export(&model.PositionedGraph{}, themetest.Default(), nil)
 	require.NoError(t, err)
 	assert.True(t, strings.HasSuffix(string(data), "]\n}\n"), "%q", data[max(0, len(data)-16):])
 }
@@ -26,7 +30,7 @@ func TestSingleNode(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +103,7 @@ func TestTwoNodesWithEdge(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +151,7 @@ func TestTwoNodesWithEdge(t *testing.T) {
 	if arrow.StartArrowhead != nil {
 		t.Error("forward edge should have nil startArrowhead")
 	}
-	if arrow.EndArrowhead == nil || *arrow.EndArrowhead != "arrow" {
+	if arrow.EndArrowhead == nil || *arrow.EndArrowhead != "triangle" {
 		t.Error("forward edge should have 'arrow' endArrowhead")
 	}
 
@@ -169,7 +173,7 @@ func TestDiamondShape(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +192,7 @@ func TestCircleShape(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +211,7 @@ func TestLossyShapes(t *testing.T) {
 				{ID: "n", Label: "N", Shape: s, X: 50, Y: 50, Width: 80, Height: 40},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -226,7 +230,7 @@ func TestRoundedShape(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +264,7 @@ func TestEdgeWithLabel(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +300,7 @@ func TestGroups(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,23 +337,23 @@ func TestGroupTitleAtItsOffset(t *testing.T) {
 					LabelWidth: 50, LabelHeight: 15, LabelOffset: offset},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return findElement(parseDoc(t, data).Elements, groupLabelID("g1"))
 	}
-	if l := label(120); l == nil || l.X != 130 || l.Y != 16 || l.Width != 50 {
-		t.Errorf("placed title: want x=130 y=16 width=50, got %+v", l)
+	if l := label(120); l == nil || l.X != 130 || l.Y != 18.5 || l.Width != 50 {
+		t.Errorf("placed title: want x=130 y=18.5 width=50, got %+v", l)
 	}
-	if l := label(0); l == nil || l.X != 10 || l.Y != -10 || l.Width != 200 {
-		t.Errorf("default: want x=10 y=-10 width=200, got %+v", l)
+	if l := label(0); l == nil || l.X != 10 || l.Y != -5 || l.Width != 200 {
+		t.Errorf("default: want x=10 y=-5 width=200, got %+v", l)
 	}
 }
 
 // TestGroupTitle_ATwoLineTitle: a group title broken at "\n" reaches its
-// text element with the "\n", the element and its backing 20 px tall per
-// line; placed, its first line keeps the one-line title's middle, 16 px
+// text element with the "\n", the element and its backing 1.25 times the
+// font size (12) tall per line; placed, its first line keeps the one-line title's middle, 16 px
 // below the group's top, and left to the renderer the block ends where
 // the group starts.
 func TestGroupTitle_ATwoLineTitle(t *testing.T) {
@@ -360,7 +364,7 @@ func TestGroupTitle_ATwoLineTitle(t *testing.T) {
 					LabelWidth: 50, LabelHeight: 30, LabelOffset: offset},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		require.NoError(t, err)
 		els := parseDoc(t, data).Elements
 		return findElement(els, groupBackingID("g1")), findElement(els, groupLabelID("g1"))
@@ -369,11 +373,11 @@ func TestGroupTitle_ATwoLineTitle(t *testing.T) {
 	require.NotNil(t, l)
 	require.NotNil(t, b)
 	assert.Equal(t, "Group\none", l.Text, "the title keeps its \\n")
-	assert.Equal(t, [4]float64{130, 16, 50, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "the placed title: two 20 px lines, the first centered 16 px below the top")
-	assert.Equal(t, [2]float64{16, 40}, [2]float64{b.Y, b.Height}, "its backing")
+	assert.Equal(t, [4]float64{130, 18.5, 50, 30}, [4]float64{l.X, l.Y, l.Width, l.Height}, "the placed title: two 15 px lines (size 12), the first centered 16 px below the top")
+	assert.Equal(t, [2]float64{18.5, 30}, [2]float64{b.Y, b.Height}, "its backing")
 	b, l = export(0)
-	assert.Equal(t, [4]float64{10, -30, 200, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "the default slot, above the group")
-	assert.Equal(t, [2]float64{-30, 40}, [2]float64{b.Y, b.Height}, "its backing")
+	assert.Equal(t, [4]float64{10, -20, 200, 30}, [4]float64{l.X, l.Y, l.Width, l.Height}, "the default slot, above the group")
+	assert.Equal(t, [2]float64{-20, 30}, [2]float64{b.Y, b.Height}, "its backing")
 }
 
 // TestGroupTitleInFront pins the title layer (C13): a group's label
@@ -393,7 +397,7 @@ func TestGroupTitleInFront(t *testing.T) {
 				LabelWidth: 50, LabelHeight: 15, LabelOffset: 80, LabelBlocked: true},
 		},
 	}
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,15 +423,15 @@ func TestGroupTitleInFront(t *testing.T) {
 	if b.Type != "rectangle" || b.BackgroundColor != "#ffffff" || b.StrokeWidth != 0 || b.Roughness != 0 {
 		t.Errorf("backing: want a white rectangle without stroke or roughness, got %+v", b)
 	}
-	if b.X != l.X-4 || b.Y != l.Y || b.Width != 58 || b.Height != 20 {
-		t.Errorf("backing: want x=%g y=%g width=58 height=20, got %+v", l.X-4, l.Y, b)
+	if b.X != l.X-4 || b.Y != l.Y || b.Width != 58 || b.Height != 15 {
+		t.Errorf("backing: want x=%g y=%g width=58 height=15, got %+v", l.X-4, l.Y, b)
 	}
 	if len(b.GroupIDs) != 1 || b.GroupIDs[0] != "g1" {
 		t.Errorf("backing: want the label's groupIds [g1], got %v", b.GroupIDs)
 	}
 
 	pg.Groups[0].LabelWidth = 0
-	data, err = Export(pg, themetest.Default())
+	data, err = Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +453,7 @@ func TestNestedGroups(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,14 +483,14 @@ func TestEdgeDirectionBackward(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	doc := parseDoc(t, data)
 	arrow := findElement(doc.Elements, "e#0")
-	if arrow.StartArrowhead == nil || *arrow.StartArrowhead != "arrow" {
+	if arrow.StartArrowhead == nil || *arrow.StartArrowhead != "triangle" {
 		t.Error("backward should have start arrowhead")
 	}
 	if arrow.EndArrowhead != nil {
@@ -506,17 +510,17 @@ func TestEdgeDirectionBoth(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	doc := parseDoc(t, data)
 	arrow := findElement(doc.Elements, "e#0")
-	if arrow.StartArrowhead == nil || *arrow.StartArrowhead != "arrow" {
+	if arrow.StartArrowhead == nil || *arrow.StartArrowhead != "triangle" {
 		t.Error("both should have start arrowhead")
 	}
-	if arrow.EndArrowhead == nil || *arrow.EndArrowhead != "arrow" {
+	if arrow.EndArrowhead == nil || *arrow.EndArrowhead != "triangle" {
 		t.Error("both should have end arrowhead")
 	}
 }
@@ -543,7 +547,7 @@ func TestEdgeStyles(t *testing.T) {
 					Points: []model.Point{{X: 80, Y: 50}, {X: 120, Y: 50}}},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -574,6 +578,10 @@ type testElement struct {
 	Width           float64     `json:"width"`
 	Height          float64     `json:"height"`
 	Text            string      `json:"text"`
+	FontSize        int         `json:"fontSize"`
+	LineHeight      float64     `json:"lineHeight"`
+	TextAlign       string      `json:"textAlign"`
+	VerticalAlign   string      `json:"verticalAlign"`
 	ContainerID     *string     `json:"containerId"`
 	BoundElements   []boundRef  `json:"boundElements"`
 	GroupIDs        []string    `json:"groupIds"`
@@ -587,6 +595,8 @@ type testElement struct {
 	StrokeWidth     float64     `json:"strokeWidth"`
 	Roughness       int         `json:"roughness"`
 	BackgroundColor string      `json:"backgroundColor"`
+	StrokeColor     string      `json:"strokeColor"`
+	Opacity         int         `json:"opacity"`
 }
 
 func parseDoc(t *testing.T, data []byte) testDoc {
@@ -638,7 +648,7 @@ func TestExport_EveryElementIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	pg := collidingGraph()
 	pg.Edges = append(pg.Edges, model.PositionedEdge{ID: "loop", From: "0", To: "0",
 		Points: []model.Point{{X: 100, Y: 30}, {X: 120, Y: 30}, {X: 120, Y: 50}, {X: 100, Y: 50}}})
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	doc := parseDoc(t, data)
 	ids := map[string]bool{}
@@ -692,10 +702,153 @@ func TestEdgeLabel_ATwoLineLabelKeepsItsNewline(t *testing.T) {
 			LabelPos: &lp, LabelWidth: 60, LabelHeight: 34,
 		}},
 	}
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	l := findElement(parseDoc(t, data).Elements, "le#0")
 	require.NotNil(t, l)
 	assert.Equal(t, "first\nsecond", l.Text)
-	assert.Equal(t, [4]float64{70, 115, 60, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "two 20 px lines, centered on the label position")
+	assert.Equal(t, [4]float64{70, 120, 60, 30}, [4]float64{l.X, l.Y, l.Width, l.Height}, "two 15 px lines, centered on the label position")
+}
+
+func TestExport_DrawsTheTitle(t *testing.T) {
+	f := themetest.Default().Node.Font
+	for _, tc := range []struct{ title string }{{"Pipeline"}, {"A\nB"}} {
+		t.Run(tc.title, func(t *testing.T) {
+			data, err := Export(&model.PositionedGraph{Title: tc.title, Width: 400, Height: 200}, themetest.Default(), nil)
+			require.NoError(t, err)
+			el := findElement(parseDoc(t, data).Elements, "title")
+			require.NotNil(t, el, "a titled graph has a title element")
+			size, height, width := font.TitleBand(tc.title, f.Size, f.Family)
+			assert.Equal(t, "text", el.Type)
+			assert.Equal(t, tc.title, el.Text, "the linefeed is kept")
+			assert.InDelta(t, (400-width)/2, el.X, 1)
+			textH := float64(strings.Count(tc.title, "\n")+1) * 1.25 * math.Round(size)
+			assert.InDelta(t, textH, el.Height, 1, "as tall as its text")
+			assert.InDelta(t, -height+(height-textH)/2, el.Y, 1, "centered in the band")
+			assert.InDelta(t, width, el.Width, 1)
+			assert.Contains(t, string(data), fmt.Sprintf(`"fontSize": %d`, int(size)))
+			assert.Contains(t, string(data), `"textAlign": "center"`)
+		})
+	}
+	data, err := Export(&model.PositionedGraph{Width: 400}, themetest.Default(), nil)
+	require.NoError(t, err)
+	assert.Nil(t, findElement(parseDoc(t, data).Elements, "title"), "an untitled graph has none")
+}
+
+// textElement is the fields of a text element the style tests read.
+type textElement struct {
+	ID         string  `json:"id"`
+	Type       string  `json:"type"`
+	FontSize   int     `json:"fontSize"`
+	FontFamily int     `json:"fontFamily"`
+	Roughness  int     `json:"roughness"`
+	Height     float64 `json:"height"`
+}
+
+func textElements(t *testing.T, data []byte) map[string]textElement {
+	t.Helper()
+	var doc struct {
+		Elements []textElement `json:"elements"`
+	}
+	require.NoError(t, json.Unmarshal(data, &doc))
+	m := map[string]textElement{}
+	for _, el := range doc.Elements {
+		m[el.ID] = el
+	}
+	return m
+}
+
+func styledGraph() *model.PositionedGraph {
+	lp := model.Point{X: 100, Y: 135}
+	return &model.PositionedGraph{
+		Title: "T", Width: 300,
+		Nodes: []model.PositionedNode{
+			{ID: "a", Label: "A", Shape: model.ShapeRect, X: 100, Y: 50, Width: 80, Height: 40},
+			{ID: "b", Label: "B", Shape: model.ShapeRect, X: 100, Y: 200, Width: 80, Height: 40},
+		},
+		Edges: []model.PositionedEdge{{ID: "x", From: "a", To: "b", Label: "go", Direction: model.EdgeForward,
+			Points: []model.Point{{X: 100, Y: 70}, {X: 100, Y: 180}}, LabelPos: &lp, LabelWidth: 30}},
+		Groups: []model.PositionedGroup{{ID: "g", Label: "G", X: 10, Y: 10, Width: 200, Height: 100,
+			Contains: []string{"a"}, Depth: 1}},
+	}
+}
+
+func TestExport_TextFollowsTheThemeStyle(t *testing.T) {
+	sketch, err := theme.Load("sketch")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name      string
+		th        theme.Theme
+		family    int
+		roughness int
+		sizes     map[string]int
+	}{
+		{"default", themetest.Default(), 2, 0, map[string]int{"nt:a": 14, "le:x": 12, "gt:g": 12}},
+		{"sketch", sketch, 1, 1, map[string]int{"nt:a": 14, "le:x": 12, "gt:g": 12}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := Export(styledGraph(), tc.th, nil)
+			require.NoError(t, err)
+			els := textElements(t, data)
+			for id, size := range tc.sizes {
+				assert.Equal(t, size, els[id].FontSize, id)
+			}
+			for _, id := range []string{"nt:a", "le:x", "gt:g", "title"} {
+				assert.Equal(t, tc.family, els[id].FontFamily, id)
+				assert.Equal(t, tc.roughness, els[id].Roughness, id)
+			}
+			assert.Equal(t, tc.roughness, els["n:a"].Roughness, "the shape")
+			assert.Equal(t, tc.roughness, els["e:x"].Roughness, "the arrow")
+		})
+	}
+}
+
+func TestExport_TextHeightIsLinesTimesLineHeight(t *testing.T) {
+	pg := &model.PositionedGraph{Nodes: []model.PositionedNode{
+		{ID: "a", Label: "one\ntwo", Shape: model.ShapeRect, X: 100, Y: 50, Width: 80, Height: 60}}}
+	data, err := Export(pg, themetest.Default(), nil)
+	require.NoError(t, err)
+	assert.InDelta(t, 35, textElements(t, data)["nt:a"].Height, 0.01, "two lines at size 14, 1.25 each")
+}
+
+func TestExport_AFilledHeadIsATriangle(t *testing.T) {
+	pg := styledGraph()
+	pg.Edges[0].Direction = model.EdgeBoth
+	data, err := Export(pg, themetest.Default(), nil)
+	require.NoError(t, err)
+	a := findElement(parseDoc(t, data).Elements, "e:x")
+	require.NotNil(t, a)
+	require.NotNil(t, a.StartArrowhead)
+	require.NotNil(t, a.EndArrowhead)
+	assert.Equal(t, "triangle", *a.StartArrowhead)
+	assert.Equal(t, "triangle", *a.EndArrowhead)
+}
+
+func TestExport_AGroupHasAFrame(t *testing.T) {
+	pg := styledGraph()
+	pg.Groups[0].Color = "blue"
+	pg.Groups = append(pg.Groups, model.PositionedGroup{ID: "h", X: 300, Y: 10, Width: 50, Height: 50, Depth: 1})
+	data, err := Export(pg, themetest.Default(), nil)
+	require.NoError(t, err)
+	els := parseDoc(t, data).Elements
+	idx := func(id string) int {
+		for i, el := range els {
+			if el.ID == id {
+				return i
+			}
+		}
+		return -1
+	}
+	f := idx("gf:g")
+	require.GreaterOrEqual(t, f, 0)
+	assert.Less(t, f, idx(shapeID("a")), "before the first node")
+	assert.Less(t, idx("gf:h"), idx(shapeID("a")), "an unlabelled group has a frame too")
+	fr := els[f]
+	assert.Equal(t, "rectangle", fr.Type)
+	assert.Equal(t, [4]float64{10, 10, 200, 100}, [4]float64{fr.X, fr.Y, fr.Width, fr.Height})
+	assert.Equal(t, "transparent", fr.BackgroundColor)
+	assert.Equal(t, []string{"g"}, fr.GroupIDs)
+	assert.NotNil(t, fr.Roundness)
+	assert.NotEqual(t, "#1e1e1e", fr.StrokeColor, "a colored group's accent")
+	assert.Equal(t, "#1e1e1e", els[idx("gf:h")].StrokeColor, "no accent")
 }

@@ -24,7 +24,7 @@ func lifelineLine(a model.PositionedActor, th theme.Theme, ownColor bool) Line {
 		Y2:          a.LineBottom,
 		Stroke:      lifelineStroke,
 		StrokeWidth: th.Actor.StrokeWidth,
-		StrokeDash:  "6,4",
+		StrokeDash:  model.LifelineDash,
 	}
 }
 
@@ -53,7 +53,7 @@ func RenderSequence(seq *model.PositionedSequence, th theme.Theme) string {
 // status-aware RenderOptions. A nil opts produces byte-identical output to
 // RenderSequence.
 func RenderSequenceWithOptions(seq *model.PositionedSequence, th theme.Theme, opts *RenderOptions) string {
-	band, titleW := titleBand(seq.Title, th.Actor.Font)
+	titleSize, band, titleW := titleBand(seq.Title, th.Actor.Font)
 	changesW, changesH := changeListSize(opts.caption(), opts.changes(), th)
 	w := max(seq.Width, titleW, changesW)
 	h := seq.Height + changesH + band
@@ -74,7 +74,7 @@ func RenderSequenceWithOptions(seq *model.PositionedSequence, th theme.Theme, op
 		doc.Children = append(doc.Children, renderChangeList(caption, lines, seq.Height, th))
 	}
 
-	doc.Children = withTitleBand(doc.Children, seq.Title, w, band, th.Actor.Font)
+	doc.Children = withTitleBand(doc.Children, seq.Title, w, band, titleSize, th.Actor.Font)
 
 	return doc.Render()
 }

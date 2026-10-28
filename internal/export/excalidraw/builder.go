@@ -1,14 +1,18 @@
 package excalidraw
 
 import (
+	"math"
 	"strings"
 
+	"github.com/oxforge/diago/internal/export"
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
 
 type builder struct {
 	th           theme.Theme
+	d            *export.Diff // nil for a plain export
 	elements     []element
 	nodeGroupIDs map[string][]string
 }
@@ -17,8 +21,58 @@ type builder struct {
 // no other.
 const canvasBackground = "#ffffff"
 
-// addGroupLabel emits a text element for a group label, 20 px tall per
-// line of its "\n", which it keeps: where the layout placed the title in
+// lineHeight is Excalidraw's line height: 1.25 times the font size.
+const lineHeight = 1.25
+
+// fontSize is the whole font size Excalidraw takes for a theme size.
+func fontSize(size float64) int { return int(math.Round(size)) }
+
+// textHeight is the height of text at a font size: its lines (it keeps its
+// "\n") times the line height.
+func textHeight(text string, size int) float64 {
+	return float64(strings.Count(text, "\n")+1) * lineHeight * float64(size)
+}
+
+// textStyle is the font family and roughness every element takes from the
+// theme: Excalidraw's hand-drawn face and roughness under a sketch theme,
+// its plain face (2) and none otherwise.
+func (b *builder) textStyle() (family, roughness int) {
+	if b.th.Style == "sketch" {
+		return 1, 1
+	}
+	return 2, 0
+}
+
+// addGroupFrame emits a group's frame: a rounded rectangle at its box with
+// no fill, stroked in the group's accent as the draw.io swimlane is, or in
+// a diff in the group's status.
+func (b *builder) addGroupFrame(g model.PositionedGroup, gids []string) {
+	stroke, _, _ := b.colors(g.Color, theme.ElementGroup)
+	_, rough := b.textStyle()
+	frame := element{
+		Type:            "rectangle",
+		ID:              groupFrameID(g.ID),
+		X:               round(g.X),
+		Y:               round(g.Y),
+		Width:           round(g.Width),
+		Height:          round(g.Height),
+		StrokeColor:     stroke,
+		BackgroundColor: "transparent",
+		FillStyle:       "solid",
+		StrokeWidth:     2,
+		Roughness:       rough,
+		Opacity:         100,
+		Seed:            1,
+		Version:         1,
+		GroupIDs:        gids,
+		Roundness:       &roundness{Type: 3},
+	}
+	b.paintShape(&frame, b.d.Group(g.ID))
+	b.elements = append(b.elements, frame)
+}
+
+// addGroupLabel emits a text element for a group label, as tall as its
+// lines, which it keeps: where the layout placed the title in
 // its band, LabelOffset from the group's left side, its first line
 // centered 16 px below its top, or above the group area when the layout
 // left the title to the renderer. A backing rectangle in the canvas color
@@ -27,19 +81,17 @@ const canvasBackground = "#ffffff"
 // only approximates the title as Excalidraw draws it, in its own font at
 // 14. A title without its measured extents gets no backing.
 func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
-	strokeColor := "#1e1e1e"
-	if accent := b.th.Accent(g.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementGroup)
-		strokeColor = dc.Text
-	}
-	h := float64(20 * (strings.Count(g.Label, "\n") + 1))
+	_, _, strokeColor := b.colors(g.Color, theme.ElementGroup)
+	size := fontSize(b.th.Group.LabelFont.Size)
+	family, rough := b.textStyle()
+	h := textHeight(g.Label, size)
 	x, y, w := g.X, g.Y-h, g.Width
 	if g.LabelOffset > 0 {
 		// 16 is TitleMid, the first line's middle below the group's top
-		// side (the screen value, as in the SVG renderer); 10 is half of
-		// a line's 20 px. LabelWidth is measured in the theme's group
-		// font, while Excalidraw draws the label at its own FontSize 14.
-		x, y, w = g.X+g.LabelOffset, g.Y+16-10, g.LabelWidth
+		// side (the screen value, as in the SVG renderer); half a line
+		// is lineHeight*size/2. LabelWidth is measured in the theme's
+		// group font, the font the label is drawn in.
+		x, y, w = g.X+g.LabelOffset, g.Y+16-lineHeight*float64(size)/2, g.LabelWidth
 	}
 
 	if g.LabelWidth > 0 {
@@ -62,7 +114,7 @@ func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
 			GroupIDs:        gids,
 		})
 	}
-	b.elements = append(b.elements, element{
+	label := element{
 		Type:            "text",
 		ID:              groupLabelID(g.ID),
 		X:               round(x),
@@ -70,15 +122,15 @@ func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
 		Width:           round(w),
 		Height:          h,
 		Text:            g.Label,
-		FontSize:        14,
-		FontFamily:      1,
+		FontSize:        size,
+		FontFamily:      family,
 		TextAlign:       "left",
 		VerticalAlign:   "middle",
 		StrokeColor:     strokeColor,
 		BackgroundColor: "transparent",
 		FillStyle:       "solid",
 		StrokeWidth:     0,
-		Roughness:       1,
+		Roughness:       rough,
 		Opacity:         100,
 		Angle:           0,
 		Seed:            1,
@@ -86,10 +138,13 @@ func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
 		IsDeleted:       false,
 		GroupIDs:        gids,
 		BoundElements:   nil,
-	})
+	}
+	b.paintText(&label, b.d.Group(g.ID))
+	b.elements = append(b.elements, label)
 }
 
-// addNode emits a shape element and a bound text element for a node.
+// addNode emits a shape element and a bound text element for a node, in a
+// diff in its status.
 func (b *builder) addNode(n model.PositionedNode, gids []string) {
 	shapeKey := shapeID(n.ID)
 	textKey := nodeTextID(n.ID)
@@ -100,16 +155,10 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 
 	shapeType, rnd := mapShape(n.Shape)
 
-	shapeStroke := "#1e1e1e"
-	shapeBg := "transparent"
-	textColor := "#1e1e1e"
-	if accent := b.th.Accent(n.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementNode)
-		shapeStroke = dc.Stroke
-		shapeBg = dc.Fill
-		textColor = dc.Text
-	}
+	shapeStroke, shapeBg, textColor := b.colors(n.Color, theme.ElementNode)
+	status := b.d.Node(n.ID)
 
+	_, rough := b.textStyle()
 	shape := element{
 		Type:            shapeType,
 		ID:              shapeKey,
@@ -121,7 +170,7 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 		BackgroundColor: shapeBg,
 		FillStyle:       "solid",
 		StrokeWidth:     2,
-		Roughness:       1,
+		Roughness:       rough,
 		Opacity:         100,
 		Angle:           0,
 		Seed:            1,
@@ -133,25 +182,30 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 		},
 		Roundness: rnd,
 	}
+	b.paintShape(&shape, status)
 	b.elements = append(b.elements, shape)
 
+	// The text is as tall as its lines, centered in the shape.
+	size := fontSize(b.th.Node.Font.Size)
+	family, _ := b.textStyle()
+	th := textHeight(n.Label, size)
 	text := element{
 		Type:            "text",
 		ID:              textKey,
 		X:               ex,
-		Y:               ey,
+		Y:               round(n.Y - th/2),
 		Width:           round(n.Width),
-		Height:          round(n.Height),
+		Height:          round(th),
 		Text:            n.Label,
-		FontSize:        16,
-		FontFamily:      1,
+		FontSize:        size,
+		FontFamily:      family,
 		TextAlign:       "center",
 		VerticalAlign:   "middle",
 		StrokeColor:     textColor,
 		BackgroundColor: "transparent",
 		FillStyle:       "solid",
 		StrokeWidth:     0,
-		Roughness:       1,
+		Roughness:       rough,
 		Opacity:         100,
 		Angle:           0,
 		Seed:            1,
@@ -160,10 +214,13 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 		ContainerID:     &shapeKey,
 		GroupIDs:        gids,
 	}
+	b.paintText(&text, status)
 	b.elements = append(b.elements, text)
 }
 
-// addEdge emits an arrow element and an optional bound label text element for an edge.
+// addEdge emits an arrow element and an optional bound label text element
+// for an edge, then a relation's cardinalities, in its accent, or in a
+// diff in its status, as the SVG ignores an edge's own color there.
 func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 	startBinding, endBinding := arrowBindings(e)
 
@@ -180,14 +237,10 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 
 	strokeStyle, strokeWidth := mapEdgeStyle(e.Style)
 
-	edgeStroke := "#1e1e1e"
-	edgeTextColor := "#1e1e1e"
-	if accent := b.th.Accent(e.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementEdge)
-		edgeStroke = dc.Stroke
-		edgeTextColor = dc.Text
-	}
+	edgeStroke, _, edgeTextColor := b.colors(e.Color, theme.ElementEdge)
+	status := b.d.Edge(e.ID)
 
+	_, rough := b.textStyle()
 	arrow := element{
 		Type:            "arrow",
 		ID:              arrowID,
@@ -199,7 +252,7 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 		BackgroundColor: "transparent",
 		FillStyle:       "solid",
 		StrokeWidth:     strokeWidth,
-		Roughness:       1,
+		Roughness:       rough,
 		Opacity:         100,
 		Angle:           0,
 		Seed:            1,
@@ -213,12 +266,23 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 		StrokeStyle:     strokeStyle,
 		GroupIDs:        nil,
 	}
+	if e.Relation != model.RelationNone {
+		arrow.StartArrowhead, arrow.EndArrowhead = relationHeads(e)
+		arrow.StrokeStyle = "solid"
+		if e.Relation.Dashed() {
+			arrow.StrokeStyle = "dashed"
+		}
+	}
+	b.paintShape(&arrow, status)
 
 	// If edge has a label, create a bound text element.
 	if e.Label != "" {
 		arrow.BoundElements = []boundRef{{ID: labelID, Type: "text"}}
 
-		lx, ly := edgeLabelPos(e)
+		size := fontSize(b.th.Edge.LabelFont.Size)
+		family, _ := b.textStyle()
+		lh := textHeight(e.Label, size)
+		lx, ly := edgeLabelPos(e, lh)
 
 		labelText := element{
 			Type:            "text",
@@ -226,17 +290,17 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 			X:               round(lx),
 			Y:               round(ly),
 			Width:           round(e.LabelWidth),
-			Height:          round(edgeLabelHeight(e)),
+			Height:          round(lh),
 			Text:            e.Label,
-			FontSize:        14,
-			FontFamily:      1,
+			FontSize:        size,
+			FontFamily:      family,
 			TextAlign:       "center",
 			VerticalAlign:   "middle",
 			StrokeColor:     edgeTextColor,
 			BackgroundColor: "transparent",
 			FillStyle:       "solid",
 			StrokeWidth:     0,
-			Roughness:       1,
+			Roughness:       rough,
 			Opacity:         100,
 			Angle:           0,
 			Seed:            1,
@@ -244,8 +308,49 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 			IsDeleted:       false,
 			ContainerID:     &arrowID,
 		}
+		b.paintText(&labelText, status)
 		b.elements = append(b.elements, labelText)
 	}
 
 	b.elements = append(b.elements, arrow)
+	b.addCardinalities(e, arrowID, edgeTextColor)
+}
+
+// addDiagramTitle emits the diagram's title as a centered text element above
+// the diagram, as the SVG draws it in a band: centered over width, its top
+// edge the band's height above the origin, in the base font's size plus 3
+// (Excalidraw takes whole sizes), the node font of a graph and the actor
+// font of a sequence. The text keeps its "\n". An empty title emits
+// nothing.
+func (b *builder) addDiagramTitle(title string, width float64, base theme.FontStyle) {
+	if title == "" {
+		return
+	}
+	size, height, w := font.TitleBand(title, base.Size, base.Family)
+	// The element is as tall as its text, lineHeight times the font size
+	// each, centered vertically in the band.
+	fontSize := math.Round(size)
+	family, rough := b.textStyle()
+	h := textHeight(title, int(fontSize))
+	b.elements = append(b.elements, element{
+		Type:            "text",
+		ID:              diagramTitleID,
+		X:               round((width - w) / 2),
+		Y:               round(-height + (height-h)/2),
+		Width:           round(w),
+		Height:          round(h),
+		Text:            title,
+		FontSize:        int(fontSize),
+		FontFamily:      family,
+		TextAlign:       "center",
+		VerticalAlign:   "middle",
+		StrokeColor:     "#1e1e1e",
+		BackgroundColor: "transparent",
+		FillStyle:       "solid",
+		StrokeWidth:     0,
+		Roughness:       rough,
+		Opacity:         100,
+		Seed:            1,
+		Version:         1,
+	})
 }

@@ -1,18 +1,24 @@
-// Package excalidraw exports a PositionedGraph as Excalidraw v2 JSON.
+// Package excalidraw exports a laid-out diagram as Excalidraw v2 JSON: a
+// PositionedGraph, a flow or a class diagram, or a PositionedSequence.
 package excalidraw
 
 import (
 	"encoding/json"
+	"slices"
 
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
 
 // Export converts a PositionedGraph to an Excalidraw v2 JSON file, ending in
-// a newline.
-func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
+// a newline. d is nil for a plain export; a diff export paints each
+// element in its status, as the SVG does, its own color setting only its
+// fill, and draws the change list below the diagram.
+func Export(pg *model.PositionedGraph, th theme.Theme, d *export.Diff) ([]byte, error) {
 	b := builder{
 		th:           th,
+		d:            d,
 		elements:     make([]element, 0, len(pg.Nodes)*2+len(pg.Edges)*2),
 		nodeGroupIDs: make(map[string][]string),
 	}
@@ -55,9 +61,20 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 	// Collect which shapes each arrow binds to, so we can set boundElements on shapes.
 	shapeBoundArrows := make(map[string][]boundRef)
 
-	// Emit nodes (shape + text pairs).
+	// Emit the group frames first, outer before inner, behind every node.
+	byDepth := slices.Clone(pg.Groups)
+	slices.SortStableFunc(byDepth, func(a, c model.PositionedGroup) int { return a.Depth - c.Depth })
+	for _, g := range byDepth {
+		b.addGroupFrame(g, groupChains[g.ID])
+	}
+
+	// Emit nodes (shape + text pairs, or a class's record box).
 	for _, n := range pg.Nodes {
 		gids := b.nodeGroupIDs[n.ID]
+		if n.Members != nil {
+			b.addClass(n, gids)
+			continue
+		}
 		b.addNode(n, gids)
 	}
 
@@ -84,6 +101,10 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 		}
 	}
 
+	b.addLegend(pg.Legend, pg.Height)
+	b.addDiagramTitle(pg.Title, pg.Width, th.Node.Font)
+	b.addChangeRows(d.Rows(pg.Height, pg.Legend, th))
+
 	// Patch shapes with arrow boundElements.
 	for idx := range b.elements {
 		el := &b.elements[idx]
@@ -92,10 +113,15 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 		}
 	}
 
+	return marshal(b.elements)
+}
+
+// marshal writes elements as an Excalidraw v2 file, ending in a newline.
+func marshal(elements []element) ([]byte, error) {
 	doc := document{
 		Type:     "excalidraw",
 		Version:  2,
-		Elements: b.elements,
+		Elements: elements,
 	}
 
 	data, err := json.MarshalIndent(doc, "", "  ")
@@ -141,6 +167,9 @@ type element struct {
 	FontFamily    int    `json:"fontFamily,omitempty"`
 	TextAlign     string `json:"textAlign,omitempty"`
 	VerticalAlign string `json:"verticalAlign,omitempty"`
+	// LineHeight is the line height as a multiple of FontSize, set only
+	// on a record box's text; Excalidraw takes 1.25 without it.
+	LineHeight float64 `json:"lineHeight,omitempty"`
 
 	// Arrow-specific fields.
 	Points         [][]float64 `json:"points,omitempty"`
@@ -162,6 +191,10 @@ type binding struct {
 	Gap       float64 `json:"gap"`
 }
 
+// roundness rounds a shape's corners. Type 3 is Excalidraw's adaptive
+// radius: Value px (32 when unset), or a quarter of the shorter side when
+// that is less.
 type roundness struct {
-	Type int `json:"type"`
+	Type  int     `json:"type"`
+	Value float64 `json:"value,omitempty"`
 }

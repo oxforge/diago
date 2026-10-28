@@ -63,7 +63,7 @@ func ScreenProfile(fonts LayoutFonts) Profile {
 		InteractionSpacingY:  50,
 		SelfLoopWidth:        40,
 		SelfLoopHeight:       30,
-		SelfLabelGap:         6,
+		SelfLabelGap:         model.SelfMessageLabelGap,
 		FragmentPaddingX:     14,
 		FragmentPaddingY:     14,
 		FragmentHeaderHeight: 36,

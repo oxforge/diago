@@ -292,21 +292,69 @@ func TestRenderWithOptionsSketchTheme(t *testing.T) {
 	assert.Contains(t, string(data), "Pangolin", "sketch's face")
 }
 
-// TestRenderWithOptionsExportFlowOnly: draw.io and Excalidraw export cover
-// flow diagrams only; sequence and class specs are refused by name.
-func TestRenderWithOptionsExportFlowOnly(t *testing.T) {
-	specs := map[string]string{
-		"sequence": `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`,
-		"class":    `{"type":"class","classes":[{"id":"a","label":"A"}]}`,
-	}
+// TestRenderWithOptions_ExportsASequence: both exports lay a sequence spec
+// out and draw its actors, messages and title, the same bytes on every
+// export; a -previous is discarded with the warning, as in every sequence
+// render.
+func TestRenderWithOptions_ExportsASequence(t *testing.T) {
+	spec := []byte(`{"type":"sequence","title":"Greeting","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],` +
+		`"interactions":[{"from":"a","to":"b","label":"hello"},{"from":"b","to":"a","label":"hi","style":"async"}]}`)
 	for _, format := range []string{"drawio", "excalidraw"} {
-		for kind, spec := range specs {
-			t.Run(format+"/"+kind, func(t *testing.T) {
-				_, err := RenderWithOptions(context.Background(), []byte(spec), Options{Format: format})
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), "not supported for "+kind+" diagrams")
-			})
-		}
+		t.Run(format, func(t *testing.T) {
+			out, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			for _, s := range []string{"Alice", "Bob", "hello", "hi", "Greeting", "m#1"} {
+				assert.Contains(t, string(out), s)
+			}
+			again, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			assert.Equal(t, string(out), string(again), "a re-export gives the same bytes")
+
+			var warnings []string
+			anchored, err := RenderWithOptions(context.Background(), spec, Options{Format: format, PreviousData: spec, Warnings: &warnings})
+			require.NoError(t, err)
+			assert.Equal(t, []string{PreviousIgnoredSequence}, warnings)
+			assert.Equal(t, string(out), string(anchored), "the previous changes nothing")
+		})
+	}
+}
+
+// TestRenderWithOptions_ASequenceExportTakesTheSpecTheme: a sequence
+// export takes the spec's theme, as its SVG does: under sketch, its
+// Excalidraw text is in the hand-drawn face, and a theme that does not load
+// is an error.
+func TestRenderWithOptions_ASequenceExportTakesTheSpecTheme(t *testing.T) {
+	spec := []byte(`{"type":"sequence","theme":"sketch","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],` +
+		`"interactions":[{"from":"a","to":"b","label":"hello"}]}`)
+	out, err := RenderWithOptions(context.Background(), spec, Options{Format: "excalidraw"})
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"fontFamily": 1`, "sketch's hand-drawn face")
+	_, err = RenderWithOptions(context.Background(), []byte(`{"type":"sequence","theme":"nope","actors":[{"id":"a","label":"A"}]}`), Options{Format: "drawio"})
+	require.Error(t, err, "a theme that does not load")
+}
+
+// TestRenderWithOptions_ExportsAClass: both exports lay a class spec out
+// and draw its record boxes, the same bytes on every export, and an export
+// honours -previous and fills the LayoutHints sink as a flow export does.
+func TestRenderWithOptions_ExportsAClass(t *testing.T) {
+	spec := []byte(`{"type":"class","classes":[{"id":"order","label":"Order","attributes":[{"visibility":"-","text":"id: string"}]},` +
+		`{"id":"item","label":"LineItem"}],"relations":[{"from":"order","to":"item","kind":"composition","from_card":"1","to_card":"*"}]}`)
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			var fresh, anchored model.LayoutHints
+			out, err := RenderWithOptions(context.Background(), spec, Options{Format: format, LayoutHints: &fresh})
+			require.NoError(t, err)
+			for _, s := range []string{"Order", "LineItem", "id: string"} {
+				assert.Contains(t, string(out), s)
+			}
+			again, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			assert.Equal(t, string(out), string(again), "a re-export gives the same bytes")
+			require.NotEmpty(t, fresh.Scopes, "the class layout's carrier")
+			_, err = RenderWithOptions(context.Background(), spec, Options{Format: format, Previous: &fresh, LayoutHints: &anchored})
+			require.NoError(t, err)
+			assert.Equal(t, fresh, anchored)
+		})
 	}
 }
 
@@ -921,4 +969,156 @@ func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 		ok, detail := stackedSVG(string(raw), "[valid", "token]")
 		assert.True(t, ok, "%s", detail)
 	})
+}
+
+// A draw.io node cell carries html=1, so its value is HTML-escaped; the
+// edge's cell is plain text, its value the label as written.
+func TestRender_ADrawioNodeLabelShowsAsWritten(t *testing.T) {
+	spec, err := os.ReadFile("testdata/drawio-html-labels.json")
+	require.NoError(t, err)
+	out, err := RenderWithOptions(context.Background(), spec, Options{Format: "drawio"})
+	require.NoError(t, err)
+	var doc struct {
+		Cells []struct {
+			ID    string `xml:"id,attr"`
+			Value string `xml:"value,attr"`
+		} `xml:"diagram>mxGraphModel>root>mxCell"`
+	}
+	require.NoError(t, xml.Unmarshal(out, &doc))
+	values := map[string]string{}
+	for _, c := range doc.Cells {
+		values[c.ID] = c.Value
+	}
+	assert.Equal(t, "of <T>", values["e:gen->list#0"])
+	assert.Equal(t, "Map&lt;K,V&gt;", values["n:gen"])
+}
+
+// An export draws the diagram's title above the diagram. The control in
+// each format is that the first node's label is in the document.
+func TestRender_AnExportDrawsTheTitle(t *testing.T) {
+	spec := []byte(`{"type":"flow","title":"Pipeline v2","nodes":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta"}],"edges":[{"from":"a","to":"b"}]}`)
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			out, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			assert.Contains(t, string(out), "Alpha", "the nodes are exported")
+			assert.Contains(t, string(out), "Pipeline v2", "the title is exported")
+		})
+	}
+}
+
+// exportPair is a flow pair: Gamma removed with its dashed edge b->c, and
+// Delta added with b->d.
+func exportPair() (before, after []byte) {
+	const head = `"direction":"DOWN","nodes":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta"},`
+	before = []byte(`{"type":"flow","title":"Pipeline",` + head + `{"id":"c","label":"Gamma"}],"edges":[{"id":"ab","from":"a","to":"b"},{"id":"bc","from":"b","to":"c","style":"dashed"}]}`)
+	after = []byte(`{"type":"flow","title":"Pipeline v2",` + head + `{"id":"d","label":"Delta"}],"edges":[{"id":"ab","from":"a","to":"b"},{"id":"bd","from":"b","to":"d"}]}`)
+	return before, after
+}
+
+// Both exports cover a flow, a class and a sequence spec, and a diff of a
+// flow, a class and a sequence pair, with its change rows; a re-export of
+// a diff gives the same bytes.
+func TestRender_ExportsCoverClassSequenceAndDiff(t *testing.T) {
+	const classSpec = `{"type":"class","classes":[{"id":"order","label":"Order","methods":[{"visibility":"+","text":"total(): Money"}]},{"id":"item","label":"Item"}],"relations":[{"from":"order","to":"item","kind":"composition"}]}`
+	const seqSpec = `{"type":"sequence","actors":[{"id":"a","label":"Client"},{"id":"b","label":"Server"}],"interactions":[{"from":"a","to":"b","label":"ping"}]}`
+	flowBefore, flowAfter := exportPair()
+	ctx := context.Background()
+	for _, format := range []string{"drawio", "excalidraw"} {
+		for _, c := range []struct{ name, spec, want string }{
+			{"flow", string(flowAfter), "Delta"},
+			{"class", classSpec, "Order"},
+			{"sequence", seqSpec, "Client"},
+		} {
+			t.Run(format+"_"+c.name, func(t *testing.T) {
+				out, err := RenderWithOptions(ctx, []byte(c.spec), Options{Format: format})
+				require.NoError(t, err)
+				assert.Contains(t, string(out), c.want)
+			})
+		}
+		for _, p := range []struct {
+			name          string
+			before, after []byte
+			want          []string
+		}{
+			{"flow", flowBefore, flowAfter, []string{"Gamma", "Delta", "removed: node Gamma"}},
+			{"class", example(t, "class-library.json"), example(t, "class-library-v2.json"), []string{"Hold", "amount: Money", "added: class Hold"}},
+			{"sequence", example(t, "sequence-checkout-v1.json"), example(t, "sequence-checkout-v2.json"), []string{"Ledger", "added: actor Ledger"}},
+		} {
+			t.Run(format+"_diff_"+p.name, func(t *testing.T) {
+				opts := DiffOptions{Format: format, Caption: DiffCaption("v1", "v2")}
+				out, err := RenderDiff(ctx, p.before, p.after, opts)
+				require.NoError(t, err)
+				for _, s := range p.want {
+					assert.Contains(t, string(out), s)
+				}
+				assert.Contains(t, string(out), `"ch#0"`, "a change row")
+				assert.Contains(t, string(out), "v1 → v2", "the caption")
+				again, err := RenderDiff(ctx, p.before, p.after, opts)
+				require.NoError(t, err)
+				assert.Equal(t, string(out), string(again), "a re-export gives the same bytes")
+			})
+		}
+	}
+}
+
+// drawioStyles maps a draw.io file's cells to their styles and values.
+func drawioStyles(t *testing.T, data []byte) (styles, values map[string]string) {
+	t.Helper()
+	var doc struct {
+		Cells []struct {
+			ID    string `xml:"id,attr"`
+			Value string `xml:"value,attr"`
+			Style string `xml:"style,attr"`
+		} `xml:"diagram>mxGraphModel>root>mxCell"`
+	}
+	require.NoError(t, xml.Unmarshal(data, &doc))
+	styles, values = map[string]string{}, map[string]string{}
+	for _, c := range doc.Cells {
+		styles[c.ID], values[c.ID] = c.Style, c.Value
+	}
+	return styles, values
+}
+
+// A diff export takes each element's status from the union, as the SVG
+// does: an added node and edge in the added color, a removed one faded,
+// dashed and struck through, an unchanged one dimmed, a class's changed
+// and removed member lines marked; one change row per change.
+func TestRenderDiff_ExportsCarryTheStatuses(t *testing.T) {
+	ctx := context.Background()
+	th, err := resolveTheme("default")
+	require.NoError(t, err)
+	before, after := exportPair()
+	out, err := RenderDiff(ctx, before, after, DiffOptions{Format: "drawio"})
+	require.NoError(t, err)
+	styles, values := drawioStyles(t, out)
+	assert.Contains(t, styles["n:d"], "strokeColor="+th.Diff.Added+";", "Delta, added")
+	assert.Contains(t, styles["e:bd"], "strokeColor="+th.Diff.Added+";", "b->d, added")
+	assert.Contains(t, styles["n:c"], "opacity=60;", "Gamma, removed")
+	assert.Contains(t, styles["e:bc"], "strokeColor="+th.Diff.Removed+";", "b->c, removed")
+	assert.Contains(t, styles["n:a"], "opacity=50;", "Alpha, the same")
+	text, err := RenderDiff(ctx, before, after, DiffOptions{Format: "text"})
+	require.NoError(t, err)
+	for _, line := range []string{"added: node Delta", "removed: node Gamma"} {
+		require.Contains(t, string(text), line)
+	}
+	rows := 0
+	for id := range values {
+		if strings.HasPrefix(id, "ch#") {
+			rows++
+		}
+	}
+	assert.Equal(t, 4, rows, "a row per change: two nodes, two edges")
+
+	out, err = RenderDiff(ctx, example(t, "class-library.json"), example(t, "class-library-v2.json"), DiffOptions{Format: "drawio"})
+	require.NoError(t, err)
+	styles, values = drawioStyles(t, out)
+	assert.Contains(t, values["n/attrs:copy"], `<font color="`+th.Diff.Changed+`">+ fee: Money</font>`, "BookCopy's changed attribute")
+	assert.Contains(t, values["n/attrs:fine"], `<s>- amount: Money</s>`, "Fine's removed attribute")
+	assert.Contains(t, styles["n:hold"], "strokeColor="+th.Diff.Added+";", "Hold, added")
+	assert.Contains(t, styles["n:work"], "opacity=50;", "Title, the same")
+
+	out, err = RenderDiff(ctx, example(t, "sequence-checkout-v1.json"), example(t, "sequence-checkout-v2.json"), DiffOptions{Format: "excalidraw"})
+	require.NoError(t, err)
+	assert.Regexp(t, `"id": "a:ledger",[^}]*"strokeColor": "`+th.Diff.Added+`"`, string(out), "Ledger, added")
 }

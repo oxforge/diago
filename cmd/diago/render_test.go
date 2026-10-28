@@ -253,7 +253,6 @@ func TestRun_PreviousAfterTheSpec(t *testing.T) {
 		{"a field in text", badField, []string{"-format", "text"}},
 		{"a field and the theme flag", badField, []string{"-theme", "nope"}},
 		{"the format", twoNodeSpec, []string{"-format", "bogus"}},
-		{"an export of a class diagram", `{"type":"class","classes":[{"id":"a"}]}`, []string{"-format", "drawio"}},
 		{"a class field", `{"type":"class","classes":[{"id":"a"}],"relations":[{"from":"a","to":"zz"}]}`, nil},
 		{"a sequence field", `{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz","label":"m"}]}`, nil},
 	} {
@@ -330,6 +329,35 @@ func TestRun_RenderExitCodes(t *testing.T) {
 				assert.Equal(t, tt.field, env.Error.Errors[0].Field)
 			}
 			assert.Contains(t, env.Error.Errors[0].Message, tt.message)
+		})
+	}
+}
+
+// TestRun_ExportsAClass: render exports a class diagram to draw.io and
+// Excalidraw, its classes named in the file.
+func TestRun_ExportsAClass(t *testing.T) {
+	spec := `{"type":"class","classes":[{"id":"a","label":"Animal"},{"id":"b","label":"Bird"}],"relations":[{"from":"b","to":"a","kind":"inheritance"}]}`
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, spec, "render", "-format", format)
+			require.Equal(t, 0, code, stderr)
+			assert.Contains(t, stdout, "Animal")
+			assert.Contains(t, stdout, "Bird")
+		})
+	}
+}
+
+// TestRun_ExportsASequence: render exports a sequence diagram to draw.io
+// and Excalidraw, its actors and messages named in the file.
+func TestRun_ExportsASequence(t *testing.T) {
+	spec := `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],"interactions":[{"from":"a","to":"b","label":"hello"}]}`
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, spec, "render", "-format", format)
+			require.Equal(t, 0, code, stderr)
+			for _, s := range []string{"Alice", "Bob", "hello"} {
+				assert.Contains(t, stdout, s)
+			}
 		})
 	}
 }
@@ -446,7 +474,7 @@ func TestRun_FieldsBeforeTheTheme(t *testing.T) {
 		formats           []string
 	}{
 		{"flow", `{"type":"flow","nodes":[{"id":"a","label":"A","shape":"octagon"}],"edges":[]}`, "nodes[0].shape", []string{"svg", "text", "drawio"}},
-		{"class", `{"type":"class","classes":[{"id":"a"}],"relations":[{"from":"a","to":"zz"}]}`, "relations[0].to", []string{"svg", "text"}},
+		{"class", `{"type":"class","classes":[{"id":"a"}],"relations":[{"from":"a","to":"zz"}]}`, "relations[0].to", []string{"svg", "text", "drawio"}},
 		{"sequence", `{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz","label":"m"}]}`, "interactions[0].to", []string{"svg", "text"}},
 	} {
 		themed := strings.Replace(sp.spec, `{"type":"`+sp.kind+`",`, `{"type":"`+sp.kind+`","theme":"nope",`, 1)

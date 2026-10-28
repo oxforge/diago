@@ -2,6 +2,7 @@ package svg
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/oxforge/diago/internal/theme"
 )
@@ -74,28 +75,35 @@ func statusMarkerID(class string, thick bool) string {
 	return "diago-arrow-" + class
 }
 
+// removedDash is the removed elements' dash pattern as a CSS
+// stroke-dasharray: theme.DiffRemovedDash, its lengths apart by spaces.
+var removedDash = strings.ReplaceAll(theme.DiffRemovedDash, ",", " ")
+
 // DiffStyles is the style block of a diff render, parameterized by the
-// theme's diff colors. Selectors go by element type under a classed group
-// because diago's shapes are groups of primitives; a label's backing is no
-// shape and takes no status stroke. A removed element is dashed, faded and
-// struck through in the removed color.
+// theme's diff colors, with the stroke width, dashes and opacities every
+// theme shares (theme.DiffStrokeWidth and the rest). Selectors go by
+// element type under a classed group because diago's shapes are groups of
+// primitives; a label's backing is no shape and takes no status stroke. A
+// removed element is dashed, faded and struck through in the removed
+// color.
 func DiffStyles(th theme.Theme) string {
 	shapes := func(class string) string {
 		return fmt.Sprintf(".%[1]s rect, .%[1]s polygon, .%[1]s circle, .%[1]s ellipse, .%[1]s path, .%[1]s polyline", class)
 	}
 	return fmt.Sprintf(`
-.dimmed { opacity: 0.5; }
-%s { stroke: %s; stroke-width: 2.5; }
-.added text { fill: %s; font-weight: 600; }
-%s { stroke: %s; stroke-width: 2.5; }
-.changed text { fill: %s; font-weight: 600; }
-.removed { opacity: 0.6; }
-%s { stroke: %s; stroke-dasharray: 6 4; }
-.removed text { fill: %s; text-decoration: line-through; }
+.dimmed { opacity: %[7]g; }
+%[1]s { stroke: %[2]s; stroke-width: %[8]g; }
+.added text { fill: %[2]s; font-weight: 600; }
+%[3]s { stroke: %[4]s; stroke-width: %[8]g; }
+.changed text { fill: %[4]s; font-weight: 600; }
+.removed { opacity: %[9]g; }
+%[5]s { stroke: %[6]s; stroke-dasharray: %[10]s; }
+.removed text { fill: %[6]s; text-decoration: line-through; }
 .added rect.backing, .changed rect.backing, .removed rect.backing { stroke: none; }
-`, shapes("added"), th.Diff.Added, th.Diff.Added,
-		shapes("changed"), th.Diff.Changed, th.Diff.Changed,
-		shapes("removed"), th.Diff.Removed, th.Diff.Removed)
+`, shapes("added"), th.Diff.Added,
+		shapes("changed"), th.Diff.Changed,
+		shapes("removed"), th.Diff.Removed,
+		theme.DiffSameOpacity, theme.DiffStrokeWidth, theme.DiffRemovedOpacity, removedDash)
 }
 
 // ClassDiffStyles is DiffStyles plus the per-member rules of a class diff;
@@ -117,12 +125,12 @@ func openStatusMarkerID(class string) string { return "diago-arrow-open-" + clas
 // (or .removed) tie on specificity; the nested rules let an added or
 // removed section of a changed fragment keep its own color.
 func SequenceDiffStyles(th theme.Theme) string {
-	return DiffStyles(th) + fmt.Sprintf(`.added line { stroke: %[1]s; stroke-width: 2.5; }
-.changed line { stroke: %[2]s; stroke-width: 2.5; }
-.removed line { stroke: %[3]s; stroke-dasharray: 6 4; }
+	return DiffStyles(th) + fmt.Sprintf(`.added line { stroke: %[1]s; stroke-width: %[4]g; }
+.changed line { stroke: %[2]s; stroke-width: %[4]g; }
+.removed line { stroke: %[3]s; stroke-dasharray: %[5]s; }
 .changed .added line { stroke: %[1]s; }
 .changed .added text { fill: %[1]s; }
 .changed .removed line { stroke: %[3]s; }
 .changed .removed text { fill: %[3]s; }
-`, th.Diff.Added, th.Diff.Changed, th.Diff.Removed)
+`, th.Diff.Added, th.Diff.Changed, th.Diff.Removed, theme.DiffStrokeWidth, removedDash)
 }

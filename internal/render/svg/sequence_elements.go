@@ -84,7 +84,7 @@ func renderFragment(idx int, f model.PositionedFragment, style theme.FragmentSty
 				Y2:          sec.Y,
 				Stroke:      style.Stroke,
 				StrokeWidth: style.StrokeWidth,
-				StrokeDash:  "4,3",
+				StrokeDash:  model.SectionDividerDash,
 			})
 		}
 		if sec.Label != "" {
@@ -144,7 +144,7 @@ func renderInteraction(idx int, it model.PositionedInteraction, style theme.Edge
 	markerID := arrowMarkerID
 	switch it.Style {
 	case model.InteractionDashed:
-		strokeDash = "8,4"
+		strokeDash = model.DashedMessageDash
 	case model.InteractionAsync:
 		markerID = openArrowMarkerID
 	}
@@ -265,7 +265,7 @@ func renderSelfInteraction(
 	if it.Label != "" {
 		// The label's block right of the loop, centered on its middle
 		// (SQ2.2).
-		label := blockText(it.SelfPoints[1].X+6, (it.SelfPoints[0].Y+it.SelfPoints[2].Y)/2, it.Label, style.LabelFont)
+		label := blockText(it.SelfPoints[1].X+model.SelfMessageLabelGap, (it.SelfPoints[0].Y+it.SelfPoints[2].Y)/2, it.Label, style.LabelFont)
 		label.Anchor = "start"
 		children = append(children, label)
 	}

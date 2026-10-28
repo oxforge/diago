@@ -99,3 +99,11 @@ func TestMember_Line(t *testing.T) {
 		assert.Equal(t, tc.want, tc.m.Line(), "%+v", tc.m)
 	}
 }
+
+// A list under a diagram, a class legend or a change list, is ListRow per
+// row between two ListPads; a row's middle is half a row below its top.
+func TestListGeometry(t *testing.T) {
+	assert.Equal(t, 10+3*22+10.0, ListHeight(3))
+	assert.Equal(t, 20.0, ListHeight(0))
+	assert.Equal(t, 100+10+2*22+11.0, ListRowMiddle(100, 2))
+}

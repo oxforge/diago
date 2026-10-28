@@ -100,6 +100,17 @@ type DiffStyle struct {
 	Removed string `json:"removed"`
 }
 
+// The rest of a diff's styling, alike in every theme and drawn the same by
+// the SVG and the exports: the stroke width of an added or changed
+// element, the opacity and dash pattern (dash and gap in px, as an SVG
+// stroke-dasharray) of a removed one, and the opacity of an unchanged one.
+const (
+	DiffStrokeWidth    = 2.5
+	DiffRemovedOpacity = 0.6
+	DiffRemovedDash    = "6,4"
+	DiffSameOpacity    = 0.5
+)
+
 // orPalette is d with each color it leaves empty taken from the palette:
 // green for added, blue for changed, red for removed, so a theme without
 // a diff block, or with part of one, keeps working.

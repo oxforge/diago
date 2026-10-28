@@ -100,6 +100,20 @@ func TestRun_DiffWithAnUnsupportedFormatIsAUsageError(t *testing.T) {
 	assert.Contains(t, stderr, "error: diff: unsupported format")
 }
 
+// diago diff exports to draw.io and Excalidraw, its help naming both.
+func TestRun_DiffExports(t *testing.T) {
+	old := writeTemp(t, "old.json", twoNodeSpec)
+	neu := writeTemp(t, "new.json", `{"type":"flow","nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"Charlie"}],"edges":[{"from":"a","to":"b"},{"from":"b","to":"c"}]}`)
+	for format, prefix := range map[string]string{"drawio": "<?xml", "excalidraw": "{"} {
+		code, out, stderr := runCLI(t, "", "diff", "-format", format, old, neu)
+		require.Equal(t, 0, code, stderr)
+		assert.True(t, strings.HasPrefix(out, prefix), format)
+		assert.Contains(t, out, "added: node Charlie", format)
+	}
+	_, help, _ := runCLI(t, "", "diff", "-h")
+	assert.Contains(t, help, "drawio [beta], or excalidraw [beta]")
+}
+
 // A text-art diff draws no theme, but the theme the new spec names must load
 // (exit 1, on after.theme), and an unknown -theme is a usage error (exit 2)
 // that names the theme once, in every format.
