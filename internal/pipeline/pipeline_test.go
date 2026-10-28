@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
@@ -749,4 +750,31 @@ func TestRenderDiff_EdgeLabelIDsAreUnique(t *testing.T) {
 func renderSVG(ctx context.Context, input []byte, theme string) (string, error) {
 	out, err := RenderWithOptions(ctx, input, Options{Theme: theme})
 	return string(out), err
+}
+
+// A wide character takes two cells in text art: testdata/wide-characters.json
+// labels the node db 数据库服务, five East Asian wide characters a terminal
+// draws two columns each, and the label row's right side stands under the
+// box's top-right corner, in terminal columns. The control is the ASCII node
+// App Server.
+func TestRender_AWideCharacterTakesTwoCellsInTextArt(t *testing.T) {
+	out, err := RenderWithOptions(context.Background(), example(t, "wide-characters.json"), Options{Format: "text"})
+	require.NoError(t, err)
+	art := strings.Split(string(out), "\n")
+	for _, label := range []string{"App Server", "数据库服务"} {
+		t.Run(label, func(t *testing.T) {
+			for i := 1; i < len(art); i++ {
+				if !strings.Contains(art[i], label) {
+					continue
+				}
+				top, row := art[i-1], art[i]
+				corner, side := strings.LastIndex(top, "┐"), strings.LastIndex(row, "│")
+				require.True(t, corner >= 0 && side >= 0, "no box around %q: %q over %q", label, top, row)
+				assert.Equal(t, cells.Width(top[:corner]), cells.Width(row[:side]),
+					"the top-right corner and the right side of the %q row, in terminal columns:\n%s", label, out)
+				return
+			}
+			t.Fatalf("%q is not drawn:\n%s", label, out)
+		})
+	}
 }

@@ -54,8 +54,9 @@ func TestTextProfile_NestedFragmentsClearTheNextMessage(t *testing.T) {
 	}
 }
 
-// TestRuneMeasure: a rune is one 8 px cell and a line one 16 px row,
-// whatever the font; the widest line sets the width.
+// TestRuneMeasure: a display cell is 8 px, two for a wide rune and none
+// for a combining mark, and a line one 16 px row, whatever the font; the
+// widest line sets the width.
 func TestRuneMeasure(t *testing.T) {
 	for _, tc := range []struct {
 		text string
@@ -65,6 +66,8 @@ func TestRuneMeasure(t *testing.T) {
 		{"abc", 24, 16},
 		{"ab\ncdef\nx", 32, 48},
 		{"é→ö", 24, 16},
+		{"数据", 32, 16},
+		{"e\u0301x\n数据", 32, 32},
 	} {
 		w, h := runeMeasure(tc.text, 14, "Inter")
 		assert.Equal(t, tc.w, w, "%q width", tc.text)

@@ -24,7 +24,7 @@ var screen = Options{
 	ClassPadX: model.ClassPadX, ClassPadY: model.ClassPadY, ClassMinW: model.ClassMinWidth,
 }
 
-var cells = Options{Cells: true, WrapWidth: 24, PadX: 2, PadY: 1, MinW: 7, MinH: 3, DiamondPad: 4}
+var inCells = Options{Cells: true, WrapWidth: 24, PadX: 2, PadY: 1, MinW: 7, MinH: 3, DiamondPad: 4}
 
 func textWidth(s string, size float64) float64 {
 	w, _ := font.MeasureText(s, size, "Inter")
@@ -47,8 +47,8 @@ func TestLabel(t *testing.T) {
 	fw, fh := font.MeasureText("1..*", 11, "Pangolin")
 	assert.Equal(t, [2]float64{fw, fh}, [2]float64{w, h}, "one line in the label font")
 
-	w, h = Label("wait für", cells)
-	assert.Equal(t, [2]float64{8, 1}, [2]float64{w, h}, "one cell per rune, one row")
+	w, h = Label("wait für", inCells)
+	assert.Equal(t, [2]float64{8, 1}, [2]float64{w, h}, "its display width in cells, one row")
 }
 
 func TestTitle(t *testing.T) {
@@ -58,8 +58,8 @@ func TestTitle(t *testing.T) {
 	fw, fh := font.MeasureText("Data plane", 13, "Pangolin")
 	assert.Equal(t, [2]float64{fw, fh}, [2]float64{w, h}, "one line in the group font")
 
-	w, h = Title("Data plane", cells)
-	assert.Equal(t, [2]float64{10, 1}, [2]float64{w, h}, "one cell per rune, one row")
+	w, h = Title("Data plane", inCells)
+	assert.Equal(t, [2]float64{10, 1}, [2]float64{w, h}, "its display width in cells, one row")
 }
 
 func TestMeasure_ScreenBox(t *testing.T) {
@@ -115,8 +115,8 @@ func TestMeasure_ExplicitLineWiderThanWrapWidthStaysWhole(t *testing.T) {
 	assert.Equal(t, []string{long, "ok"}, got.Lines, "an explicit line stays whole however wide the screen box")
 
 	longCell := "one two three four five six seven eight"
-	require.Greater(t, runes(longCell), 24.0)
-	c := one(cells, model.Node{ID: "n", Label: longCell + "\nok"})
+	require.Greater(t, cellWidth(longCell), 24.0)
+	c := one(inCells, model.Node{ID: "n", Label: longCell + "\nok"})
 	assert.Equal(t, []string{longCell, "ok"}, c.Lines, "an explicit line stays whole however wide the text box")
 }
 
@@ -356,7 +356,7 @@ func TestMeasure_CompactLabelsKeepTheOtherLabels(t *testing.T) {
 		shape model.Shape
 		w     float64
 	}{{model.ShapeDiamond, 24}, {model.ShapeCircle, 20}, {model.ShapeHexagon, 20}} {
-		assert.Equal(t, Size{W: tt.w, H: 3}, one(cells, model.Node{ID: "n", Label: label, Shape: tt.shape}), "%s", tt.shape)
+		assert.Equal(t, Size{W: tt.w, H: 3}, one(inCells, model.Node{ID: "n", Label: label, Shape: tt.shape}), "%s", tt.shape)
 	}
 }
 
@@ -423,7 +423,7 @@ func TestBalanced(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, balanced(tt.words, tt.count, math.Inf(1), runes))
+			assert.Equal(t, tt.want, balanced(tt.words, tt.count, math.Inf(1), cellWidth))
 		})
 	}
 }
@@ -441,7 +441,7 @@ func TestBalanced_MatchesAnExhaustiveSearch(t *testing.T) {
 		for i := range words {
 			words[i] = strings.Repeat("x", 1+rng.IntN(6))
 		}
-		wrapped := wrap(strings.Join(words, " "), float64(1+rng.IntN(20)), runes)
+		wrapped := wrap(strings.Join(words, " "), float64(1+rng.IntN(20)), cellWidth)
 		for count := 1; count <= len(words); count++ {
 			var want []string
 			for _, s := range splits(words, count) {
@@ -449,9 +449,9 @@ func TestBalanced_MatchesAnExhaustiveSearch(t *testing.T) {
 					want = s
 				}
 			}
-			require.Equal(t, want, balanced(words, count, math.Inf(1), runes), "%v on %d lines", words, count)
+			require.Equal(t, want, balanced(words, count, math.Inf(1), cellWidth), "%v on %d lines", words, count)
 			if count >= len(wrapped) {
-				require.Equal(t, want, balanced(words, count, widest(wrapped), runes), "%v on %d lines, bounded by %v", words, count, wrapped)
+				require.Equal(t, want, balanced(words, count, widest(wrapped), cellWidth), "%v on %d lines, bounded by %v", words, count, wrapped)
 			}
 		}
 	}
@@ -474,7 +474,7 @@ func splits(words []string, count int) [][]string {
 func widest(lines []string) float64 {
 	w := 0.0
 	for _, l := range lines {
-		w = max(w, runes(l))
+		w = max(w, cellWidth(l))
 	}
 	return w
 }
@@ -505,9 +505,36 @@ func TestMeasure_Cells(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, one(cells, tt.node))
+			assert.Equal(t, tt.want, one(inCells, tt.node))
 		})
 	}
+}
+
+// In cells a text measures its terminal display width: two cells for a
+// wide rune, none for a combining mark. 数据库服务 is 10 cells, plus PadX on
+// each side, rounded to even.
+func TestSize_ATextBoxCountsDisplayWidth(t *testing.T) {
+	t.Run("node", func(t *testing.T) {
+		assert.Equal(t, Size{W: 14, H: 3}, one(inCells, model.Node{ID: "n", Label: "数据库服务"}))
+		assert.Equal(t, Size{W: 8, H: 3}, one(inCells, model.Node{ID: "n", Label: "Cafe\u0301"}), "the mark takes no cell: 4 + 4 padding")
+	})
+	t.Run("label and title", func(t *testing.T) {
+		w, h := Label("数据", inCells)
+		assert.Equal(t, [2]float64{4, 1}, [2]float64{w, h})
+		w, h = Title("数据平面", inCells)
+		assert.Equal(t, [2]float64{8, 1}, [2]float64{w, h})
+	})
+	t.Run("record box", func(t *testing.T) {
+		got := one(inCells, model.Node{ID: "a", Label: "数据库服务类", Members: &model.Members{}})
+		assert.Equal(t, 16.0, got.W, "12 cells plus 2 padding cells a side")
+	})
+	t.Run("wrap", func(t *testing.T) {
+		// 24 cells hold twelve wide runes, so the third word goes to a
+		// second line where rune counting would have kept it
+		got := one(inCells, model.Node{ID: "n", Label: "数据库服务 数据库服务 数据"})
+		assert.Equal(t, []string{"数据库服务 数据库服务", "数据"}, got.Lines)
+		assert.Equal(t, 26.0, got.W, "the 21-cell line plus 4 padding, rounded to even")
+	})
 }
 
 func order() model.Node {
@@ -533,7 +560,7 @@ func TestMeasure_RecordBoxScreen(t *testing.T) {
 }
 
 func TestMeasure_RecordBoxCells(t *testing.T) {
-	got := one(cells, order())
+	got := one(inCells, order())
 	assert.Equal(t, 20.0, got.W, "16 runes plus 2 padding cells a side")
 	assert.Equal(t, 7.0, got.H, "2 borders, the name, 2 separators, 2 members")
 	assert.Equal(t, 1.0, got.Members.HeaderLineHeight)
@@ -543,10 +570,10 @@ func TestMeasure_RecordBoxCells(t *testing.T) {
 func TestMeasure_RecordBoxCellsFloorAndEvenWidth(t *testing.T) {
 	// "A" padded is 5 cells: the MinW floor lifts it to 7, then the width
 	// rounds up to 8; a 9-rune name padded to 13 rounds up to 14
-	small := one(cells, model.Node{ID: "a", Label: "A", Members: &model.Members{}})
+	small := one(inCells, model.Node{ID: "a", Label: "A", Members: &model.Members{}})
 	assert.Equal(t, 8.0, small.W)
 	assert.Equal(t, 3.0, small.H, "2 borders and the name")
-	odd := one(cells, model.Node{ID: "b", Label: "Abcdefghi", Members: &model.Members{}})
+	odd := one(inCells, model.Node{ID: "b", Label: "Abcdefghi", Members: &model.Members{}})
 	assert.Equal(t, 14.0, odd.W)
 }
 
@@ -581,7 +608,7 @@ func TestMeasure_RecordLines(t *testing.T) {
 			{Text: "count(): int", Static: true, Mark: "+ "},
 		},
 	}}
-	got := one(cells, n)
+	got := one(inCells, n)
 	assert.Equal(t, []model.PositionedLine{
 		{Text: "«abstract»", Stereotype: true},
 		{Text: "Repo<K,V>", Italic: true},

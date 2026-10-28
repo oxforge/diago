@@ -78,8 +78,9 @@ func toCellEdge(e model.PositionedEdge, nodes map[string]model.PositionedNode) (
 	if e.LabelPos != nil {
 		// The layout's LabelPos is the center of the label's box, whose
 		// cells the label is drawn in (C14.5): it starts in the cell holding
-		// the box's left side (LabelWidth is 8 × runes under the text
-		// profile, 0 when the caller measured nothing) and middle row.
+		// the box's left side (LabelWidth is 8 × its display width under
+		// the text profile, 0 when the caller measured nothing) and middle
+		// row.
 		ce.labelAt = &cellPoint{px2col(e.LabelPos.X - e.LabelWidth/2), px2row(e.LabelPos.Y)}
 	}
 	ce.fromCard, ce.toCard = cardCell(e.FromCard), cardCell(e.ToCard)

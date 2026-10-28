@@ -38,3 +38,13 @@ func TestRender_TitleLine(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(res.Art, "  Top\n\n"), res.Art)
 }
+
+// The title is centered by display width over the art's display width.
+func TestWithTitle_CentersByDisplayWidth(t *testing.T) {
+	art := "┌──────────┐\n│ 数据库   │\n└──────────┘\n"
+	got, _ := withTitle(art, "数据")
+	assert.Equal(t, "    数据\n\n"+art, got, "four cells of a twelve-cell art: four cells of pad")
+	wide := "数据库服务\n"
+	got, _ = withTitle(wide, "ab")
+	assert.Equal(t, "    ab\n\n"+wide, got, "the art is ten cells wide")
+}

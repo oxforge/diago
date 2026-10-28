@@ -51,7 +51,7 @@ func record(n model.Node, o Options) Size {
 	if o.Cells {
 		widest := 0.0
 		for _, l := range all {
-			widest = max(widest, runes(l.Text))
+			widest = max(widest, cellWidth(l.Text))
 		}
 		rows := 2 + len(header)
 		for _, compartment := range [][]model.PositionedLine{attrs, methods} {

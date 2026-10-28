@@ -163,3 +163,107 @@ func TestCharGrid_IsEmptyAndGlyphAt(t *testing.T) {
 		t.Fatal("out of bounds: glyphAt 0, isEmpty false")
 	}
 }
+
+// A wide rune takes its cell and a continuation cell to its right, which
+// resolves to the same rune and prints nothing of its own.
+func TestGrid_AWideRuneTakesTwoCells(t *testing.T) {
+	g := newCharGrid(3, 1)
+	if n := g.writeText(0, 0, "数a"); n != 3 {
+		t.Fatalf("writeText took %d cells, want 3", n)
+	}
+	if got := g.String(); got != "数a\n" {
+		t.Fatalf("got %q", got)
+	}
+	if g.runeAt(1, 0) != '数' || g.runeAt(2, 0) != 'a' {
+		t.Fatalf("cells resolve to %q %q, want 数 a", g.runeAt(1, 0), g.runeAt(2, 0))
+	}
+	if g.isEmpty(1, 0) {
+		t.Fatal("the continuation cell is occupied by its rune")
+	}
+	g.hline(0, 2, 0, styleSolid) // a line through the row leaves the rune whole
+	if got := g.String(); got != "数a\n" {
+		t.Fatalf("after a line through it: %q", got)
+	}
+	g = newCharGrid(3, 1)
+	if n := g.writeText(2, 0, "数"); n != 2 {
+		t.Fatalf("writeText took %d cells, want 2", n)
+	}
+	if g.glyphAt(2, 0) != ' ' {
+		t.Fatalf("a wide rune whose right half leaves the grid is a space, got %q", g.glyphAt(2, 0))
+	}
+}
+
+// Writing over either half of a wide rune clears the other half to a space.
+func TestGrid_OverwritingHalfAWideRuneClearsTheOther(t *testing.T) {
+	g := newCharGrid(2, 1)
+	g.writeText(0, 0, "数")
+	g.setGlyph(1, 0, 'x')
+	if got := g.String(); got != " x\n" {
+		t.Fatalf("over the right half: %q", got)
+	}
+	g = newCharGrid(3, 1)
+	g.writeText(0, 0, "数b")
+	g.setGlyph(0, 0, 'x')
+	if got := g.String(); got != "x b\n" {
+		t.Fatalf("over the left half: %q", got)
+	}
+	g = newCharGrid(4, 1)
+	g.writeText(0, 0, "数据")
+	g.writeText(1, 0, "库")
+	if got := g.String(); got != " 库\n" {
+		t.Fatalf("a wide rune over the halves of two: %q", got)
+	}
+}
+
+// A zero-width rune belongs to the cell before it and prints right after
+// that cell's glyph; writing over the cell drops it.
+func TestGrid_AMarkFollowsItsCell(t *testing.T) {
+	g := newCharGrid(2, 1)
+	if n := g.writeText(0, 0, "éx"); n != 2 {
+		t.Fatalf("writeText took %d cells, want 2", n)
+	}
+	if got := g.String(); got != "éx\n" {
+		t.Fatalf("got %q", got)
+	}
+	g.setGlyph(0, 0, 'o')
+	if got := g.String(); got != "ox\n" {
+		t.Fatalf("the overwritten cell keeps its mark: %q", got)
+	}
+	g = newCharGrid(3, 1)
+	g.writeText(0, 0, "数́a")
+	if got := g.String(); got != "数́a\n" {
+		t.Fatalf("a mark after a wide rune: %q", got)
+	}
+}
+
+// A zero-width rune that opens a write has no cell before it in that
+// write: it is dropped, never attached to the border beside it.
+func TestGrid_ALineInitialMarkIsDropped(t *testing.T) {
+	g := newCharGrid(3, 1)
+	g.setGlyph(0, 0, '│')
+	if n := g.writeText(1, 0, "́a"); n != 1 {
+		t.Fatalf("writeText took %d cells, want 1", n)
+	}
+	if got := g.String(); got != "│a\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// Truncation never splits a wide rune: it stops before one that does not
+// fit and pads with a space.
+func TestGrid_TruncationNeverSplitsAWideRune(t *testing.T) {
+	g := newCharGrid(5, 3)
+	g.box(0, 0, 5, 3, []string{"数据库"}, boxFrame{})
+	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
+	if lines[1] != "│数 │" {
+		t.Fatalf("box row = %q", lines[1])
+	}
+	// the frame's title room right of column 6 is 3 cells, as in
+	// TestCharGrid_FrameTruncatesTitleToRoomRightOfColumn
+	g = newCharGrid(12, 3)
+	g.frame(0, 0, 12, 3, "数据库服务", 6)
+	lines = strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
+	if lines[0] != "┌──── 数  ─┐" {
+		t.Fatalf("frame top = %q", lines[0])
+	}
+}

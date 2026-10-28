@@ -218,3 +218,30 @@ func TestPlaceText_ARunElsewhereInTheSeedsRowLeavesTheWireVertical(t *testing.T)
 	require.True(t, placeText(g, pts, cellPoint{12, 2}, "yes"))
 	assert.Equal(t, "yes", string([]rune{g.glyphAt(12, 2), g.glyphAt(13, 2), g.glyphAt(14, 2)}), "at the seed:\n%s", g.String())
 }
+
+// A text is drawn in the cells of its display width: 数据 needs four, so
+// a glyph in the fourth stops it, where one in the fifth does not.
+func TestDrawAt_AWideTextNeedsTheCellsOfItsDisplayWidth(t *testing.T) {
+	g := newCharGrid(6, 1)
+	g.setGlyph(3, 0, 'x')
+	assert.False(t, drawAt(g, cellPoint{x: 0, y: 0}, "数据"), "the fourth cell holds ink")
+	g = newCharGrid(6, 1)
+	g.setGlyph(4, 0, 'x')
+	require.True(t, drawAt(g, cellPoint{x: 0, y: 0}, "数据"))
+	assert.Equal(t, "数据x\n", g.String())
+}
+
+// The ladder looks for a run as wide as the text's display width, with a
+// cell of slack each side.
+func TestPlaceText_AWideTextTakesARunOfItsDisplayWidth(t *testing.T) {
+	g := newCharGrid(12, 3)
+	g.vline(0, 2, 2, styleSolid)
+	g.setGlyph(9, 1, 'x') // the four cells from the seed and a slack cell each side are clear
+	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, "数据"))
+	assert.Equal(t, '数', g.runeAt(4, 1), "at the seed:\n%s", g.String())
+	g = newCharGrid(12, 3)
+	g.vline(0, 2, 2, styleSolid)
+	g.setGlyph(8, 1, 'x') // no slack cell after the four at the seed
+	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, "数据"))
+	assert.NotEqual(t, '数', g.runeAt(4, 1), "not at the seed:\n%s", g.String())
+}

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -121,5 +122,52 @@ func TestRenderSequence_ALongLabelKeepsTheWiresEnds(t *testing.T) {
 	}
 	if row[3] != '├' {
 		t.Fatalf("source junction at column 3, got %q\n%s", row[3], r.Art)
+	}
+}
+
+// columnOf is the terminal column of the last r in line, counting a wide
+// rune as two.
+func columnOf(line string, r rune) int {
+	i := strings.LastIndex(line, string(r))
+	if i < 0 {
+		return -1
+	}
+	return cells.Width(line[:i])
+}
+
+// A wide message label is centered by its display width and leaves the
+// head on the destination's column; a wide guard stops the fragment's
+// header short of its right corner, which stays on its column.
+func TestRenderSequence_WideTextKeepsItsColumns(t *testing.T) {
+	ps := twoActorSeq()
+	ps.Interactions[0].Label = "数据"
+	ps.Fragments = []model.PositionedFragment{{
+		Type: model.FragmentOpt, X: 0, Y: 80, Width: 176, Height: 64,
+		Sections: []model.PositionedFragmentSection{{Label: "数据库服务", Y: 80}},
+	}}
+	r := RenderSequence(ps, true)
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	row := lines[5]
+	if c := columnOf(row, '►'); c != 15 {
+		t.Fatalf("head at column %d, want 15\n%s", c, r.Art)
+	}
+	if !strings.Contains(row, " 数据 ") || columnOf(row, '数') != 7 {
+		t.Fatalf("label centered between columns 3 and 15, from column 6:\n%s", r.Art)
+	}
+	if c := columnOf(lines[4], '╗'); c != 21 {
+		t.Fatalf("frame's right corner at column %d, want 21\n%s", c, r.Art)
+	}
+
+	ps = twoActorSeq()
+	ps.Fragments = []model.PositionedFragment{{
+		Type: model.FragmentOpt, X: 0, Y: 80, Width: 120, Height: 64,
+		Sections: []model.PositionedFragmentSection{{Label: "数据库服务", Y: 80}},
+	}}
+	r = RenderSequence(ps, true)
+	top := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")[4]
+	// the header room is columns 1 to 13: "══ opt [数据" is 12 cells, so 库
+	// does not fit and the cell left over is a space
+	if !strings.HasPrefix(top, "╔══ opt [数据 ╗") {
+		t.Fatalf("frame top = %q\n%s", top, r.Art)
 	}
 }

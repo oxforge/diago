@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -116,16 +117,13 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 		}
 	}
 	// header writes text on row after FragmentHeaderMargin border runes,
-	// then that many more, never past the frame's right side.
+	// then that many more, never past the frame's right side: a run wider
+	// than the room is cut to it in cells, never splitting a wide rune
+	// (fit).
 	header := func(row int, border rune, text string) {
-		run := []rune(strings.Repeat(string(border), model.FragmentHeaderMargin) + text +
-			strings.Repeat(string(border), model.FragmentHeaderMargin))
-		for i, r := range run {
-			if x+1+i >= right {
-				break
-			}
-			g.setGlyph(x+1+i, row, r)
-		}
+		run := strings.Repeat(string(border), model.FragmentHeaderMargin) + text +
+			strings.Repeat(string(border), model.FragmentHeaderMargin)
+		g.writeText(x+1, row, fit(run, max(0, right-x-1)))
 	}
 
 	pierceRow(y)
@@ -151,7 +149,7 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 
 // drawMessage paints one message: a run between the two columns, a head at
 // the destination, a ┠/┨ departure when leaving an active bar, and the label
-// centered on the run.
+// centered on the run by its display width.
 func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool) {
 	filled := m.Style != model.InteractionAsync
 	st := styleSolid
@@ -200,14 +198,9 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		}
 	}
 	if m.Label != "" {
-		text := []rune(" " + m.Label + " ")
-		start := (fromCol+toCol)/2 - len(text)/2
-		lo, hi := min(fromCol, toCol), max(fromCol, toCol)
-		for i, r := range text {
-			// the label never covers the wire's ends: the source junction and the head
-			if x := start + i; x > lo && x < hi {
-				g.setGlyph(x, y, r)
-			}
-		}
+		text := " " + m.Label + " "
+		start := (fromCol+toCol)/2 - cells.Width(text)/2
+		// the label never covers the wire's ends: the source junction and the head
+		g.writeIn(start, y, text, min(fromCol, toCol)+1, max(fromCol, toCol)-1)
 	}
 }

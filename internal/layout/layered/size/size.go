@@ -5,8 +5,8 @@ import (
 	"context"
 	"math"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
@@ -23,8 +23,8 @@ type Font struct {
 }
 
 // Options carries S1's values from the Config (S14). With Cells set, every
-// length is in character cells and text is measured in runes; Measure and
-// the fonts are then unused.
+// length is in character cells and text is measured by its terminal
+// display width (cells.Width); Measure and the fonts are then unused.
 type Options struct {
 	Cells            bool
 	Measure          MeasureFunc
@@ -167,10 +167,10 @@ func compact(ctx context.Context, id string, wrapped, words []string, box func([
 }
 
 func cellBox(n model.Node, o Options) Size {
-	lines := wrap(n.Label, o.WrapWidth, runes)
+	lines := wrap(n.Label, o.WrapWidth, cellWidth)
 	widest := 0.0
 	for _, l := range lines {
-		widest = max(widest, runes(l))
+		widest = max(widest, cellWidth(l))
 	}
 	w := widest + 2*o.PadX
 	h := float64(len(lines)) + 2*o.PadY
@@ -197,24 +197,26 @@ func lineList(lines []string, label string) []string {
 }
 
 // Label measures an edge label or a cardinality as one line (S10): in the
-// label font on screen, one cell per rune by one row in cells.
+// label font on screen, its display width by one row in cells.
 func Label(text string, o Options) (w, h float64) {
 	if o.Cells {
-		return runes(text), 1
+		return cellWidth(text), 1
 	}
 	return o.Measure(text, o.LabelFont.Size, o.LabelFont.Family)
 }
 
 // Title measures a group title as one line in the group font (S9); in
-// cells, one per rune by one row.
+// cells, its display width by one row.
 func Title(text string, o Options) (w, h float64) {
 	if o.Cells {
-		return runes(text), 1
+		return cellWidth(text), 1
 	}
 	return o.Measure(text, o.GroupFont.Size, o.GroupFont.Family)
 }
 
-func runes(s string) float64 { return float64(utf8.RuneCountInString(s)) }
+// cellWidth is s's terminal display width in cells (S1 Text box): two for
+// a wide rune, none for a zero-width one.
+func cellWidth(s string) float64 { return float64(cells.Width(s)) }
 
 // even rounds a cell count up to an even number, which puts the center on
 // a cell boundary.

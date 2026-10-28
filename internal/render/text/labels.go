@@ -1,12 +1,15 @@
 package text
 
-// drawAt writes text in the cells from at along its row, the box the
-// labels stage resolved for it (S10 Text cells), when every one of them is
-// on the grid and empty or holds only a group frame's side, which the
-// text replaces. Returns false, drawing nothing, otherwise: the caller
-// reports the text as dropped, never drawn over other ink nor moved.
+import "github.com/oxforge/diago/internal/cells"
+
+// drawAt writes text in the cells from at along its row, as many as its
+// display width, the box the labels stage resolved for it (S10 Text
+// cells), when every one of them is on the grid and empty or holds only a
+// group frame's side, which the text replaces. Returns false, drawing
+// nothing, otherwise: the caller reports the text as dropped, never drawn
+// over other ink nor moved.
 func drawAt(g *charGrid, at cellPoint, text string) bool {
-	for i := range len([]rune(text)) {
+	for i := range cells.Width(text) {
 		if !g.isEmpty(at.x+i, at.y) && !g.frameSide(at.x+i, at.y) {
 			return false
 		}
@@ -16,15 +19,14 @@ func drawAt(g *charGrid, at cellPoint, text string) bool {
 }
 
 // placeText writes a text the labels stage left unresolved (C14.4) at the
-// first candidate run of cells that is fully empty (one cell of slack each
-// side), sweeping outward from seed: beside the wire first, sliding along
-// it, then the mirrored side. pts is the edge's polyline, used to decide
-// whether the wire runs vertical or horizontal near seed. Returns false
-// when no candidate fits (the caller then reports the text as dropped,
-// never drawn over ink).
+// first candidate run of cells, as many as its display width, that is
+// fully empty (one cell of slack each side), sweeping outward from seed:
+// beside the wire first, sliding along it, then the mirrored side. pts is
+// the edge's polyline, used to decide whether the wire runs vertical or
+// horizontal near seed. Returns false when no candidate fits (the caller
+// then reports the text as dropped, never drawn over ink).
 func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
-	rs := []rune(text)
-	n := len(rs)
+	n := cells.Width(text)
 	fits := func(x, y int) bool {
 		for i := -1; i <= n; i++ {
 			cx := x + i
@@ -75,7 +77,7 @@ func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
 		for _, dx := range dxs {
 			x, y := base.x+dx, base.y+dy
 			if fits(x, y) {
-				g.writeText(x, y, string(rs))
+				g.writeText(x, y, text)
 				return true
 			}
 		}
