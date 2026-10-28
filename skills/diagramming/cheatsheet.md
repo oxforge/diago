@@ -2,8 +2,7 @@
 
 Three diagram types, selected by `type`. Every id is a stable identity: keep it
 across versions when the thing is the same. A node, group, class or package id
-must not contain `->` or end in `@` and digits (`db@2`). Only a flow node's
-`label` breaks into lines at `\n`; other text prints a newline as `\n`. How to draw well: `SKILL.md` beside
+must not contain `->` or end in `@` and digits (`db@2`). A node's `label`, an edge's or relation's `label`, a cardinality, a group's or package's `label`, the `title`, and a sequence actor's, message's and guard's `label` break into lines at `\n`; class names, stereotypes, members and legend labels stay on one line, and other text prints a newline as `\n`. How to draw well: `SKILL.md` beside
 this file; full reference: https://diago.dev/docs/.
 
 ## Flow (architecture, states, task DAGs)

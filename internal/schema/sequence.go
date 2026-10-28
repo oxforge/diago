@@ -11,7 +11,7 @@ import (
 // SequenceSpec is the JSON-tagged input struct for sequence diagram specs.
 type SequenceSpec struct {
 	Type         string            `json:"type"`
-	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram."`
+	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram. A \\n starts a new line."`
 	Actors       []ActorSpec       `json:"actors"`
 	Interactions []InteractionSpec `json:"interactions"`
 	Fragments    []FragmentSpec    `json:"fragments,omitempty"`

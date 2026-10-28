@@ -53,7 +53,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Diagram title, rendered as a band above the diagram."
+          "description": "Diagram title, rendered as a band above the diagram. A \\n starts a new line."
         },
         "theme": {
           "type": "string",
@@ -204,11 +204,11 @@
         },
         "from_card": {
           "type": "string",
-          "description": "Cardinality at the from end. Examples: 1 or 0..*."
+          "description": "Cardinality at the from end. Examples: 1 or 0..*. A \\n starts a new line."
         },
         "to_card": {
           "type": "string",
-          "description": "Cardinality at the to end."
+          "description": "Cardinality at the to end. A \\n starts a new line."
         },
         "directed": {
           "type": "boolean",

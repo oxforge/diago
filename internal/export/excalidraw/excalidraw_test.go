@@ -677,3 +677,25 @@ func TestExport_EveryElementIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	assert.ElementsMatch(t, []string{"e:0->1#0", "e#1"}, arrows[shapeID("1")])
 	assert.ElementsMatch(t, []string{"e#1"}, arrows[shapeID("edge_0")])
 }
+
+func TestEdgeLabel_ATwoLineLabelKeepsItsNewline(t *testing.T) {
+	lp := model.Point{X: 100, Y: 135}
+	pg := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			{ID: "a", Label: "A", Shape: model.ShapeRect, X: 100, Y: 50, Width: 80, Height: 40},
+			{ID: "b", Label: "B", Shape: model.ShapeRect, X: 100, Y: 200, Width: 80, Height: 40},
+		},
+		Edges: []model.PositionedEdge{{
+			From: "a", To: "b", Label: "first\nsecond",
+			Style: model.EdgeSolid, Direction: model.EdgeForward,
+			Points:   []model.Point{{X: 100, Y: 70}, {X: 100, Y: 180}},
+			LabelPos: &lp, LabelWidth: 60, LabelHeight: 34,
+		}},
+	}
+	data, err := Export(pg, themetest.Default())
+	require.NoError(t, err)
+	l := findElement(parseDoc(t, data).Elements, "le#0")
+	require.NotNil(t, l)
+	assert.Equal(t, "first\nsecond", l.Text)
+	assert.Equal(t, [4]float64{70, 115, 60, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "two 20 px lines, centered on the label position")
+}

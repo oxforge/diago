@@ -226,7 +226,7 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 			X:               round(lx),
 			Y:               round(ly),
 			Width:           round(e.LabelWidth),
-			Height:          round(e.LabelHeight),
+			Height:          round(edgeLabelHeight(e)),
 			Text:            e.Label,
 			FontSize:        14,
 			FontFamily:      1,

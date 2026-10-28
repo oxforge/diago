@@ -59,7 +59,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Diagram title, rendered as a band above the diagram."
+          "description": "Diagram title, rendered as a band above the diagram. A \\n starts a new line."
         },
         "theme": {
           "type": "string",

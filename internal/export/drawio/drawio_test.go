@@ -619,3 +619,20 @@ func TestExport_EveryCellIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	assert.Equal(t, "n:1", idless.Source)
 	assert.Equal(t, "n:edge_0", idless.Target)
 }
+
+func TestExport_ATwoLineEdgeLabelKeepsItsNewline(t *testing.T) {
+	pg := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			{ID: "a", Label: "A", Shape: model.ShapeRect, X: 100, Y: 50, Width: 80, Height: 40},
+			{ID: "b", Label: "B", Shape: model.ShapeRect, X: 100, Y: 150, Width: 80, Height: 40},
+		},
+		Edges: []model.PositionedEdge{
+			{From: "a", To: "b", Label: "first\nsecond", Style: model.EdgeSolid, Direction: model.EdgeForward,
+				Points: []model.Point{{X: 100, Y: 70}, {X: 100, Y: 130}}},
+		},
+	}
+	s := string(Export(pg, themetest.Default()))
+	if !strings.Contains(s, `value="first&#xA;second"`) {
+		t.Errorf("edge label lost its newline:\n%s", s)
+	}
+}

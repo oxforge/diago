@@ -11,7 +11,7 @@ import (
 // It is separate from the model types to keep JSON concerns out of the core model.
 type FlowSpec struct {
 	Type      string      `json:"type"`
-	Title     string      `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram."`
+	Title     string      `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram. A \\n starts a new line."`
 	Theme     string      `json:"theme,omitempty" jsonschema:"enum=default,enum=dark,enum=midnight,enum=sketch,description=Theme the render uses unless the -theme flag overrides it. Defaults to the default theme."`
 	Direction string      `json:"direction,omitempty" jsonschema:"enum=DOWN,enum=UP,enum=RIGHT,enum=LEFT,enum=AUTO,description=Layout direction. Defaults to AUTO (engine chooses based on graph shape)."`
 	Nodes     []NodeSpec  `json:"nodes"`

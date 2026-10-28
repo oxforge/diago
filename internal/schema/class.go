@@ -12,7 +12,7 @@ import (
 // ClassSpec is the JSON-tagged input struct for class diagram specs.
 type ClassSpec struct {
 	Type         string            `json:"type"`
-	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram."`
+	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram. A \\n starts a new line."`
 	Theme        string            `json:"theme,omitempty" jsonschema:"enum=default,enum=dark,enum=midnight,enum=sketch,description=Theme the render uses unless the -theme flag overrides it. Defaults to the default theme."`
 	Direction    string            `json:"direction,omitempty" jsonschema:"enum=DOWN,enum=UP,enum=RIGHT,enum=LEFT,enum=AUTO,description=Layout direction. Defaults to DOWN."`
 	Classes      []ClassNodeSpec   `json:"classes"`
@@ -49,8 +49,8 @@ type RelationSpec struct {
 	To       string  `json:"to"`
 	Kind     string  `json:"kind,omitempty" jsonschema:"enum=association,enum=inheritance,enum=realization,enum=dependency,enum=aggregation,enum=composition,description=Relation kind. Defaults to association. For inheritance and realization from is the subtype and to is the supertype or interface."`
 	Label    string  `json:"label,omitempty"`
-	FromCard string  `json:"from_card,omitempty" jsonschema:"description=Cardinality at the from end. Examples: 1 or 0..*."`
-	ToCard   string  `json:"to_card,omitempty" jsonschema:"description=Cardinality at the to end."`
+	FromCard string  `json:"from_card,omitempty" jsonschema:"description=Cardinality at the from end. Examples: 1 or 0..*. A \\n starts a new line."`
+	ToCard   string  `json:"to_card,omitempty" jsonschema:"description=Cardinality at the to end. A \\n starts a new line."`
 	Directed *bool   `json:"directed,omitempty" jsonschema:"description=Arrowhead at the to end. Default true for dependency and false for association; not allowed on adorned kinds."`
 	Color    string  `json:"color,omitempty"`
 }
