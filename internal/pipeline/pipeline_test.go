@@ -292,17 +292,45 @@ func TestRenderWithOptionsSketchTheme(t *testing.T) {
 	assert.Contains(t, string(data), "Pangolin", "sketch's face")
 }
 
-// TestRenderWithOptions_ExportRefusesASequence: draw.io and Excalidraw
-// export cover flow and class diagrams; a sequence spec is refused by name.
-func TestRenderWithOptions_ExportRefusesASequence(t *testing.T) {
-	spec := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`
+// TestRenderWithOptions_ExportsASequence: both exports lay a sequence spec
+// out and draw its actors, messages and title, the same bytes on every
+// export; a -previous is discarded with the warning, as in every sequence
+// render.
+func TestRenderWithOptions_ExportsASequence(t *testing.T) {
+	spec := []byte(`{"type":"sequence","title":"Greeting","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],` +
+		`"interactions":[{"from":"a","to":"b","label":"hello"},{"from":"b","to":"a","label":"hi","style":"async"}]}`)
 	for _, format := range []string{"drawio", "excalidraw"} {
 		t.Run(format, func(t *testing.T) {
-			_, err := RenderWithOptions(context.Background(), []byte(spec), Options{Format: format})
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "not supported for sequence diagrams")
+			out, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			for _, s := range []string{"Alice", "Bob", "hello", "hi", "Greeting", "m#1"} {
+				assert.Contains(t, string(out), s)
+			}
+			again, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			assert.Equal(t, string(out), string(again), "a re-export gives the same bytes")
+
+			var warnings []string
+			anchored, err := RenderWithOptions(context.Background(), spec, Options{Format: format, PreviousData: spec, Warnings: &warnings})
+			require.NoError(t, err)
+			assert.Equal(t, []string{PreviousIgnoredSequence}, warnings)
+			assert.Equal(t, string(out), string(anchored), "the previous changes nothing")
 		})
 	}
+}
+
+// TestRenderWithOptions_ASequenceExportTakesTheSpecTheme: a sequence
+// export takes the spec's theme, as its SVG does: under sketch, its
+// Excalidraw text is in the hand-drawn face, and a theme that does not load
+// is an error.
+func TestRenderWithOptions_ASequenceExportTakesTheSpecTheme(t *testing.T) {
+	spec := []byte(`{"type":"sequence","theme":"sketch","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],` +
+		`"interactions":[{"from":"a","to":"b","label":"hello"}]}`)
+	out, err := RenderWithOptions(context.Background(), spec, Options{Format: "excalidraw"})
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"fontFamily": 1`, "sketch's hand-drawn face")
+	_, err = RenderWithOptions(context.Background(), []byte(`{"type":"sequence","theme":"nope","actors":[{"id":"a","label":"A"}]}`), Options{Format: "drawio"})
+	require.Error(t, err, "a theme that does not load")
 }
 
 // TestRenderWithOptions_ExportsAClass: both exports lay a class spec out

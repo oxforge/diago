@@ -253,7 +253,6 @@ func TestRun_PreviousAfterTheSpec(t *testing.T) {
 		{"a field in text", badField, []string{"-format", "text"}},
 		{"a field and the theme flag", badField, []string{"-theme", "nope"}},
 		{"the format", twoNodeSpec, []string{"-format", "bogus"}},
-		{"an export of a sequence diagram", `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`, []string{"-format", "drawio"}},
 		{"a class field", `{"type":"class","classes":[{"id":"a"}],"relations":[{"from":"a","to":"zz"}]}`, nil},
 		{"a sequence field", `{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz","label":"m"}]}`, nil},
 	} {
@@ -344,6 +343,21 @@ func TestRun_ExportsAClass(t *testing.T) {
 			require.Equal(t, 0, code, stderr)
 			assert.Contains(t, stdout, "Animal")
 			assert.Contains(t, stdout, "Bird")
+		})
+	}
+}
+
+// TestRun_ExportsASequence: render exports a sequence diagram to draw.io
+// and Excalidraw, its actors and messages named in the file.
+func TestRun_ExportsASequence(t *testing.T) {
+	spec := `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],"interactions":[{"from":"a","to":"b","label":"hello"}]}`
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, spec, "render", "-format", format)
+			require.Equal(t, 0, code, stderr)
+			for _, s := range []string{"Alice", "Bob", "hello"} {
+				assert.Contains(t, stdout, s)
+			}
 		})
 	}
 }

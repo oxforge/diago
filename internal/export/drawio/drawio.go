@@ -1,5 +1,5 @@
-// Package drawio exports a PositionedGraph, a flow or a class diagram, as
-// draw.io (mxGraph) XML.
+// Package drawio exports a laid-out diagram as draw.io (mxGraph) XML: a
+// PositionedGraph, a flow or a class diagram, or a PositionedSequence.
 package drawio
 
 import (
@@ -56,7 +56,10 @@ type mxGeometry struct {
 	Height   float64  `xml:"height,attr,omitempty"`
 	Relative string   `xml:"relative,attr,omitempty"`
 	As       string   `xml:"as,attr"`
-	Points   *mxArray `xml:"Array,omitempty"`
+	// Ends are a free edge's ends, its sourcePoint and targetPoint: an
+	// edge with no source or target cell starts and ends at them.
+	Ends   []mxPoint `xml:"mxPoint"`
+	Points *mxArray  `xml:"Array,omitempty"`
 }
 
 type mxArray struct {
@@ -69,15 +72,13 @@ type mxPoint struct {
 	XMLName xml.Name `xml:"mxPoint"`
 	X       float64  `xml:"x,attr"`
 	Y       float64  `xml:"y,attr"`
+	As      string   `xml:"as,attr,omitempty"`
 }
 
 // Export converts a PositionedGraph to a draw.io XML file, ending in a
 // newline.
 func Export(pg *model.PositionedGraph, th theme.Theme) []byte {
-	cells := []mxCell{
-		{ID: rootCell},
-		{ID: layerCell, Parent: rootCell},
-	}
+	cells := baseCells()
 
 	nodeMembership, groupMembership, groupByID := buildMembershipMaps(pg)
 
@@ -88,7 +89,20 @@ func Export(pg *model.PositionedGraph, th theme.Theme) []byte {
 	cells = buildCardinalityCells(cells, pg, th)
 	cells = appendLegend(cells, pg, th)
 	cells = appendDiagramTitle(cells, pg.Title, pg.Width, th.Node.Font)
+	return marshal(cells)
+}
 
+// baseCells are the cells every page starts with: the root and the layer
+// every other cell sits in.
+func baseCells() []mxCell {
+	return []mxCell{
+		{ID: rootCell},
+		{ID: layerCell, Parent: rootCell},
+	}
+}
+
+// marshal writes cells as a one-page draw.io file, ending in a newline.
+func marshal(cells []mxCell) []byte {
 	doc := mxFile{
 		Diagram: mxDiagram{
 			Name: "Page-1",

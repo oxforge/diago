@@ -24,3 +24,7 @@ func LegendText(entries []model.LegendEntry) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// Diff is what a diff export draws beyond its diagram. The exporters take
+// nil for a plain export. It carries nothing yet.
+type Diff struct{}

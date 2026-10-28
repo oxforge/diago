@@ -12,6 +12,7 @@ import (
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/oxforge/diago/internal/theme"
 )
 
@@ -131,6 +132,22 @@ func layoutSequenceScreen(d model.SequenceDiagram, th theme.Theme) *model.Positi
 	positioned := seqlayout.LayoutWithProfile(d, p)
 	seqlayout.NormalizeSequenceWithProfile(positioned, p)
 	return positioned
+}
+
+// layoutSequence parses and validates a sequence spec and lays it out with
+// the timeline engine under the screen profile of the theme the render
+// uses (themeName, else the spec's field), normalized, returning it and
+// that theme. Shared by the SVG, PNG and export renderers.
+func layoutSequence(input []byte, themeName string) (*model.PositionedSequence, theme.Theme, error) {
+	diagram, err := schema.ParseSequence(input)
+	if err != nil {
+		return nil, theme.Theme{}, fmt.Errorf("render sequence: %w", err)
+	}
+	th, err := specTheme(input, themeName)
+	if err != nil {
+		return nil, theme.Theme{}, fmt.Errorf("render sequence: %w", err)
+	}
+	return layoutSequenceScreen(*diagram, th), th, nil
 }
 
 // layoutGraph parses a flow-shaped spec with parse, validates it, and lays it

@@ -49,3 +49,21 @@ func arrowLabelID(i int, e model.PositionedEdge) string { return "l" + arrowID(i
 func cardinalityID(arrowID, side string) string {
 	return "c" + strings.TrimPrefix(arrowID, "e") + "/" + side
 }
+
+// A sequence diagram's elements. An actor's are named by its id; the
+// interactions, activations and fragments, which have none, by their
+// index; a fragment's section k by k after its fragment's: its divider
+// f#<i>s#<k> and its guard f#<i>s#<k>/guard. A message's label is ml#<i>,
+// bound to its arrow or, a self-message's, free; never "l" and the arrow's
+// id, where it would meet an edge label's prefix.
+func actorID(actor string) string     { return "a:" + actor }
+func actorTextID(actor string) string { return "at:" + actor }
+func lifelineID(actor string) string  { return "ll:" + actor }
+func messageID(i int) string          { return fmt.Sprintf("m#%d", i) }
+func messageLabelID(i int) string     { return fmt.Sprintf("ml#%d", i) }
+func activationID(i int) string       { return fmt.Sprintf("act#%d", i) }
+func fragmentID(i int) string         { return fmt.Sprintf("f#%d", i) }
+func fragmentTabID(i int) string      { return fragmentID(i) + "/tab" }
+func fragmentOperatorID(i int) string { return fragmentID(i) + "/op" }
+func dividerID(i, k int) string       { return fmt.Sprintf("f#%ds#%d", i, k) }
+func guardID(i, k int) string         { return dividerID(i, k) + "/guard" }

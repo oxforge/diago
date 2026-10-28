@@ -47,3 +47,17 @@ func edgeCell(i int, e model.PositionedEdge) string {
 func cardinalityCell(i int, e model.PositionedEdge, side string) string {
 	return "c" + strings.TrimPrefix(edgeCell(i, e), "e") + "/" + side
 }
+
+// A sequence diagram's cells. An actor's are named by its id; the
+// interactions, activations and fragments, which have none, by their
+// index; a fragment's section k by k after its fragment's: its divider
+// f#<i>s#<k> and its guard f#<i>s#<k>/guard. A self-message's label is a
+// cell of its own, ml#<i>; a straight message's is its edge's value.
+func actorCell(id string) string    { return "a:" + id }
+func lifelineCell(id string) string { return "ll:" + id }
+func messageCell(i int) string      { return fmt.Sprintf("m#%d", i) }
+func messageLabelCell(i int) string { return fmt.Sprintf("ml#%d", i) }
+func activationCell(i int) string   { return fmt.Sprintf("act#%d", i) }
+func fragmentCell(i int) string     { return fmt.Sprintf("f#%d", i) }
+func dividerCell(i, k int) string   { return fmt.Sprintf("f#%ds#%d", i, k) }
+func guardCell(i, k int) string     { return dividerCell(i, k) + "/guard" }

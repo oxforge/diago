@@ -1,5 +1,5 @@
-// Package excalidraw exports a PositionedGraph, a flow or a class diagram,
-// as Excalidraw v2 JSON.
+// Package excalidraw exports a laid-out diagram as Excalidraw v2 JSON: a
+// PositionedGraph, a flow or a class diagram, or a PositionedSequence.
 package excalidraw
 
 import (
@@ -98,7 +98,7 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 	}
 
 	b.addLegend(pg.Legend, pg.Height)
-	b.addDiagramTitle(pg.Title, pg.Width)
+	b.addDiagramTitle(pg.Title, pg.Width, th.Node.Font)
 
 	// Patch shapes with arrow boundElements.
 	for idx := range b.elements {
@@ -108,10 +108,15 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 		}
 	}
 
+	return marshal(b.elements)
+}
+
+// marshal writes elements as an Excalidraw v2 file, ending in a newline.
+func marshal(elements []element) ([]byte, error) {
 	doc := document{
 		Type:     "excalidraw",
 		Version:  2,
-		Elements: b.elements,
+		Elements: elements,
 	}
 
 	data, err := json.MarshalIndent(doc, "", "  ")
@@ -181,6 +186,10 @@ type binding struct {
 	Gap       float64 `json:"gap"`
 }
 
+// roundness rounds a shape's corners. Type 3 is Excalidraw's adaptive
+// radius: Value px (32 when unset), or a quarter of the shorter side when
+// that is less.
 type roundness struct {
-	Type int `json:"type"`
+	Type  int     `json:"type"`
+	Value float64 `json:"value,omitempty"`
 }

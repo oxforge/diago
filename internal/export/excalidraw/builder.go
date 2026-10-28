@@ -324,14 +324,14 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 
 // addDiagramTitle emits the diagram's title as a centered text element above
 // the diagram, as the SVG draws it in a band: centered over width, its top
-// edge the band's height above the origin, in the base font size plus 3
-// (Excalidraw takes whole sizes). The text keeps its "\n". An empty title
-// emits nothing.
-func (b *builder) addDiagramTitle(title string, width float64) {
+// edge the band's height above the origin, in the base font's size plus 3
+// (Excalidraw takes whole sizes), the node font of a graph and the actor
+// font of a sequence. The text keeps its "\n". An empty title emits
+// nothing.
+func (b *builder) addDiagramTitle(title string, width float64, base theme.FontStyle) {
 	if title == "" {
 		return
 	}
-	base := b.th.Node.Font
 	size, height, w := font.TitleBand(title, base.Size, base.Family)
 	// The element is as tall as its text, lineHeight times the font size
 	// each, centered vertically in the band.
