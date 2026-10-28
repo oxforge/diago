@@ -407,3 +407,29 @@ func cellOrder(t *testing.T, data []byte) map[string]int {
 	}
 	return m
 }
+
+// nestedSpec activates b twice and deactivates it twice (SQ5.3): an
+// outer bar at depth 0 and an inner one at depth 1.
+const nestedSpec = `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],
+	"interactions":[{"from":"a","to":"b","label":"call","activate":true},{"from":"a","to":"b","label":"again","activate":true},
+	{"from":"b","to":"a","label":"back","deactivate":true},{"from":"b","to":"a","label":"done","deactivate":true}]}`
+
+// SQ5.3: a nested bar exports where the layout put it, half a bar right
+// of the outer one, and after it, so it is drawn over it.
+func TestExportSequence_NestedActivations(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, nestedSpec, th)
+	require.Len(t, ps.Activations, 2)
+	outer, inner := ps.Activations[0], ps.Activations[1]
+	require.Equal(t, []int{0, 1}, []int{outer.Depth, inner.Depth})
+
+	data := ExportSequence(ps, th, nil)
+	cells, order := cellMap(t, data), cellOrder(t, data)
+	for i, act := range ps.Activations {
+		c, ok := cells[fmt.Sprintf("act#%d", i)]
+		require.True(t, ok, "activation %d", i)
+		assert.Equal(t, [4]float64{round(act.X), round(act.Y), round(act.Width), round(act.Height)}, box(c))
+	}
+	assert.Equal(t, round(outer.X+th.Activation.Width/2), box(cells["act#1"])[0], "half a bar right of the outer one")
+	assert.Less(t, order["act#0"], order["act#1"], "the inner bar is drawn over the outer one")
+}

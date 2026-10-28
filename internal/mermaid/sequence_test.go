@@ -70,30 +70,143 @@ func TestTranslate_ActorKindWithoutAReport(t *testing.T) {
 }
 
 func TestSequence_ArrowsAndActivations(t *testing.T) {
-	// arrow kinds and activation shorthand; -) async arrow without dashes
+	// arrow kinds and activation marks; -) async arrow without dashes
 	spec, reports := parseSeq(t, "A->>+B: q\nB--)C: fyi\nB-->>-A: r\nA-)B: ping")
-	assert.Equal(t, []schema.InteractionSpec{msg("A", "B", "q", ""), msg("B", "C", "fyi", "async"),
-		msg("B", "A", "r", "dashed"), msg("A", "B", "ping", "async")}, spec.Interactions)
-	assert.Equal(t, []Report{
-		{2, "activation mark ignored, activations are engine-computed"},
-		{4, "activation mark ignored, activations are engine-computed"},
-	}, reports)
-
-	// explicit activate/deactivate lines are reported, not emitted
-	spec, reports = parseSeq(t, "A->>B: q\nactivate B\nB-->>A: r\ndeactivate B")
-	assert.Len(t, spec.Interactions, 2)
-	assert.Equal(t, []Report{
-		{3, `"activate B" ignored, activations are engine-computed`},
-		{5, `"deactivate B" ignored, activations are engine-computed`},
-	}, reports)
-	assert.Equal(t, `deactivate "A" must follow a message from "A"`, errOf(t, "sequenceDiagram\ndeactivate A").Message)
-	assert.Equal(t, `activate "A" must follow a message to "A"`, errOf(t, "sequenceDiagram\nactivate A").Message)
+	q, r := msg("A", "B", "q", ""), msg("B", "A", "r", "dashed")
+	q.Activate, r.Deactivate = true, true
+	assert.Equal(t, []schema.InteractionSpec{q, msg("B", "C", "fyi", "async"), r, msg("A", "B", "ping", "async")}, spec.Interactions)
+	assert.Empty(t, reports)
 
 	// sender/receiver ids containing "-" must not be mistaken for a lost-message arrow
 	spec, reports = parseSeq(t, "web-app->>db: q\nsvc-xyz-->>web-app: r")
 	assert.Equal(t, []schema.ActorSpec{actor("web-app", "web-app"), actor("db", "db"), actor("svc-xyz", "svc-xyz")}, spec.Actors)
 	assert.Equal(t, []schema.InteractionSpec{msg("web-app", "db", "q", ""), msg("svc-xyz", "web-app", "r", "dashed")}, spec.Interactions)
 	assert.Empty(t, reports)
+}
+
+// activated is m with its activate flag, deactivated with its deactivate
+// flag.
+func activated(m schema.InteractionSpec) schema.InteractionSpec   { m.Activate = true; return m }
+func deactivated(m schema.InteractionSpec) schema.InteractionSpec { m.Deactivate = true; return m }
+
+// SQ5.2: Mermaid's + and - marks and its activate and deactivate lines
+// translate to the messages' activation flags with no report. In
+// testdata/explicit-activations.mmd A->>+B activates the Server, B-->>-A
+// deactivates it, and the activate A and deactivate A that follow, which
+// would draw a bar of no height, cancel. The control: the same messages
+// with no marks report nothing either.
+func TestTranslate_ExplicitActivationsWithoutALossyReport(t *testing.T) {
+	res, err := Parse([]byte("sequenceDiagram\n    participant A\n    participant B\n    A->>B: request\n    B-->>A: response\n"))
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports, "no marks, no report")
+
+	src, err := os.ReadFile(filepath.Join("testdata", "explicit-activations.mmd"))
+	require.NoError(t, err)
+	res, err = Parse(src)
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports, "the activations report nothing")
+	requireValid(t, res.Kind, res.JSON)
+	var spec schema.SequenceSpec
+	require.NoError(t, json.Unmarshal(res.JSON, &spec))
+	assert.Equal(t, []schema.InteractionSpec{activated(msg("A", "B", "request", "")), deactivated(msg("B", "A", "response", "dashed"))},
+		spec.Interactions)
+	d, err := schema.ParseSequence(res.JSON)
+	require.NoError(t, err)
+	assert.True(t, d.Interactions[0].Activate, "the spec carries the activation")
+	assert.True(t, d.Interactions[1].Deactivate, "and the deactivation")
+}
+
+// SQ5.6: a - mark or a deactivate line on an actor with no activation
+// open, as the importer reads it, is an error on its line, as Mermaid
+// itself rejects it: the importer never writes a spec that deactivates an
+// inactive actor. The control: the same deactivation after an activation
+// imports.
+func TestTranslate_DeactivateInactiveIsAnError(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		line      int
+		actor     string
+	}{
+		{"a mark, never activated", "A->>B: x\nB-->>-A: y", 3, "B"},
+		{"a mark past its activations", "A->>+B: x\nB-->>-A: y\nB-->>-A: z", 4, "B"},
+		{"a line, never activated", "A->>B: x\ndeactivate A", 3, "A"},
+		{"a line first", "deactivate A", 2, "A"},
+		{"a line past its activations", "A->>B: x\nactivate B\nB-->>A: y\ndeactivate B\nB-->>A: z\ndeactivate B", 7, "B"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pe := errOf(t, "sequenceDiagram\n"+tc.src)
+			assert.Equal(t, tc.line, pe.Line)
+			assert.Equal(t, "deactivate "+tc.actor+": "+tc.actor+" is not active", pe.Message)
+		})
+	}
+	spec, reports := parseSeq(t, "A->>+B: x\nB-->>-A: y")
+	assert.Equal(t, []schema.InteractionSpec{activated(msg("A", "B", "x", "")), deactivated(msg("B", "A", "y", "dashed"))}, spec.Interactions)
+	assert.Empty(t, reports)
+}
+
+// A deactivate line right after an activation of the same actor at the
+// same step, which Mermaid would draw as a bar of no height, cancels it:
+// the flag is cleared and nothing is reported, whether the activation was
+// an activate line or a + mark. The control: with a message from the
+// actor between them, each maps onto its message.
+func TestTranslate_ActivateThenDeactivateCancels(t *testing.T) {
+	spec, reports := parseSeq(t, "A->>B: x\nactivate B\ndeactivate B\nB-->>A: y")
+	assert.Equal(t, []schema.InteractionSpec{msg("A", "B", "x", ""), msg("B", "A", "y", "dashed")}, spec.Interactions)
+	assert.Empty(t, reports)
+
+	spec, reports = parseSeq(t, "A->>+B: x\ndeactivate B")
+	assert.Equal(t, []schema.InteractionSpec{msg("A", "B", "x", "")}, spec.Interactions, "a + mark cancels too")
+	assert.Empty(t, reports)
+
+	spec, reports = parseSeq(t, "A->>B: x\nactivate B\nB-->>A: y\ndeactivate B")
+	assert.Equal(t, []schema.InteractionSpec{activated(msg("A", "B", "x", "")), deactivated(msg("B", "A", "y", "dashed"))}, spec.Interactions)
+	assert.Empty(t, reports)
+}
+
+// An activate line maps onto the step just before it when that step is a
+// message to its actor, and a deactivate line onto the step just before
+// it when that step is a message from its actor. Any other placement is
+// dropped with a report naming the actor, and a later deactivation of a
+// dropped activation, a line or a - mark, is dropped with it, so the
+// spec never deactivates an inactive actor. A deactivation dropped while
+// its activation was kept leaves that bar open to the end.
+func TestSequence_ActivationPlacements(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		want      []schema.InteractionSpec
+		reports   []Report
+	}{
+		{"nothing before it", "activate B\nA->>B: x\ndeactivate B",
+			[]schema.InteractionSpec{msg("A", "B", "x", "")},
+			[]Report{{2, `"activate B" dropped: the step before it is not a message to "B"`}, {4, `"deactivate B" dropped with the activation it closes`}}},
+		{"a note before it", "A->>B: x\nNote over B: n\nactivate B\nB-->>-A: y",
+			[]schema.InteractionSpec{msg("A", "B", "x", ""), note("n", "", "B"), msg("B", "A", "y", "dashed")},
+			[]Report{{4, `"activate B" dropped: the step before it is not a message to "B"`}, {5, `deactivation of "B" dropped with the activation it closes`}}},
+		{"a message from the actor before it", "B->>A: x\nactivate B",
+			[]schema.InteractionSpec{msg("B", "A", "x", "")},
+			[]Report{{3, `"activate B" dropped: the step before it is not a message to "B"`}}},
+		{"the message before it already activates", "A->>+B: x\nactivate B\nB-->>-A: y\nB-->>A: z",
+			[]schema.InteractionSpec{activated(msg("A", "B", "x", "")), msg("B", "A", "y", "dashed"), msg("B", "A", "z", "dashed")},
+			[]Report{{3, `"activate B" dropped: the message before it already activates "B"`}, {4, `deactivation of "B" dropped with the activation it closes`}}},
+		{"a deactivate after a message to the actor", "A->>+B: x\nA->>B: again\ndeactivate B",
+			[]schema.InteractionSpec{activated(msg("A", "B", "x", "")), msg("A", "B", "again", "")},
+			[]Report{{4, `"deactivate B" dropped: the step before it is not a message from "B"`}}},
+		{"the message before it already deactivates", "A->>+B: x\nA->>+B: y\nB-->>-A: r\ndeactivate B",
+			[]schema.InteractionSpec{activated(msg("A", "B", "x", "")), activated(msg("A", "B", "y", "")), deactivated(msg("B", "A", "r", "dashed"))},
+			[]Report{{5, `"deactivate B" dropped: the message before it already deactivates "B"`}}},
+		{"a self-message", "A->>+A: think\nA->>-A: done\nactivate A\nA->>A: again\ndeactivate A",
+			[]schema.InteractionSpec{activated(msg("A", "A", "think", "")), activated(deactivated(msg("A", "A", "done", ""))), deactivated(msg("A", "A", "again", ""))},
+			nil},
+		{"inside a block", "A->>B: x\nloop poll\n  activate B\n  B-->>A: y\n  deactivate B\nend",
+			[]schema.InteractionSpec{activated(msg("A", "B", "x", "")), deactivated(msg("B", "A", "y", "dashed"))},
+			nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, reports := parseSeq(t, tc.src) // parseSeq requires a valid spec
+			assert.Equal(t, tc.want, spec.Interactions)
+			assert.Equal(t, tc.reports, reports)
+		})
+	}
 }
 
 // note is a note step on actors, at place ("" for over, the default).
@@ -233,4 +346,38 @@ func TestSequence_Errors(t *testing.T) {
 	assert.Equal(t, `expected a message, note, participant, block, or end near "what is this"`, pe.Message)
 	// a source that starts with a message has no header and is not Mermaid
 	assert.Equal(t, "not a Mermaid source", errOf(t, "A->>B: x").Message)
+}
+
+// The importer never writes a spec diago rejects (SQ5.6): every source of
+// up to four lines drawn from messages with and without marks,
+// self-messages, notes and activate and deactivate lines on two declared
+// actors either fails on a line or imports into a valid spec.
+func TestSequence_ActivationsNeverMakeAnInvalidSpec(t *testing.T) {
+	alphabet := []string{"A->>B: m", "A->>+B: m", "B-->>-A: m", "B-->>A: m", "B->>+A: m", "A->>-B: m",
+		"A->>A: s", "A->>+A: s", "A->>-A: s", "Note over A: n", "activate A", "activate B", "deactivate A", "deactivate B"}
+	var walk func(lines []string)
+	imported, failed := 0, 0
+	walk = func(lines []string) {
+		if len(lines) > 0 {
+			res, err := Parse([]byte("sequenceDiagram\nparticipant A\nparticipant B\n" + strings.Join(lines, "\n")))
+			if err != nil {
+				var pe *ParseError
+				require.ErrorAs(t, err, &pe, "%q", lines)
+				failed++
+			} else {
+				_, err := schema.ParseSequence(res.JSON)
+				require.NoError(t, err, "%q imports into %s", lines, res.JSON)
+				imported++
+			}
+		}
+		if len(lines) == 4 {
+			return
+		}
+		for _, l := range alphabet {
+			walk(append(lines[:len(lines):len(lines)], l))
+		}
+	}
+	walk(nil)
+	assert.Positive(t, imported)
+	assert.Positive(t, failed)
 }

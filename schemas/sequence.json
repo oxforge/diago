@@ -123,6 +123,14 @@
         "color": {
           "type": "string"
         },
+        "activate": {
+          "type": "boolean",
+          "description": "Activates the message's receiver at this message, opening an activation bar on its lifeline, nested in one already open. When any message sets activate or deactivate, the bars come from these flags only."
+        },
+        "deactivate": {
+          "type": "boolean",
+          "description": "Deactivates the message's sender at this message, closing the innermost bar open on it, before activate opens one. The sender must be active."
+        },
         "note": {
           "type": "string",
           "description": "A note's text, drawn in a box on the timeline instead of a message. A \\n starts a new line."

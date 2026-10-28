@@ -45,7 +45,8 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 		g.vline(px2row(a.LineTop), px2row(a.LineBottom)-1, colOf[a.ID], styleOf(opts.RemovedActors, a.ID, styleSolid))
 	}
 
-	// 2. Activation bars.
+	// 2. Activation bars, every depth in its lifeline's column: text art
+	// has no half cells (SQ5.3).
 	active := map[string]map[int]bool{}
 	if showActivations {
 		for _, act := range ps.Activations {

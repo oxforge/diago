@@ -108,6 +108,7 @@ func alignActors(before, after *model.SequenceDiagram) []ActorStatus {
 // alignSequences aligns two interaction lists by an LCS over the strong key
 // (strongKey), then pairs leftovers inside each gap on the weak key
 // (weakKey), in order, as changed. Ties prefer the earliest before index.
+// A strong pair whose color or activation flags differ is changed too.
 func alignSequences(before, after *model.SequenceDiagram) SeqAlignment {
 	b, a := before.Interactions, after.Interactions
 	n, m := len(b), len(a)
@@ -173,7 +174,7 @@ func alignSequences(before, after *model.SequenceDiagram) SeqAlignment {
 		}
 		if mt.bi < n {
 			s := Same
-			if b[mt.bi].Color != a[mt.ai].Color {
+			if bs, as := b[mt.bi], a[mt.ai]; bs.Color != as.Color || bs.Activate != as.Activate || bs.Deactivate != as.Deactivate {
 				s = Changed
 			}
 			steps = append(steps, AlignedStep{s, mt.bi, mt.ai})

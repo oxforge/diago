@@ -38,7 +38,10 @@ type InteractionSpec struct {
 	Label string `json:"label,omitempty" jsonschema:"description=Text shown on the message's arrow. A \\n starts a new line."`
 	Style string `json:"style,omitempty" jsonschema:"enum=solid,enum=dashed,enum=async"` // solid (default), dashed, async
 	Color string `json:"color,omitempty"`
-	Note  string `json:"note,omitempty" jsonschema:"description=A note's text\\, drawn in a box on the timeline instead of a message. A \\n starts a new line."`
+	// Activate and Deactivate set a message's activation bars (SQ5.2).
+	Activate   bool   `json:"activate,omitempty" jsonschema:"description=Activates the message's receiver at this message\\, opening an activation bar on its lifeline\\, nested in one already open. When any message sets activate or deactivate\\, the bars come from these flags only."`
+	Deactivate bool   `json:"deactivate,omitempty" jsonschema:"description=Deactivates the message's sender at this message\\, closing the innermost bar open on it\\, before activate opens one. The sender must be active."`
+	Note       string `json:"note,omitempty" jsonschema:"description=A note's text\\, drawn in a box on the timeline instead of a message. A \\n starts a new line."`
 	// Actors is the actors a note lies on.
 	Actors []string `json:"actors,omitempty" jsonschema:"description=The actors a note lies on: one or two for over (spanning both)\\, exactly one for left and right."`
 	Place  string   `json:"place,omitempty" jsonschema:"enum=over,enum=left,enum=right,description=Where a note lies: over its actors' lifelines (the default)\\, or left or right of its actor's."`
@@ -82,6 +85,7 @@ func ParseSequence(data []byte) (*model.SequenceDiagram, error) {
 
 	interactions, interactionErrs := validateInteractions(spec.Interactions, actorIDs)
 	errs = append(errs, interactionErrs...)
+	errs = append(errs, validateDeactivations(interactions, actorIDs)...)
 
 	fragments, fragmentErrs := validateFragments(spec.Fragments, sectionBounds(data), actorIDs, len(spec.Interactions))
 	errs = append(errs, fragmentErrs...)
@@ -247,20 +251,48 @@ func validateInteractions(specs []InteractionSpec, actorIDs map[string]bool) ([]
 		}
 
 		interactions = append(interactions, model.Interaction{
-			From:  it.From,
-			To:    it.To,
-			Label: optionalLines(it.Label),
-			Style: style,
-			Color: it.Color,
+			From:       it.From,
+			To:         it.To,
+			Label:      optionalLines(it.Label),
+			Style:      style,
+			Color:      it.Color,
+			Activate:   it.Activate,
+			Deactivate: it.Deactivate,
 		})
 	}
 	return interactions, errs
 }
 
+// validateDeactivations reports every message that deactivates its from
+// actor while no activation of it is open, counting the flags of every
+// step before it in array order, and a message's own deactivation before
+// its own activation (SQ5.2, SQ5.6), on the message's deactivate. A
+// message from an unknown actor has its own error and adds none.
+func validateDeactivations(interactions []model.Interaction, actorIDs map[string]bool) ValidationErrors {
+	var errs ValidationErrors
+	open := map[string]int{}
+	for i, it := range interactions {
+		if it.Deactivate && actorIDs[it.From] {
+			if open[it.From] == 0 {
+				errs = append(errs, ValidationError{
+					Field:   fmt.Sprintf("interactions[%d].deactivate", i),
+					Message: fmt.Sprintf("deactivates %q, which has no activation open: an earlier message's activate opens one", it.From),
+				})
+			} else {
+				open[it.From]--
+			}
+		}
+		if it.Activate {
+			open[it.To]++
+		}
+	}
+	return errs
+}
+
 // validateNote validates the note step it, at field, against the actor
 // ids and returns it: its text is not empty; left and right take exactly
 // one actor and over one or two, each a known actor named once; the
-// message fields are not set.
+// message fields, the activation flags among them (SQ3.7), are not set.
 func validateNote(field string, it InteractionSpec, actorIDs map[string]bool) (model.Interaction, ValidationErrors) {
 	var errs ValidationErrors
 	if it.Note == "" {
@@ -297,8 +329,11 @@ func validateNote(field string, it InteractionSpec, actorIDs map[string]bool) (m
 		}
 	}
 
-	for _, set := range [...]struct{ key, value string }{{"label", it.Label}, {"style", it.Style}, {"color", it.Color}} {
-		if set.value != "" {
+	for _, set := range [...]struct {
+		key string
+		set bool
+	}{{"label", it.Label != ""}, {"style", it.Style != ""}, {"color", it.Color != ""}, {"activate", it.Activate}, {"deactivate", it.Deactivate}} {
+		if set.set {
 			errs = append(errs, ValidationError{
 				Field:   field + "." + set.key,
 				Message: fmt.Sprintf("a note takes no %s: it is a message's field", set.key),

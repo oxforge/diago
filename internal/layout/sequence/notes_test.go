@@ -290,6 +290,25 @@ func TestLayout_NotesTakeNoActivation(t *testing.T) {
 			self := layOut(t, noteSpec(`{"from":"b","to":"b","label":"thinking"}`), p)
 			require.Len(t, self.Activations, 2)
 			assert.Equal(t, []string{"b", "c"}, []string{self.Activations[0].ActorID, self.Activations[1].ActorID})
+
+			// With explicit bars (SQ5.2) too: b's bar, from its activation to
+			// its deactivation, runs on through the note's row, and the note
+			// opens or closes none.
+			for _, place := range []string{"over", "left", "right"} {
+				t.Run("explicit "+place, func(t *testing.T) {
+					ps := layOut(t, `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"},{"id":"c","label":"Carol"}],
+"interactions":[{"from":"a","to":"b","label":"hello","activate":true},{"note":"thinking","actors":["b"],"place":"`+place+`"},
+{"from":"b","to":"c","label":"pass on","deactivate":true}]}`, p)
+					n, next := ps.Interactions[1], ps.Interactions[2]
+					require.Len(t, ps.Activations, 1)
+					b := ps.Activations[0]
+					assert.Equal(t, "b", b.ActorID)
+					assert.InDelta(t, ps.Interactions[0].Y, b.Y, eps)
+					assert.InDelta(t, next.Y, b.Y+b.Height, eps, "b's bar runs on through the note's row to its deactivation")
+					assert.Less(t, b.Y, n.NoteY)
+					assert.Greater(t, b.Y+b.Height, n.NoteY+n.NoteH)
+				})
+			}
 		})
 	}
 }

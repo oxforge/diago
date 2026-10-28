@@ -57,7 +57,7 @@ func LayoutWithOptions(diagram model.SequenceDiagram, p Profile, opts LayoutOpti
 	// 3. Compute activation boxes (if enabled).
 	var posActivations []model.PositionedActivation
 	if diagram.Activations {
-		posActivations = computeActivations(diagram.Interactions, interactionY, actorIndex, posActors, p, opts.InactiveInteractions)
+		posActivations = computeActivations(diagram.Interactions, interactionY, notes, actorIndex, posActors, p, opts.InactiveInteractions)
 	}
 
 	// 4. Compute fragment bounds.
@@ -358,16 +358,8 @@ func setLineBottoms(
 	firstInteractionY := p.TopMargin + maxHeaderH + p.InteractionSpacingY
 	maxY := firstInteractionY
 	if n := len(interactionY); n > 0 {
-		last := interactionY[n-1]
 		lastIt := diagram.Interactions[n-1]
-		switch {
-		case lastIt.IsNote():
-			maxY = last + noteDepth(notes[n-1], p)
-		case lastIt.From == lastIt.To:
-			maxY = last + p.SelfLoopHeight
-		default:
-			maxY = last
-		}
+		maxY = stepBottom(lastIt, interactionY[n-1], notes[n-1], p)
 		_, below := stepReach(lastIt, p)
 		maxY += below
 	}
@@ -383,6 +375,19 @@ func setLineBottoms(
 	for i := range posActors {
 		posActors[i].LineBottom = lineBottom
 	}
+}
+
+// stepBottom is the bottom of step it at y, its size sz for a note: a
+// message's Y, a self-message's loop's bottom, a note's bottom (noteDepth,
+// SQ3.2).
+func stepBottom(it model.Interaction, y float64, sz noteSize, p Profile) float64 {
+	switch {
+	case it.IsNote():
+		return y + noteDepth(sz, p)
+	case it.From == it.To:
+		return y + p.SelfLoopHeight
+	}
+	return y
 }
 
 // labelReach is how far a message's label block reaches above and below

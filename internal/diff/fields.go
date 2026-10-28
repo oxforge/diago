@@ -132,11 +132,14 @@ func noteFields(o, n model.Interaction) []FieldChange {
 	return f
 }
 
-// messageFields lists a changed message's differing fields.
+// messageFields lists a changed message's differing fields, its
+// activation flags among them (SQ5.2).
 func messageFields(o, n model.Interaction) []FieldChange {
 	var f fieldDiffer
 	f.add("label", quotedValue(o.Label), quotedValue(n.Label))
 	f.add("style", o.Style.String(), n.Style.String())
 	f.add("color", wordValue(o.Color), wordValue(n.Color))
+	f.add("activate", strconv.FormatBool(o.Activate), strconv.FormatBool(n.Activate))
+	f.add("deactivate", strconv.FormatBool(o.Deactivate), strconv.FormatBool(n.Deactivate))
 	return f
 }

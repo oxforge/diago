@@ -34,6 +34,12 @@ type Interaction struct {
 	Label string
 	Style InteractionStyle
 	Color string
+	// Activate activates the message's To actor at the message, and
+	// Deactivate deactivates its From actor there, the deactivation
+	// first (SQ5.2). A diagram whose kept messages set neither has the
+	// engine's bars; one that sets either has only the bars the flags
+	// give. A note sets neither.
+	Activate, Deactivate bool
 	// Note is a note's text, broken at "\n"; never empty for a note.
 	Note string
 	// Actors is the actors a note lies on: one for NoteLeft and
@@ -251,10 +257,16 @@ type PositionedFragmentSection struct {
 }
 
 // PositionedActivation is an activation box on an actor's lifeline.
+// Depth is how deep it nests in the bars open on its actor, 0 for the
+// outermost (SQ5.3): on screen its X lies Depth·Width/2 right of a
+// depth-0 bar's, and a layout lists the bars by Depth, so a deeper one
+// is drawn over the shallower ones; text art draws every depth in the
+// lifeline's column.
 type PositionedActivation struct {
 	ActorID string  `json:"actorId"`
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"` // top
 	Width   float64 `json:"width"`
 	Height  float64 `json:"height"` // bottom - top
+	Depth   int     `json:"depth,omitempty"`
 }

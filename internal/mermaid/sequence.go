@@ -56,10 +56,18 @@ type seqParser struct {
 	actorIdx map[string]int
 	explicit map[string]bool
 	steps    []schema.InteractionSpec // the messages and notes, in timeline order
-	stack    []*seqFrame
-	frags    []seqFragment
-	reports  []Report
+	// active holds, per actor id, the activations open on it as Mermaid
+	// reads them, innermost last: the step whose activate flag carries
+	// each one, or droppedActivation for one dropped with a report.
+	active  map[string][]int
+	stack   []*seqFrame
+	frags   []seqFragment
+	reports []Report
 }
+
+// droppedActivation stands in active for an activation dropped with a
+// report: its deactivation is dropped with it.
+const droppedActivation = -1
 
 func (p *seqParser) report(n int, format string, args ...any) {
 	p.reports = append(p.reports, Report{Line: n, Message: fmt.Sprintf(format, args...)})
@@ -71,24 +79,6 @@ func (p *seqParser) ensure(id string) {
 	}
 	p.actorIdx[id] = len(p.actors)
 	p.actors = append(p.actors, schema.ActorSpec{ID: id, Label: id})
-}
-
-// current is the innermost open section, or nil at top level.
-func (p *seqParser) current() *seqSection {
-	if len(p.stack) == 0 {
-		return nil
-	}
-	f := p.stack[len(p.stack)-1]
-	return f.sections[len(f.sections)-1]
-}
-
-// blockStart is the first interaction index of the current block (0 at
-// top level, -1 when the block has none yet).
-func (p *seqParser) blockStart() int {
-	if s := p.current(); s != nil {
-		return s.start
-	}
-	return 0
 }
 
 // addStep appends a message or a note to the timeline, widening the open
@@ -106,7 +96,7 @@ func (p *seqParser) addStep(m schema.InteractionSpec) {
 }
 
 func parseSequence(title string, body []line) (any, []Report, error) {
-	p := &seqParser{actorIdx: map[string]int{}, explicit: map[string]bool{}}
+	p := &seqParser{actorIdx: map[string]int{}, explicit: map[string]bool{}, active: map[string][]int{}}
 	headerSeen := false
 	lastLine := 1
 	for _, ln := range body {
@@ -185,37 +175,106 @@ func (p *seqParser) statement(ln line) error {
 		return p.note(ln, m[1], m[2], m[3], strings.TrimSpace(m[4]))
 	}
 	if m := seqActivateRE.FindStringSubmatch(text); m != nil {
-		verb, id := m[1], m[2]
-		found := false
-		for i := len(p.steps) - 1; i >= p.blockStart() && i >= 0; i-- {
-			if (verb == "activate" && p.steps[i].To == id) || (verb == "deactivate" && p.steps[i].From == id) {
-				found = true
-				break
-			}
+		if m[1] == "activate" {
+			p.activateLine(ln, m[2])
+			return nil
 		}
-		if !found {
-			if verb == "activate" {
-				return perr(ln.n, "activate %q must follow a message to %q", id, id)
-			}
-			return perr(ln.n, "deactivate %q must follow a message from %q", id, id)
-		}
-		p.report(ln.n, "%q ignored, activations are engine-computed", verb+" "+id)
-		return nil
+		return p.deactivateLine(ln, m[2])
 	}
 	if m := seqMsgRE.FindStringSubmatch(text); m != nil {
 		from, arrow, sign, to, label := m[1], m[2], m[3], m[4], strings.TrimSpace(m[5])
 		p.ensure(from)
 		p.ensure(to)
-		if sign != "" {
-			p.report(ln.n, "activation mark ignored, activations are engine-computed")
+		step := schema.InteractionSpec{From: from, To: to, Label: label, Style: seqStyles[arrow]}
+		switch sign {
+		case "+":
+			step.Activate = true
+			p.active[to] = append(p.active[to], len(p.steps))
+		case "-":
+			closed, err := p.deactivate(ln, from)
+			if err != nil {
+				return err
+			}
+			if closed == droppedActivation {
+				p.report(ln.n, "deactivation of %q dropped with the activation it closes", from)
+			} else {
+				step.Deactivate = true
+			}
 		}
-		p.addStep(schema.InteractionSpec{From: from, To: to, Label: label, Style: seqStyles[arrow]})
+		p.addStep(step)
 		return nil
 	}
 	if seqLostRE.MatchString(text) {
 		return perr(ln.n, "lost-message arrows (-x) are not supported")
 	}
 	return perr(ln.n, "expected a message, note, participant, block, or end near %q", text)
+}
+
+// deactivate closes the innermost activation open on id and returns it:
+// the step that carries it, or droppedActivation. With none open, it is
+// the error Mermaid gives, on the line (SQ5.6).
+func (p *seqParser) deactivate(ln line, id string) (int, error) {
+	open := p.active[id]
+	if len(open) == 0 {
+		return 0, perr(ln.n, "deactivate %s: %s is not active", id, id)
+	}
+	p.active[id] = open[:len(open)-1]
+	return open[len(open)-1], nil
+}
+
+// lastMessage is the step just before the current line when it is a
+// message, its index and true; false when there is none or it is a note.
+func (p *seqParser) lastMessage() (int, bool) {
+	i := len(p.steps) - 1
+	return i, i >= 0 && p.steps[i].Note == ""
+}
+
+// activateLine maps `activate X` onto the step just before it when that
+// step is a message to X that activates nothing yet, and otherwise drops
+// it with a report naming X: a flag rides on a message, and one message
+// activates its receiver once.
+func (p *seqParser) activateLine(ln line, id string) {
+	i, ok := p.lastMessage()
+	switch {
+	case !ok || p.steps[i].To != id:
+		p.report(ln.n, "%q dropped: the step before it is not a message to %q", "activate "+id, id)
+		i = droppedActivation
+	case p.steps[i].Activate:
+		p.report(ln.n, "%q dropped: the message before it already activates %q", "activate "+id, id)
+		i = droppedActivation
+	default:
+		p.steps[i].Activate = true
+	}
+	p.active[id] = append(p.active[id], i)
+}
+
+// deactivateLine maps `deactivate X` onto the step just before it when
+// that step is a message from X that deactivates nothing yet. Right after
+// an activation of X that rides on that same step, which Mermaid would
+// draw as a bar of no height, it cancels it: the flag is cleared, with no
+// report. A deactivation of a dropped activation is dropped with it, and
+// any other placement is dropped with a report naming X, which leaves
+// the bar it would close open to the end. On an X with no activation open
+// it is an error, as in Mermaid.
+func (p *seqParser) deactivateLine(ln line, id string) error {
+	closed, err := p.deactivate(ln, id)
+	if err != nil {
+		return err
+	}
+	i, ok := p.lastMessage()
+	switch {
+	case closed == droppedActivation:
+		p.report(ln.n, "%q dropped with the activation it closes", "deactivate "+id)
+	case closed == i:
+		p.steps[i].Activate = false
+	case !ok || p.steps[i].From != id:
+		p.report(ln.n, "%q dropped: the step before it is not a message from %q", "deactivate "+id, id)
+	case p.steps[i].Deactivate:
+		p.report(ln.n, "%q dropped: the message before it already deactivates %q", "deactivate "+id, id)
+	default:
+		p.steps[i].Deactivate = true
+	}
+	return nil
 }
 
 // seqNotePlaces maps a Mermaid note placement to a note's place, over

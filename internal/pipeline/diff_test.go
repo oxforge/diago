@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/diff"
+	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/theme"
 )
 
@@ -117,4 +118,80 @@ func TestUnmarkedSequence_ANoteOfMarksAloneStaysANote(t *testing.T) {
 	out, err := RenderDiff(context.Background(), spec, spec, DiffOptions{Format: "text"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(string(out), "╭"), "both notes draw their boxes")
+}
+
+// SQ5.2, SQ5.6: in a diff the activation flags are message fields: a
+// message whose flag changes is changed, its change line names the field,
+// and the union has after's bars. A removed message keeps its row, and its
+// flags neither make the union explicit nor open or close a bar: when
+// after drops the flagged messages, what stays has the engine's bars; when
+// after activates by another message, the removed activation adds no bar.
+func TestDiff_ActivationFlags(t *testing.T) {
+	const actors = `"actors":[{"id":"u","label":"User"},{"id":"w","label":"Web"}]`
+	union := func(t *testing.T, before, after string) diff.UnionSequence {
+		t.Helper()
+		in, err := parseDiffInputs([]byte(`{"type":"sequence",`+actors+`,"interactions":[`+before+`]}`),
+			[]byte(`{"type":"sequence",`+actors+`,"interactions":[`+after+`]}`))
+		require.NoError(t, err)
+		return diff.BuildUnionSequence(in.seqBefore, in.seqAfter)
+	}
+	type bar struct {
+		actor       string
+		depth       int
+		top, bottom float64
+	}
+	th, err := resolveTheme("default")
+	require.NoError(t, err)
+	// barsOf lays u out in both profiles and calls check with each one's
+	// bars, its step Ys and its interaction spacing.
+	barsOf := func(t *testing.T, u diff.UnionSequence, check func(bars []bar, y []float64, spacing float64)) {
+		t.Helper()
+		for _, text := range []bool{false, true} {
+			ps := layoutSequenceDiff(u, th, text)
+			var bars []bar
+			for _, a := range ps.Activations {
+				bars = append(bars, bar{a.ActorID, a.Depth, a.Y, a.Y + a.Height})
+			}
+			var y []float64
+			for _, it := range ps.Interactions {
+				y = append(y, it.Y)
+			}
+			spacing := sequenceScreenProfile(th).InteractionSpacingY
+			if text {
+				spacing = seqlayout.TextProfile().InteractionSpacingY
+			}
+			check(bars, y, spacing)
+		}
+	}
+
+	t.Run("a flag change is a change", func(t *testing.T) {
+		u := union(t, `{"from":"u","to":"w","label":"login"},{"from":"w","to":"u","label":"ok","style":"dashed"},{"from":"u","to":"w","label":"bye"}`,
+			`{"from":"u","to":"w","label":"login","activate":true},{"from":"w","to":"u","label":"ok","style":"dashed","deactivate":true},{"from":"u","to":"w","label":"bye"}`)
+		assert.Equal(t, []diff.Status{diff.Changed, diff.Changed, diff.Same}, u.Interactions)
+		assert.Equal(t, []string{
+			`changed: message User -> Web "login": activate false → true`,
+			`changed: message Web -> User "ok": deactivate false → true`,
+		}, diff.SequenceLegend(u))
+		barsOf(t, u, func(bars []bar, y []float64, _ float64) {
+			assert.Equal(t, []bar{{"w", 0, y[0], y[1]}}, bars, "after's explicit bar, and none from the engine")
+		})
+	})
+
+	t.Run("removed flags make nothing explicit", func(t *testing.T) {
+		u := union(t, `{"from":"u","to":"w","label":"login","activate":true},{"from":"w","to":"u","label":"ok","style":"dashed","deactivate":true},{"from":"u","to":"w","label":"logout"}`,
+			`{"from":"u","to":"w","label":"logout"}`)
+		require.Equal(t, []bool{true, true, false}, u.Removed)
+		barsOf(t, u, func(bars []bar, y []float64, spacing float64) {
+			assert.Equal(t, []bar{{"w", 0, y[2], y[2] + spacing}}, bars, "the engine's bar, the removed rows kept")
+		})
+	})
+
+	t.Run("a removed activation opens no bar", func(t *testing.T) {
+		u := union(t, `{"from":"u","to":"w","label":"login","activate":true},{"from":"w","to":"u","label":"ok","style":"dashed","deactivate":true}`,
+			`{"from":"w","to":"w","label":"boot","activate":true},{"from":"w","to":"u","label":"ok","style":"dashed","deactivate":true}`)
+		require.Equal(t, []diff.Status{diff.Removed, diff.Added, diff.Same}, u.Interactions)
+		barsOf(t, u, func(bars []bar, y []float64, _ float64) {
+			assert.Equal(t, []bar{{"w", 0, y[1], y[2]}}, bars, "only after's bar, not nested in the removed one")
+		})
+	})
 }

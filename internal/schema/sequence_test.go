@@ -504,3 +504,72 @@ func TestParseSequence_Notes(t *testing.T) {
 	require.Len(t, ve, 1, "%v", ve)
 	assert.Equal(t, "interactions[0].to", ve[0].Field)
 }
+
+// SQ5.2, SQ5.5, SQ5.6: a message's activate and deactivate flags parse
+// onto it, whatever its style, a self-message's included, and a note
+// takes neither. A deactivate on a message whose from actor has no bar
+// open, counting the flags of every step before it in array order, a
+// message's own deactivate before its own activate, is an error on the
+// flag, with the activation bars hidden too. The control: a note between
+// an activation and its deactivation counts for nothing.
+func TestParseSequence_ActivationFlags(t *testing.T) {
+	const actors = `"actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}]`
+	spec := func(steps string) []byte {
+		return []byte(`{"type":"sequence",` + actors + `,"interactions":[` + steps + `]}`)
+	}
+	d, err := schema.ParseSequence(spec(`
+		{"from":"a","to":"b","label":"call","activate":true},
+		{"from":"a","to":"b","label":"again","style":"async","activate":true},
+		{"note":"n","actors":["b"]},
+		{"from":"b","to":"b","label":"self","deactivate":true,"activate":true},
+		{"from":"b","to":"a","label":"done","style":"dashed","deactivate":true},
+		{"from":"b","to":"a","label":"bye","deactivate":true},
+		{"from":"a","to":"b","label":"plain"}`))
+	require.NoError(t, err)
+	type flags struct{ activate, deactivate bool }
+	var got []flags
+	for _, it := range d.Interactions {
+		got = append(got, flags{it.Activate, it.Deactivate})
+	}
+	assert.Equal(t, []flags{{true, false}, {true, false}, {false, false}, {true, true}, {false, true}, {false, true}, {false, false}}, got)
+
+	for _, tc := range []struct {
+		name, steps, field, msg string
+		hidden                  bool
+	}{
+		{name: "no bar open", steps: `{"from":"a","to":"b","deactivate":true}`,
+			field: "interactions[0].deactivate", msg: `deactivates "a", which has no activation open`},
+		{name: "more deactivations than activations", steps: `{"from":"a","to":"b","activate":true},{"from":"b","to":"a","deactivate":true},{"from":"b","to":"a","deactivate":true}`,
+			field: "interactions[2].deactivate", msg: `deactivates "b", which has no activation open`},
+		{name: "the bar is on the other actor", steps: `{"from":"a","to":"b","activate":true},{"from":"a","to":"b","deactivate":true}`,
+			field: "interactions[1].deactivate", msg: `deactivates "a"`},
+		{name: "its own activate comes after", steps: `{"from":"a","to":"a","activate":true,"deactivate":true}`,
+			field: "interactions[0].deactivate", msg: `deactivates "a"`},
+		{name: "with the bars hidden", steps: `{"from":"a","to":"b","deactivate":true}`, hidden: true,
+			field: "interactions[0].deactivate", msg: `deactivates "a"`},
+		{name: "a note's activate", steps: `{"note":"n","actors":["a"],"activate":true}`,
+			field: "interactions[0].activate", msg: "a note takes no activate"},
+		{name: "a note's deactivate", steps: `{"from":"b","to":"a","activate":true},{"note":"n","actors":["a"],"deactivate":true}`,
+			field: "interactions[1].deactivate", msg: "a note takes no deactivate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := spec(tc.steps)
+			if tc.hidden {
+				src = []byte(`{"type":"sequence","activations":false,` + actors + `,"interactions":[` + tc.steps + `]}`)
+			}
+			_, err := schema.ParseSequence(src)
+			var ve schema.ValidationErrors
+			require.ErrorAs(t, err, &ve)
+			require.Len(t, ve, 1, "%v", ve)
+			assert.Equal(t, tc.field, ve[0].Field)
+			assert.Contains(t, ve[0].Message, tc.msg)
+		})
+	}
+
+	// An unknown sender is its own error, and its deactivate adds none.
+	_, err = schema.ParseSequence(spec(`{"from":"z","to":"a","deactivate":true}`))
+	var ve schema.ValidationErrors
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve, 1, "%v", ve)
+	assert.Equal(t, "interactions[0].from", ve[0].Field)
+}

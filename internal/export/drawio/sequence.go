@@ -87,7 +87,9 @@ func lifeline(a model.PositionedActor, th theme.Theme, d *export.Diff) mxCell {
 }
 
 // activation is an activation bar: a filled rectangle at its box, over the
-// lifeline, in a diff in its actor's status.
+// lifeline, in a diff in its actor's status. The layout offsets a nested
+// bar and lists the bars by depth (SQ5.3), so in list order a nested one
+// lies over the one it nests in.
 func activation(i int, act model.PositionedActivation, th theme.Theme, d *export.Diff) mxCell {
 	return mxCell{
 		ID:       activationCell(i),

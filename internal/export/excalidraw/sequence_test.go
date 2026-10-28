@@ -475,3 +475,34 @@ func TestExportSequence_Notes(t *testing.T) {
 	assert.Equal(t, th.Note.Stroke, same.StrokeColor, "a same note keeps its stroke")
 	assert.Equal(t, 50, same.Opacity, "and fades")
 }
+
+// nestedSpec activates b twice and deactivates it twice (SQ5.3): an
+// outer bar at depth 0 and an inner one at depth 1.
+const nestedSpec = `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],
+	"interactions":[{"from":"a","to":"b","label":"call","activate":true},{"from":"a","to":"b","label":"again","activate":true},
+	{"from":"b","to":"a","label":"back","deactivate":true},{"from":"b","to":"a","label":"done","deactivate":true}]}`
+
+// SQ5.3: a nested bar exports where the layout put it, half a bar right
+// of the outer one, and after it, so it is drawn over it.
+func TestExportSequence_NestedActivations(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, nestedSpec, th)
+	require.Len(t, ps.Activations, 2)
+	outer, inner := ps.Activations[0], ps.Activations[1]
+	require.Equal(t, []int{0, 1}, []int{outer.Depth, inner.Depth})
+
+	data, err := ExportSequence(ps, th, nil)
+	require.NoError(t, err)
+	order := map[string]int{}
+	els := map[string]testElement{}
+	for i, el := range parseDoc(t, data).Elements {
+		order[el.ID], els[el.ID] = i, el
+	}
+	for i, act := range ps.Activations {
+		el, ok := els[fmt.Sprintf("act#%d", i)]
+		require.True(t, ok, "activation %d", i)
+		assert.Equal(t, at(act.X, act.Y, act.Width, act.Height), rect(el))
+	}
+	assert.Equal(t, round(outer.X+th.Activation.Width/2), els["act#1"].X, "half a bar right of the outer one")
+	assert.Less(t, order["act#0"], order["act#1"], "the inner bar is drawn over the outer one")
+}

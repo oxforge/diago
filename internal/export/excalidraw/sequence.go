@@ -142,7 +142,9 @@ func (b *builder) addLifeline(a model.PositionedActor) {
 
 // addActivation emits an activation bar: a rectangle at its box, filled in
 // the canvas color so the lifeline does not show through it, in a diff in
-// its actor's status.
+// its actor's status. The layout offsets a nested bar and lists the bars by
+// depth (SQ5.3), so in list order a nested one lies over the one it nests
+// in.
 func (b *builder) addActivation(i int, act model.PositionedActivation) {
 	_, rough := b.textStyle()
 	bar := element{

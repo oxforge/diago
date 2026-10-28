@@ -121,9 +121,11 @@ func renderFragments(fragments []model.PositionedFragment, th theme.Theme, opts 
 	return out
 }
 
-// renderLifelines renders the dashed lifelines, then the activation bars.
-// A status-aware render instead groups each lifeline with its actor's bars,
-// so the lifeline's status also carries them.
+// renderLifelines renders the dashed lifelines, then the activation bars,
+// each at its box and in the layout's order, by depth, so a nested bar,
+// which the layout offsets, is drawn over the one it nests in (SQ5.3). A
+// status-aware render instead groups each lifeline with its actor's bars,
+// in the same order, so the lifeline's status also carries them.
 func renderLifelines(seq *model.PositionedSequence, th theme.Theme, opts *RenderOptions) []Element {
 	var out []Element
 	if opts == nil {
