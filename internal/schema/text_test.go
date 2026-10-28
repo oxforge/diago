@@ -128,7 +128,7 @@ func assertNoControls(t *testing.T, v reflect.Value, path string, keepsNewline f
 // blankTexts are texts with no display width once their spaces are
 // trimmed: newlines alone, blank lines, a combining mark, a joiner, a
 // zero-width space.
-var blankTexts = []string{"\n", "\n\n", " \n ", "́", "‍", " ́ \n​"}
+var blankTexts = []string{"\n", "\n\n", " \n ", "\u0301", "\u200d", " \u0301 \n\u200b"}
 
 // textFields parses one spec of each type whose every text field is v,
 // the node's and the actor's labels included, and returns the parsed
