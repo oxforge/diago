@@ -153,6 +153,10 @@ func TestC17_3_FanOut(t *testing.T) {
 	crossed.Edges[1] = wire("s", "m2", 210, 60, 210, 100, 180, 100, 180, 130, 240, 130, 240, 160)
 	vs := c17(crossed)
 	assert.Contains(t, vs, "C17.3", "the fan crosses itself")
+	crossedNoDir := filter(Check(crossed, Options{Limits: ScreenLimits()}), "C17.3")
+	assert.True(t, has(crossedNoDir, "C17.3", "s->m1#0"), "no direction: the crossings checked: %v", crossedNoDir)
+	assert.True(t, has(crossedNoDir, "C17.3", "layout"), "and the pairing's skip reported: %v", crossedNoDir)
+	assert.False(t, has(crossedNoDir, "C17.3", "s->m2#0"), "but no track compared: %v", crossedNoDir)
 }
 
 // transposed is pg mirrored across its diagonal, every x a y and every

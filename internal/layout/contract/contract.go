@@ -21,9 +21,9 @@ type Violation struct {
 	Detail  string
 }
 
-// skipped is the subject of a finding that reports a clause the check
-// skipped (C8, C17.3): it is about the whole layout, once.
-const skipped = "layout"
+// layoutSubject is the subject of a finding that reports a clause the
+// check skipped (C8, C17.3): it is about the whole layout, once.
+const layoutSubject = "layout"
 
 // RuleIDs lists every id Check can report, in document order.
 var RuleIDs = []string{

@@ -117,6 +117,7 @@ func TestCheck_ACheckWithoutADirectionDoesNotSkipSilently(t *testing.T) {
 
 		up := intoLeft()
 		up.Direction = model.Up
+		assert.Empty(t, skips(Check(up, noDir)), "the recorded UP is a direction")
 		assert.False(t, has(Check(up, noDir), "C8.2", "a->d#0"), "under the recorded UP, a->d is a back edge at a cross-axis vertex")
 		assert.Equal(t, want, Check(up, down), "Options.Direction overrides the recorded one")
 	})
@@ -141,6 +142,7 @@ func TestCheck_ACheckWithoutADirectionDoesNotSkipSilently(t *testing.T) {
 
 		right := twoTracks()
 		right.Direction = model.Right
+		assert.Empty(t, skips(Check(right, noDir)), "the recorded RIGHT is a direction")
 		assert.False(t, has(Check(right, noDir), "C17.3", "s->m2#0"), "under the recorded RIGHT, s->m2 has no spread run")
 		assert.Equal(t, want, Check(right, down), "Options.Direction overrides the recorded one")
 	})
@@ -149,7 +151,8 @@ func TestCheck_ACheckWithoutADirectionDoesNotSkipSilently(t *testing.T) {
 // TestCheck_NoDirectionNoFindingWhenNothingSkipped pins the skip's
 // condition: a check without a direction reports a clause it skipped only
 // when the clause had something to check, an edge other than a self-loop
-// for C8.2–C8.5 and a fan-out for C17.3.
+// for C8.2–C8.5 and a fan-out of two or more routed edges for C17.3's
+// pairing (a lone edge has nothing to pair).
 func TestCheck_NoDirectionNoFindingWhenNothingSkipped(t *testing.T) {
 	noDir := Options{Limits: ScreenLimits()}
 	assert.Empty(t, Check(layout(120, 80, []model.PositionedNode{rect("a", 60, 40)}), noDir), "no edges")
@@ -159,6 +162,15 @@ func TestCheck_NoDirectionNoFindingWhenNothingSkipped(t *testing.T) {
 	assert.Empty(t, skips(Check(loop, noDir)), "a self-loop only")
 
 	assert.Equal(t, []string{"C8.2", "C8.3", "C8.4", "C8.5"}, skips(Check(chain(), noDir)), "an edge, no fan-out")
+
+	pairSkipped := func(pg *model.PositionedGraph) bool { return has(Check(pg, noDir), "C17.3", "layout") }
+	assert.True(t, pairSkipped(siblings()), "a fan-out of two routed edges")
+	lone := siblings()
+	lone.AppliedCongruences[0].FanOut = []int{0}
+	assert.False(t, pairSkipped(lone), "a fan-out of one edge")
+	unrouted := siblings()
+	unrouted.Edges[1].Points = unrouted.Edges[1].Points[:1]
+	assert.False(t, pairSkipped(unrouted), "a fan-out of two edges, one unrouted")
 }
 
 // rules lists the rule of each violation of vs, in order.

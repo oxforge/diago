@@ -91,6 +91,14 @@ func TestMeasure_Fans(t *testing.T) {
 	assert.Equal(t, [2]int{2, 2}, fans(model.Down, nodes(201, 199), edges...), "within 1 px counts as centered")
 	assert.Equal(t, [2]int{0, 0}, fans(model.Up, nodes(200, 200), edges...), "under UP every edge runs upstream")
 	assert.Equal(t, [2]int{0, 0}, fans(model.Auto, nodes(200, 200), edges...), "no flow axis under Auto")
+	recorded := func(rec, given model.Direction, ns []model.PositionedNode) [2]int {
+		m := Measure(&model.PositionedGraph{Nodes: ns, Edges: edges, Direction: rec}, ScreenOptions(given, nil))
+		return [2]int{m.Centered, m.Fans}
+	}
+	assert.Equal(t, fans(model.Down, nodes(205, 200), edges...), recorded(model.Down, model.Auto, nodes(205, 200)),
+		"Auto options take the layout's recorded DOWN")
+	assert.Equal(t, fans(model.Down, nodes(205, 200), edges...), recorded(model.Up, model.Down, nodes(205, 200)),
+		"the options' DOWN overrides the recorded UP")
 	assert.Equal(t, [2]int{0, 0}, fans(model.Down, nodes(200, 200), wire("s", "a"), wire("s", "a")),
 		"two edges to one node are one neighbor")
 

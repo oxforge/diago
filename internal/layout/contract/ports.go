@@ -158,7 +158,7 @@ func (c *checker) checkShapePorts() {
 			{"C8.4", "the back edges and the cross axis"},
 			{"C8.5", "the forward edges"},
 		} {
-			c.add(s.rule, skipped, "skipped: no direction, from the caller or the layout, to find %s", s.needs)
+			c.add(s.rule, layoutSubject, "skipped: no direction, from the caller or the layout, to find %s", s.needs)
 		}
 	}
 	for _, n := range c.pg.Nodes {
