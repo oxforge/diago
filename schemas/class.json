@@ -20,7 +20,8 @@
         },
         "type_params": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Generic parameters. Rendered after the class name as a comma-separated list inside angle brackets."
@@ -111,7 +112,8 @@
         },
         "ignore": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."
@@ -138,7 +140,8 @@
         },
         "contains": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Node IDs or group IDs belonging to this group. Referencing a group ID creates a nested child group (max 3 levels deep)."

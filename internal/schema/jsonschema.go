@@ -32,13 +32,15 @@ func (InteractionSpec) JSONSchemaExtend(s *jsonschema.Schema) {
 	}
 }
 
-// notEmpty returns alt with each of the string keys, when set, required to
-// hold at least one character.
+// notEmpty returns alt with each of the keys, when set, required to be a
+// string of at least one character.
 func notEmpty(alt *jsonschema.Schema, keys ...string) *jsonschema.Schema {
 	one := uint64(1)
-	alt.Properties = jsonschema.NewProperties()
+	if alt.Properties == nil {
+		alt.Properties = jsonschema.NewProperties()
+	}
 	for _, key := range keys {
-		alt.Properties.Set(key, &jsonschema.Schema{MinLength: &one})
+		alt.Properties.Set(key, &jsonschema.Schema{Type: "string", MinLength: &one})
 	}
 	return alt
 }

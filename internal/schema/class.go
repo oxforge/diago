@@ -20,7 +20,7 @@ type ClassSpec struct {
 	Packages     []GroupSpec       `json:"packages,omitempty" jsonschema:"description=Packages group classes like flow groups: contains holds class ids or package ids (max 3 levels deep)."`
 	Legend       bool              `json:"legend,omitempty" jsonschema:"description=Render a legend row per relation kind present in the diagram."`
 	LegendLabels map[string]string `json:"legend_labels,omitempty" jsonschema:"description=Legend row label per relation kind; an empty value hides that row."`
-	Ignore       []string          `json:"ignore,omitempty" jsonschema:"description=Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."`
+	Ignore       []string          `json:"ignore,omitempty" jsonschema:"minLength=1,description=Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."`
 }
 
 // ClassNodeSpec is the JSON representation of a class.
@@ -28,7 +28,7 @@ type ClassNodeSpec struct {
 	ID         string       `json:"id" jsonschema:"minLength=1,description=Unique id. It must not contain -> or end in @ followed by digits."`
 	Label      string       `json:"label,omitempty" jsonschema:"description=Class name. Defaults to the id."`
 	Stereotype string       `json:"stereotype,omitempty" jsonschema:"description=Rendered as «stereotype» above the name; abstract also italicises the name."`
-	TypeParams []string     `json:"type_params,omitempty" jsonschema:"description=Generic parameters. Rendered after the class name as a comma-separated list inside angle brackets."`
+	TypeParams []string     `json:"type_params,omitempty" jsonschema:"minLength=1,description=Generic parameters. Rendered after the class name as a comma-separated list inside angle brackets."`
 	Color      string       `json:"color,omitempty"`
 	Attributes []MemberSpec `json:"attributes,omitempty"`
 	Methods    []MemberSpec `json:"methods,omitempty"`

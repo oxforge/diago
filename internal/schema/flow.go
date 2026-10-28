@@ -17,7 +17,7 @@ type FlowSpec struct {
 	Nodes     []NodeSpec  `json:"nodes" jsonschema:"minItems=1"`
 	Edges     []EdgeSpec  `json:"edges"`
 	Groups    []GroupSpec `json:"groups,omitempty"`
-	Ignore    []string    `json:"ignore,omitempty" jsonschema:"description=Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."`
+	Ignore    []string    `json:"ignore,omitempty" jsonschema:"minLength=1,description=Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."`
 }
 
 // NodeSpec is the JSON representation of a node.
@@ -44,7 +44,7 @@ type EdgeSpec struct {
 type GroupSpec struct {
 	ID       string   `json:"id" jsonschema:"minLength=1,description=Unique id. It must not contain -> or end in @ followed by digits."`
 	Label    string   `json:"label" jsonschema:"minLength=1,description=Title shown at the top of the group. A \\n starts a new line."`
-	Contains []string `json:"contains" jsonschema:"description=Node IDs or group IDs belonging to this group. Referencing a group ID creates a nested child group (max 3 levels deep)."`
+	Contains []string `json:"contains" jsonschema:"minLength=1,description=Node IDs or group IDs belonging to this group. Referencing a group ID creates a nested child group (max 3 levels deep)."`
 	Color    string   `json:"color,omitempty"`
 }
 

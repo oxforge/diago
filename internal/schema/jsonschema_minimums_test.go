@@ -2,6 +2,8 @@ package schema
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -27,19 +29,64 @@ var minimumSamples = map[string]string{
 	"class": requiredSamples["class"],
 }
 
-// emptyOf is the empty value the minimums test gives a property of
-// schema prop: "" for a string without an enum, [] for an array, nil for
-// any other.
-func emptyOf(prop map[string]any) any {
+// emptiable lists the parts of a property of schema prop that the
+// minimums test sets empty, by the keyword that would reject the empty
+// part: minLength for a string without an enum, minItems for an array,
+// items.minLength for an element of an array of such strings and
+// additionalProperties.minLength for a value of a map of them.
+func emptiable(prop map[string]any) []string {
+	plain := func(s any) bool {
+		m, ok := s.(map[string]any)
+		_, enum := m["enum"]
+		return ok && m["type"] == "string" && !enum
+	}
 	switch prop["type"] {
 	case "string":
-		if _, enum := prop["enum"]; !enum {
-			return ""
+		if plain(prop) {
+			return []string{"minLength"}
 		}
 	case "array":
-		return []any{}
+		if plain(prop["items"]) {
+			return []string{"minItems", "items.minLength"}
+		}
+		return []string{"minItems"}
+	case "object":
+		if plain(prop["additionalProperties"]) {
+			return []string{"additionalProperties.minLength"}
+		}
 	}
 	return nil
+}
+
+// emptied returns value, a property's value, with the part keyword names
+// set empty, and the path of that part below the property: the value
+// itself, its first element or its value at its first key. ok is false
+// when value has no such part: an array or a map that is empty.
+func emptied(t *testing.T, keyword string, value any) (out any, below []any, ok bool) {
+	t.Helper()
+	switch keyword {
+	case "minLength":
+		return "", nil, true
+	case "minItems":
+		return []any{}, nil, true
+	case "items.minLength":
+		arr := slices.Clone(value.([]any))
+		if len(arr) == 0 {
+			return nil, nil, false
+		}
+		arr[0] = ""
+		return arr, []any{0}, true
+	case "additionalProperties.minLength":
+		m := maps.Clone(value.(map[string]any))
+		if len(m) == 0 {
+			return nil, nil, false
+		}
+		first := slices.Sorted(maps.Keys(m))[0]
+		m[first] = ""
+		return m, []any{first}, true
+	}
+	t.Fatalf("emptied does not know %s", keyword)
+	return nil, nil, false
 }
 
 // with returns a deep copy of doc with key set to value in the object at
@@ -57,14 +104,16 @@ func with(t *testing.T, doc string, path []any, key string, value any) []byte {
 // TestJSONSchema_MinimumsMatchValidation: the schema rejects an empty
 // string or an empty array, with minLength 1 or minItems 1, exactly where
 // diago reports one. Every object of a sample spec has each of its string
-// and array properties set empty in turn, to "" or []: diago's verdict is
-// an error on that field, the schema's the mutated spec against the whole
-// schema. A minimum that holds in one alternative of a sequence step
-// stands in that alternative, so a note's empty from and a message's
-// empty note read as unset in both. An enum property is left out: no enum
-// lists "", so the schema rejects an empty one by its enum, where diago
-// rejects it too (a fragment's type) or reads it as the default (a shape,
-// a place), and a minimum would change nothing.
+// and array properties set empty in turn, to "" or [], then the first
+// element of each array of strings and the first value of each map of
+// strings set to "": diago's verdict is an error on the part set empty
+// (the field, field[0] or field.key), the schema's the mutated spec
+// against the whole schema. A minimum that holds in one alternative of a
+// sequence step stands in that alternative, so a note's empty from and a
+// message's empty note read as unset in both. An enum property is left
+// out: no enum lists "", so the schema rejects an empty one by its enum,
+// where diago rejects it too (a fragment's type) or reads it as the
+// default (a shape, a place), and a minimum would change nothing.
 func TestJSONSchema_MinimumsMatchValidation(t *testing.T) {
 	// skipped lists the definitions no valid spec reaches, with the
 	// reason; the samples reach every one today.
@@ -103,7 +152,7 @@ func TestJSONSchema_MinimumsMatchValidation(t *testing.T) {
 			walk(defs, strings.TrimPrefix(raw["$ref"].(string), "#/$defs/"), doc, nil, &objs)
 			sort.Slice(objs, func(i, j int) bool { return fieldPath(objs[i].path) < fieldPath(objs[j].path) })
 
-			reached, emptied := map[string]bool{}, map[string]bool{}
+			reached, done := map[string]bool{}, map[string]bool{}
 			for _, o := range objs {
 				reached[o.def] = true
 				props := defs[o.def].(map[string]any)["properties"].(map[string]any)
@@ -114,24 +163,23 @@ func TestJSONSchema_MinimumsMatchValidation(t *testing.T) {
 				}
 				sort.Strings(keys)
 				for _, key := range keys {
-					empty := emptyOf(props[key].(map[string]any))
-					if empty == nil {
-						continue
-					}
-					emptied[o.def+"."+key] = true
-					field := fieldPath(append(append([]any{}, o.path...), key))
-					mutated := with(t, sample, o.path, key, empty)
-					diagoRejects := len(errorsOn(parseFor(specType, mutated), field)) > 0
-					schemaRejects := !accepts(mutated)
-					keyword := "minLength"
-					if _, isArray := empty.([]any); isArray {
-						keyword = "minItems"
-					}
-					switch {
-					case diagoRejects && !schemaRejects:
-						t.Errorf("diago rejects an empty %s and the schema takes it: %s.%s lacks %s 1", field, o.def, key, keyword)
-					case schemaRejects && !diagoRejects:
-						t.Errorf("the schema rejects an empty %s and diago takes it: %s.%s has a minimum diago does not enforce", field, o.def, key)
+					for _, keyword := range emptiable(props[key].(map[string]any)) {
+						value, below, ok := emptied(t, keyword, obj[key])
+						if !ok {
+							continue
+						}
+						prop := o.def + "." + key
+						done[prop+" "+keyword] = true
+						field := fieldPath(append(append(append([]any{}, o.path...), key), below...))
+						mutated := with(t, sample, o.path, key, value)
+						diagoRejects := len(errorsOn(parseFor(specType, mutated), field)) > 0
+						schemaRejects := !accepts(mutated)
+						switch {
+						case diagoRejects && !schemaRejects:
+							t.Errorf("diago rejects an empty %s and the schema takes it: %s lacks %s 1", field, prop, keyword)
+						case schemaRejects && !diagoRejects:
+							t.Errorf("the schema rejects an empty %s and diago takes it: %s has a minimum diago does not enforce", field, prop)
+						}
 					}
 				}
 			}
@@ -141,8 +189,8 @@ func TestJSONSchema_MinimumsMatchValidation(t *testing.T) {
 				}
 				assert.True(t, reached[name], "the %s sample never reaches %s", specType, name)
 				for key, prop := range d.(map[string]any)["properties"].(map[string]any) {
-					if emptyOf(prop.(map[string]any)) != nil {
-						assert.True(t, emptied[name+"."+key], "the %s sample never sets %s.%s", specType, name, key)
+					for _, keyword := range emptiable(prop.(map[string]any)) {
+						assert.True(t, done[name+"."+key+" "+keyword], "the %s sample never empties %s.%s for %s", specType, name, key, keyword)
 					}
 				}
 			}
