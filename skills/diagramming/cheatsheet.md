@@ -111,6 +111,44 @@ Class diagrams take `packages` (groups under another name), `legend: true` and
 warning: there is no key that marks an element as new, removed or changed (a
 diff diagram is `diago diff` of two specs, see `SKILL.md`'s *Showing a change*).
 
+## Mermaid import
+
+What `diago import` and every verb do with a Mermaid source (`SKILL.md`,
+*Mermaid*):
+
+- **Exact, no warning.** Flowchart: the brackets `[ ]`, `( )`, `(( ))`,
+  `{ }`, `{{ }}`, `[( )]` and `[/ /]`; the links `-->`, `---`, `-.->`, `-.-`,
+  `==>`, `===` and `<-->`, labelled by `|text|` or by text inside the link
+  (`-- text -->`, `-. text .->`, `== text ==>`); edge ids (`a e1@--> b`),
+  `&` and chains; nested `subgraph`s, a quoted title included (its id
+  derived from the title). Sequence: `participant` and `actor` with `as`;
+  `->>`, `-->>` and `-)`; notes; the `+`/`-` marks and
+  `activate`/`deactivate` lines; `loop`, `opt`, `alt`/`else`, `par`/`and` and
+  `break`. Class: class blocks and declarations with `~T~` generics,
+  `<<stereotype>>`, members with visibility and `*` or `$`; the relations
+  `<|--`, `<|..`, `*--`, `o--`, `-->`, `..>`, their mirrors, `--` and `..`
+  (an undirected `dependency`), with cardinalities and labels; `direction`.
+  Every dialect: Unicode ids and a frontmatter `title:`.
+- **Approximated, with a warning.** A stadium becomes `rounded`, a
+  subroutine `rect`, a double circle `circle`, every trapezoid and `[\x\]` a
+  `parallelogram`; a long link (`---->`) keeps its style, not its length; a
+  fourth subgraph level is flattened into the third; edge properties
+  (`e1@{ … }`), a reused edge id and an `%%{init}%%` directive are dropped.
+  The sequence open arrows `->` and `-->` gain a head, and `--)` is drawn
+  solid; a misplaced `activate` or `deactivate`, an empty note, branch or
+  block is dropped. A class member's unbalanced `~` is left as written. A
+  `<br>` (`<br/>`, `<br />`) becomes `\n` in every text that breaks into
+  lines (above), and a space in a class's type params and members.
+- **Fails on its line.** Flowchart: `classDef`, `class`, `style`, `linkStyle`,
+  `click`, `accTitle`, `accDescr`, `direction`, `~~~`, a cross or circle end
+  (`--x`, `--o`) and any other link, an edge to a subgraph, a subgraph
+  reusing the id of one that encloses it. Sequence: `critical`, `autonumber`,
+  `create`, `destroy`, `rect`, `box`, `link`, `links`, `properties`,
+  `details`, `-x` and any other arrow, deactivating an actor that is not
+  active. Class: `<-->`, `()--`, `note`, `namespace`, `cssClass`, `click`, a
+  dashed aggregation or composition (`..o`, `..*`). Every dialect: a header
+  with no statement after it.
+
 ## Advisories you will hit
 
 `vague-edge-label` / `vague-message-label` ("data", "calls"), `long-label` (over

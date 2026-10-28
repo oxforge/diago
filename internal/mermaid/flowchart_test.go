@@ -582,3 +582,42 @@ func TestFlowchart_UnspacedDottedLinks(t *testing.T) {
 	assert.Equal(t, []string{"A", "B", "C", "D", "E", "F", "a-b.c", "x.-y"}, ids)
 	assert.Equal(t, reportsOn("link length not kept", 3), reports)
 }
+
+// A <br> tag breaks every flowchart text diago breaks into lines: a node,
+// an edge and a group label, and the title. One report per source line
+// that had tags, however many tags and fields it holds; a lossy bracket
+// on the same line keeps its own report. A tag's "/" does not end a
+// slanted bracket's text, and a quoted title's id is derived from the
+// label it gets.
+func TestFlowchart_BreakTags(t *testing.T) {
+	spec, reports := parseFlow(t, "---\ntitle: Order<br>flow\n---\nflowchart TD\n"+
+		"  a[one<br>two] -->|go<br>now| b{three<BR/>four} --> c[\\x<br>y/]\n"+
+		"  subgraph s[Back<br />end]\n    b\n  end\n"+
+		"  subgraph \"My<br>Title\"\n    c\n  end\n"+
+		"  c --> d[plain]\n"+
+		"  d --> e[/in<br/>put/] --> f[\\out<br />put\\]\n")
+	assert.Equal(t, "Order\nflow", spec.Title)
+	assert.Equal(t, []schema.NodeSpec{
+		node("a", "one\ntwo", ""), node("b", "three\nfour", "diamond"),
+		node("c", "x\ny", "parallelogram"), node("d", "plain", ""),
+		node("e", "in\nput", "parallelogram"), node("f", "out\nput", "parallelogram"),
+	}, spec.Nodes)
+	assert.Equal(t, []schema.EdgeSpec{{From: "a", To: "b", Label: "go\nnow"}, edge("b", "c"), edge("c", "d"), edge("d", "e"), edge("e", "f")}, spec.Edges)
+	assert.Equal(t, []schema.GroupSpec{
+		{ID: "s", Label: "Back\nend", Contains: []string{"b"}},
+		{ID: "my-title", Label: "My\nTitle", Contains: []string{"c"}},
+	}, spec.Groups)
+	assert.Equal(t, []Report{
+		{2, "<br> tags drawn as line breaks"},
+		{5, "<br> tags drawn as line breaks"},
+		{5, `inverted trapezoid "c" rendered as parallelogram`},
+		{6, "<br> tags drawn as line breaks"},
+		{9, "<br> tags drawn as line breaks"},
+		{13, "<br> tags drawn as line breaks"},
+		{13, `left-leaning parallelogram "f" rendered as parallelogram`},
+	}, reports)
+
+	// the control: the same source with no tag reports nothing
+	_, reports = parseFlow(t, "---\ntitle: Order flow\n---\nflowchart TD\n  a[one two] -->|go now| b{three four}\n  subgraph s[Back end]\n    b\n  end\n")
+	assert.Empty(t, reports)
+}

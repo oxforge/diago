@@ -465,3 +465,44 @@ func TestSequence_ActivationsNeverMakeAnInvalidSpec(t *testing.T) {
 	assert.Positive(t, imported)
 	assert.Positive(t, failed)
 }
+
+// A <br> tag breaks every sequence text diago breaks into lines: an
+// actor's alias, a message's label, a note's text, every block's and
+// branch's guard, and the title. One report per source line that had
+// tags.
+func TestSequence_BreakTags(t *testing.T) {
+	spec, reports := parseSeqSource(t, strings.Join([]string{
+		"---", "title: Log<br>in", "---", "sequenceDiagram",
+		"participant A as Web<br>App", "actor U as End<br/>user",
+		"U->>A: sign<br>in<br>now", "Note over A,U: checks<BR>the cache",
+		"alt valid<br />token", "  A-->>U: ok", "else bad<br>token", "  A-->>U: 401<br>retry", "end",
+		"par one<br>way", "  A->>U: x", "and other<br>way", "  A->>U: y", "end",
+		"loop every<br>30 s", "  A->>U: poll", "end",
+		"opt maybe<br>later", "  A->>U: z", "end",
+		"break on<br>error", "  A->>U: e", "end",
+		"A->>U: plain",
+	}, "\n"))
+	assert.Equal(t, "Log\nin", spec.Title)
+	user := actor("U", "End\nuser")
+	user.Kind = "actor"
+	assert.Equal(t, []schema.ActorSpec{actor("A", "Web\nApp"), user}, spec.Actors)
+	assert.Equal(t, []schema.InteractionSpec{
+		msg("U", "A", "sign\nin\nnow", ""), note("checks\nthe cache", "", "A", "U"),
+		msg("A", "U", "ok", "dashed"), msg("A", "U", "401\nretry", "dashed"),
+		msg("A", "U", "x", ""), msg("A", "U", "y", ""), msg("A", "U", "poll", ""),
+		msg("A", "U", "z", ""), msg("A", "U", "e", ""), msg("A", "U", "plain", ""),
+	}, spec.Interactions)
+	over := []string{"A", "U"}
+	assert.Equal(t, []schema.FragmentSpec{
+		{Type: "alt", Over: over, Sections: []schema.FragmentSectionSpec{section("valid\ntoken", 2, 2), section("bad\ntoken", 3, 3)}},
+		{Type: "par", Over: over, Sections: []schema.FragmentSectionSpec{section("one\nway", 4, 4), section("other\nway", 5, 5)}},
+		{Type: "loop", Over: over, Sections: []schema.FragmentSectionSpec{section("every\n30 s", 6, 6)}},
+		{Type: "opt", Over: over, Sections: []schema.FragmentSectionSpec{section("maybe\nlater", 7, 7)}},
+		{Type: "break", Over: over, Sections: []schema.FragmentSectionSpec{section("on\nerror", 8, 8)}},
+	}, spec.Fragments)
+	assert.Equal(t, reportsOn("<br> tags drawn as line breaks", 2, 5, 6, 7, 8, 9, 11, 12, 14, 16, 19, 22, 25), reports)
+
+	// the control: the same texts with no tag report nothing
+	_, reports = parseSeq(t, "participant A as Web App\nA->>B: sign in\nNote over A: checks\nalt valid token\n  B-->>A: ok\nend")
+	assert.Empty(t, reports)
+}

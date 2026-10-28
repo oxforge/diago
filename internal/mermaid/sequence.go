@@ -98,6 +98,12 @@ func (p *seqParser) report(n int, format string, args ...any) {
 	p.reports = append(p.reports, Report{Line: n, Message: fmt.Sprintf(format, args...)})
 }
 
+// breaks trims a text of ln, an alias, a label, a note or a guard, and
+// writes its <br> tags as line breaks.
+func (p *seqParser) breaks(ln line, s string) string {
+	return breakLines(&p.reports, ln.n, strings.TrimSpace(s))
+}
+
 func (p *seqParser) ensure(id string) {
 	if _, ok := p.actorIdx[id]; ok {
 		return
@@ -167,7 +173,7 @@ func (p *seqParser) statement(ln line) error {
 		return perr(ln.n, "%q is not supported by diago's sequence subset", m[1])
 	}
 	if m := seqParticipantRE.FindStringSubmatch(text); m != nil {
-		kind, id, label := m[1], m[2], strings.TrimSpace(m[3])
+		kind, id, label := m[1], m[2], p.breaks(ln, m[3])
 		if p.explicit[id] {
 			return perr(ln.n, "duplicate participant %q", id)
 		}
@@ -182,22 +188,22 @@ func (p *seqParser) statement(ln line) error {
 		return nil
 	}
 	if m := seqBlockRE.FindStringSubmatch(text); m != nil {
-		kind, label := m[1], strings.TrimSpace(m[2])
+		kind, label := m[1], p.breaks(ln, m[2])
 		p.stack = append(p.stack, &seqFrame{kind: kind, line: ln.n,
 			sections: []*seqSection{{keyword: kind, label: label, line: ln.n, start: -1, end: -1}}})
 		return nil
 	}
 	if m := seqElseRE.FindStringSubmatch(text); m != nil {
-		return p.branch(ln, "else", "alt", strings.TrimSpace(m[1]))
+		return p.branch(ln, "else", "alt", p.breaks(ln, m[1]))
 	}
 	if m := seqAndRE.FindStringSubmatch(text); m != nil {
-		return p.branch(ln, "and", "par", strings.TrimSpace(m[1]))
+		return p.branch(ln, "and", "par", p.breaks(ln, m[1]))
 	}
 	if text == "end" {
 		return p.closeBlock(ln)
 	}
 	if m := seqNoteRE.FindStringSubmatch(text); m != nil {
-		return p.note(ln, m[1], m[2], m[3], strings.TrimSpace(m[4]))
+		return p.note(ln, m[1], m[2], m[3], p.breaks(ln, m[4]))
 	}
 	if m := seqActivateRE.FindStringSubmatch(text); m != nil {
 		if m[1] == "activate" {
@@ -207,7 +213,7 @@ func (p *seqParser) statement(ln line) error {
 		return p.deactivateLine(ln, m[2])
 	}
 	if m := seqMsgRE.FindStringSubmatch(text); m != nil {
-		from, arrow, sign, to, label := m[1], m[2], m[3], m[4], strings.TrimSpace(m[5])
+		from, arrow, sign, to, label := m[1], m[2], m[3], m[4], p.breaks(ln, m[5])
 		p.ensure(from)
 		p.ensure(to)
 		step := schema.InteractionSpec{From: from, To: to, Label: label, Style: seqStyles[arrow]}

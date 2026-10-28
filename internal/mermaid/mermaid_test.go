@@ -61,7 +61,7 @@ func TestUnquote(t *testing.T) {
 func TestParseFrontmatter(t *testing.T) {
 	title, body, err := parseFrontmatter(splitLines([]byte("---\ntitle: Deploy pipeline\n---\ngraph TD\n")))
 	require.NoError(t, err)
-	assert.Equal(t, "Deploy pipeline", title)
+	assert.Equal(t, line{2, "Deploy pipeline"}, title, "the title keeps its line")
 	// The trailing blank line (the split artifact of the source's final
 	// "\n") is kept so later error line numbers match the source.
 	require.Len(t, body, 2)
@@ -70,11 +70,11 @@ func TestParseFrontmatter(t *testing.T) {
 
 	title, _, err = parseFrontmatter(splitLines([]byte("---\ntitle: \"Order: states\"\n---\ngraph TD")))
 	require.NoError(t, err)
-	assert.Equal(t, "Order: states", title)
+	assert.Equal(t, line{2, "Order: states"}, title)
 
 	title, body, err = parseFrontmatter(splitLines([]byte("graph TD\n  a --> b")))
 	require.NoError(t, err)
-	assert.Equal(t, "", title)
+	assert.Equal(t, line{}, title)
 	assert.Len(t, body, 2)
 
 	_, _, err = parseFrontmatter(splitLines([]byte("---\ntitle: Ok\nconfig: nope\n---\ngraph TD")))

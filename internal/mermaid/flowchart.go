@@ -21,6 +21,10 @@ const flowID = `[` + idChar + `.]+(?:-[` + idChar + `][` + idChar + `.]*)*`
 
 const quotedLabel = `"[^"]*"`
 
+// slantedText is an unquoted slanted bracket's text: no "/", "\" or "]",
+// which end it, but a <br/> tag's "/" is text.
+const slantedText = `(?:(?i:<br\s*/>)|[^/\\\]])*`
+
 var (
 	flowHeaderRE = regexp.MustCompile(`^(graph|flowchart)\s+(\S+)\s*$`)
 	// A keyword ends where an id character cannot continue it, so the id
@@ -73,10 +77,10 @@ var (
 		`\(\[(` + quotedLabel + `|[^\]]*)\]\)|` + // 5 stadium
 		`\(\((` + quotedLabel + `|[^)]*)\)\)|` + // 6 circle
 		`\{\{(` + quotedLabel + `|[^}]*)\}\}|` + // 7 hexagon
-		`\[/(` + quotedLabel + `|[^/\\\]]*)/\]|` + // 8 parallelogram
-		`\[/(` + quotedLabel + `|[^/\\\]]*)\\\]|` + // 9 trapezoid
-		`\[\\(` + quotedLabel + `|[^/\\\]]*)/\]|` + // 10 inverted trapezoid
-		`\[\\(` + quotedLabel + `|[^/\\\]]*)\\\]|` + // 11 left-leaning parallelogram
+		`\[/(` + quotedLabel + `|` + slantedText + `)/\]|` + // 8 parallelogram
+		`\[/(` + quotedLabel + `|` + slantedText + `)\\\]|` + // 9 trapezoid
+		`\[\\(` + quotedLabel + `|` + slantedText + `)/\]|` + // 10 inverted trapezoid
+		`\[\\(` + quotedLabel + `|` + slantedText + `)\\\]|` + // 11 left-leaning parallelogram
 		`\[(` + quotedLabel + `|[^\]]*)\]|` + // 12 rect
 		`\((` + quotedLabel + `|[^)]*)\)|` + // 13 rounded
 		`\{(` + quotedLabel + `|[^}]*)\}` + // 14 diamond
@@ -269,7 +273,7 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 		}
 		if m := flowSubgraphRE.FindStringSubmatch(text); m != nil {
 			label := m[1]
-			if t := unquote(m[2]); t != "" {
+			if t := breakLines(&p.reports, ln.n, unquote(m[2])); t != "" {
 				label = t
 			}
 			if err := p.openSubgraph(m[1], label, false, ln.n); err != nil {
@@ -278,7 +282,8 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 			continue
 		}
 		if m := flowQuotedSubgraphRE.FindStringSubmatch(text); m != nil {
-			if err := p.openSubgraph(fmt.Sprintf("\x00%d", ln.n), m[1], true, ln.n); err != nil {
+			label := breakLines(&p.reports, ln.n, m[1])
+			if err := p.openSubgraph(fmt.Sprintf("\x00%d", ln.n), label, true, ln.n); err != nil {
 				return nil, nil, err
 			}
 			continue
@@ -368,7 +373,7 @@ func (p *flowParser) endpoint(rest string, n int) ([]string, string, error) {
 		label, shape, lossy := "", "", ""
 		for g := 2; g <= flowShapeGroups; g++ {
 			if loc[2*g] >= 0 {
-				label = unquote(rest[loc[2*g]:loc[2*g+1]])
+				label = breakLines(&p.reports, n, unquote(rest[loc[2*g]:loc[2*g+1]]))
 				shape, lossy = flowShapes[g].shape, flowShapes[g].mermaid
 				break
 			}
@@ -408,6 +413,7 @@ func (p *flowParser) statement(ln line) error {
 		if err != nil {
 			return err
 		}
+		l.label = breakLines(&p.reports, ln.n, l.label)
 		if l.long {
 			p.reports = append(p.reports, Report{Line: ln.n, Message: "link length not kept"})
 		}

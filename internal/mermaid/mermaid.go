@@ -154,10 +154,11 @@ func headerOnly(body []line) (int, bool) {
 // parseFrontmatter recognizes a block only when the first line is exactly
 // "---". It supports a single "title:" key; any other key is a ParseError
 // on its line and an unclosed block is a ParseError on line 1. It returns
-// the title and the remaining lines with their original numbers.
-func parseFrontmatter(lines []line) (title string, body []line, err error) {
+// the title, unquoted, with its line, and the remaining lines with their
+// original numbers.
+func parseFrontmatter(lines []line) (title line, body []line, err error) {
 	if len(lines) == 0 || lines[0].text != "---" {
-		return "", lines, nil
+		return line{}, lines, nil
 	}
 	closeAt := -1
 	for i := 1; i < len(lines); i++ {
@@ -167,7 +168,7 @@ func parseFrontmatter(lines []line) (title string, body []line, err error) {
 		}
 	}
 	if closeAt == -1 {
-		return "", nil, perr(1, `unclosed frontmatter block (missing closing "---")`)
+		return line{}, nil, perr(1, `unclosed frontmatter block (missing closing "---")`)
 	}
 	for _, l := range lines[1:closeAt] {
 		if l.text == "" {
@@ -175,9 +176,9 @@ func parseFrontmatter(lines []line) (title string, body []line, err error) {
 		}
 		m := frontmatterTitleRE.FindStringSubmatch(l.text)
 		if m == nil {
-			return "", nil, perr(l.n, `frontmatter supports only "title:", got %q`, l.text)
+			return line{}, nil, perr(l.n, `frontmatter supports only "title:", got %q`, l.text)
 		}
-		title = unquote(m[1])
+		title = line{n: l.n, text: unquote(m[1])}
 	}
 	return title, lines[closeAt+1:], nil
 }
@@ -221,7 +222,8 @@ func Sniff(src []byte) Kind {
 // Parse translates src. err is nil or a *ParseError; a source Sniff does
 // not recognize is a ParseError on line 1, and one with nothing after its
 // header a ParseError on the header's line. A dialect's own error comes
-// first, so a header it rejects is named as such.
+// first, so a header it rejects is named as such. A <br> tag in the title
+// becomes a line break, as in every text a dialect breaks into lines.
 func Parse(src []byte) (*Result, error) {
 	title, body, err := parseFrontmatter(splitLines(src))
 	if err != nil {
@@ -235,14 +237,15 @@ func Parse(src []byte) (*Result, error) {
 	if !ok {
 		return nil, perr(1, "the %s dialect is not supported", kind)
 	}
-	spec, reports, err := parse(title, body)
+	reports := initReports(src)
+	spec, dialectReports, err := parse(breakLines(&reports, title.n, title.text), body)
 	if err != nil {
 		return nil, err
 	}
 	if n, ok := headerOnly(body); ok {
 		return nil, perr(n, "no statements after the header")
 	}
-	reports = append(initReports(src), reports...)
+	reports = append(reports, dialectReports...)
 	sort.SliceStable(reports, func(i, j int) bool { return reports[i].Line < reports[j].Line })
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

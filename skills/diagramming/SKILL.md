@@ -216,6 +216,18 @@ Set it with the spec's top-level `theme` or `-theme` (the flag wins). Text
 art takes no theme, but a name it is given must still exist. Add a `title` when the diagram stands alone in a file: a
 band above the diagram (in the draw.io and Excalidraw exports too), a centered first line in text art.
 
+## Mermaid
+
+Every verb reads a Mermaid `flowchart`/`graph`, `sequenceDiagram` or
+`classDiagram` source as it is: `diago render diagram.mmd`. `diago import`
+writes the translation as JSON, for a diagram you will keep editing; then
+give its edges and relations ids. The importer never guesses silently: a
+form diago carries imports exactly, with nothing on stderr; a lossy one
+imports as its nearest diago form and warns `warning: import line <n>:
+<message>`; a statement with no diago meaning fails with its line number
+and exit 1. Read every warning before you show the result. Which forms are
+which: `cheatsheet.md`, *Mermaid import*.
+
 ## CLI reference
 
 | Command | Does |

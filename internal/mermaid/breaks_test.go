@@ -1,0 +1,61 @@
+package mermaid
+
+import (
+	"testing"
+
+	"github.com/oxforge/diago/internal/schema"
+	"github.com/stretchr/testify/assert"
+)
+
+// A <br> tag is written <br>, <br/> or <br />, in any case; breakTags
+// writes each as "\n" and spaceTags as a space. Anything else that only
+// looks like one is text.
+func TestBreakTags(t *testing.T) {
+	for _, c := range []struct{ in, lines, spaced string }{
+		{"one<br>two", "one\ntwo", "one two"},
+		{"one<br/>two", "one\ntwo", "one two"},
+		{"one<br />two", "one\ntwo", "one two"},
+		{"one<BR>two<Br/>three<bR  />four", "one\ntwo\nthree\nfour", "one two three four"},
+		{"<br><br>", "\n\n", "  "},
+	} {
+		got, ok := breakTags(c.in)
+		assert.True(t, ok, c.in)
+		assert.Equal(t, c.lines, got, c.in)
+		got, ok = spaceTags(c.in)
+		assert.True(t, ok, c.in)
+		assert.Equal(t, c.spaced, got, c.in)
+	}
+	// the control: no tag, nothing changes
+	for _, in := range []string{"plain", "<b>bold</b>", "<brx>", "<br/ >", "br", "a < br > b", ""} {
+		got, ok := breakTags(in)
+		assert.False(t, ok, in)
+		assert.Equal(t, in, got)
+		got, ok = spaceTags(in)
+		assert.False(t, ok, in)
+		assert.Equal(t, in, got)
+	}
+}
+
+// The tags are rewritten after a label is unquoted, so a quoted node
+// label, an "|edge text|", a quoted one, and text inside a link, quoted
+// or not, all break.
+func TestBreakTags_QuotedAndPiped(t *testing.T) {
+	spec, reports := parseFlow(t, "graph TD\n"+
+		"  a[\"one<br>two\"] -->|go<br/>now| b(\"x<BR />y\")\n"+
+		"  b -->|\"p<br>q\"| c\n"+
+		"  c -- r<br>s --> d\n"+
+		"  d -. \"t<br>u\" .-> e\n"+
+		"  e == v<br/>w ==> f\n")
+	assert.Equal(t, []schema.NodeSpec{
+		node("a", "one\ntwo", ""), node("b", "x\ny", "rounded"),
+		node("c", "c", ""), node("d", "d", ""), node("e", "e", ""), node("f", "f", ""),
+	}, spec.Nodes)
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "b", Label: "go\nnow"},
+		{From: "b", To: "c", Label: "p\nq"},
+		{From: "c", To: "d", Label: "r\ns"},
+		{From: "d", To: "e", Label: "t\nu", Style: "dotted"},
+		{From: "e", To: "f", Label: "v\nw", Style: "thick"},
+	}, spec.Edges)
+	assert.Equal(t, reportsOn("<br> tags drawn as line breaks", 2, 3, 4, 5, 6), reports)
+}

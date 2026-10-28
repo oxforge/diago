@@ -79,9 +79,11 @@ func (p *classParser) ensure(id string) *schema.ClassNodeSpec {
 }
 
 // addMember parses "[+-#~] text [*|$]"; a "(" in the text makes it a
-// method; "~T~" inside the text becomes "<T>", nested generics included.
+// method; "~T~" inside the text becomes "<T>", nested generics included. A
+// member stays on one line: its <br> tags, read before its generics so
+// "~br~" stays one, are spaces.
 func (p *classParser) addMember(c *schema.ClassNodeSpec, text string, line int) {
-	m := classMemberRE.FindStringSubmatch(text)
+	m := classMemberRE.FindStringSubmatch(breakSpaces(&p.reports, line, "member", text))
 	member := schema.MemberSpec{Visibility: m[1], Text: m[2]}
 	if s, ok := genericsToAngle(m[2]); ok {
 		member.Text = s
@@ -148,12 +150,14 @@ func parseClass(title string, body []line) (any, []Report, error) {
 			// first-mention order follows the source.
 			p.ensure(m[1])
 			p.ensure(m[5])
-			from, to, fromCard, toCard := m[1], m[5], m[2], m[4]
+			from, to := m[1], m[5]
+			fromCard, toCard := breakLines(&p.reports, ln.n, m[2]), breakLines(&p.reports, ln.n, m[4])
 			if op.swap {
 				from, to = to, from
 				fromCard, toCard = toCard, fromCard
 			}
-			r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: strings.TrimSpace(m[6])}
+			label := breakLines(&p.reports, ln.n, strings.TrimSpace(m[6]))
+			r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: label}
 			if op.directed != nil {
 				r.Directed = boolp(*op.directed)
 			}
@@ -164,7 +168,7 @@ func parseClass(title string, body []line) (any, []Report, error) {
 			c := p.ensure(m[1])
 			if m[2] != "" {
 				for _, tp := range strings.Split(m[2], ",") {
-					if tp = strings.TrimSpace(tp); tp != "" {
+					if tp = strings.TrimSpace(breakSpaces(&p.reports, ln.n, "type param", tp)); tp != "" {
 						c.TypeParams = append(c.TypeParams, tp)
 					}
 				}

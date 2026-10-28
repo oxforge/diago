@@ -269,3 +269,36 @@ func TestClass_AnExtraGenericCloserIsLeftAsWritten(t *testing.T) {
 	assert.Equal(t, 4, reports[0].Line)
 	assert.Contains(t, reports[0].Message, "List~int~~ extra")
 }
+
+// A <br> tag breaks a relation's label and cardinalities and the title
+// into lines; type params and members stay on one line, where each tag
+// is a space, reported once per line and field. The tags are read before
+// generics, so "~br~" stays the generic <br>.
+func TestClass_BreakTags(t *testing.T) {
+	spec, reports := parseCls(t, "---\ntitle: Shop<br>model\n---\nclassDiagram\n"+
+		"  class Order~K<br>V, T<br/>U~ {\n    +id<br/>key: string\n    +total(net<BR>gross) Money$\n  }\n"+
+		"  Order \"1<br>only\" *-- \"many<br />more\" Item : holds<br>items\n"+
+		"  Item : +List~br~ tags\n  Item : +price<br>net\n")
+	assert.Equal(t, "Shop\nmodel", spec.Title)
+	require.Len(t, spec.Classes, 2)
+	order, item := spec.Classes[0], spec.Classes[1]
+	assert.Equal(t, []string{"K V", "T U"}, order.TypeParams)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "id key: string"}}, order.Attributes)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "total(net gross) Money", Static: true}}, order.Methods)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "List<br> tags"}, {Visibility: "+", Text: "price net"}}, item.Attributes)
+	assert.Equal(t, []schema.RelationSpec{
+		{From: "Order", To: "Item", Kind: "composition", FromCard: "1\nonly", ToCard: "many\nmore", Label: "holds\nitems"},
+	}, spec.Relations)
+	assert.Equal(t, []Report{
+		{2, "<br> tags drawn as line breaks"},
+		{5, "<br> in a class type param drawn as a space"},
+		{6, "<br> in a class member drawn as a space"},
+		{7, "<br> in a class member drawn as a space"},
+		{9, "<br> tags drawn as line breaks"},
+		{11, "<br> in a class member drawn as a space"},
+	}, reports)
+
+	// the control: the same texts with no tag report nothing
+	_, reports = parseCls(t, "classDiagram\n  class Order~K~ {\n    +id: string\n  }\n  Order \"1\" *-- \"many\" Item : holds items\n")
+	assert.Empty(t, reports)
+}
