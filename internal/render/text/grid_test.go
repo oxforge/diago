@@ -86,17 +86,17 @@ func TestCharGrid_ThickKeepsHeavyGlyphThroughCrossing(t *testing.T) {
 
 func TestCharGrid_BoxFramesAndLabel(t *testing.T) {
 	g := newCharGrid(7, 3)
-	g.box(0, 0, 7, 3, []string{"hi"}, boxFrame{})
+	g.box(0, 0, 7, 3, []string{"hi"}, boxFrame{}, styleSolid)
 	if got := g.String(); got != "┌─────┐\n│ hi  │\n└─────┘\n" {
 		t.Fatalf("plain box:\n%s", got)
 	}
 	g = newCharGrid(7, 3)
-	g.box(0, 0, 7, 3, nil, boxFrame{Rounded: true})
+	g.box(0, 0, 7, 3, nil, boxFrame{Rounded: true}, styleSolid)
 	if got := g.String(); got != "╭─────╮\n│     │\n╰─────╯\n" {
 		t.Fatalf("rounded box:\n%s", got)
 	}
 	g = newCharGrid(7, 3)
-	g.box(0, 0, 7, 3, nil, boxFrame{Top: '═'})
+	g.box(0, 0, 7, 3, nil, boxFrame{Top: '═'}, styleSolid)
 	if got := g.String(); got != "╒═════╕\n│     │\n└─────┘\n" {
 		t.Fatalf("cylinder box:\n%s", got)
 	}
@@ -104,7 +104,7 @@ func TestCharGrid_BoxFramesAndLabel(t *testing.T) {
 
 func TestCharGrid_BoxLabelClipsAtBorders(t *testing.T) {
 	g := newCharGrid(5, 3)
-	g.box(0, 0, 5, 3, []string{"a", "b", "c", "d"}, boxFrame{})
+	g.box(0, 0, 5, 3, []string{"a", "b", "c", "d"}, boxFrame{}, styleSolid)
 	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	if len(lines) != 3 || lines[0] != "┌───┐" || lines[2] != "└───┘" {
 		t.Fatalf("borders overwritten:\n%s", g.String())
@@ -113,7 +113,7 @@ func TestCharGrid_BoxLabelClipsAtBorders(t *testing.T) {
 
 func TestCharGrid_FrameEmbedsTitleAndLetsWiresThrough(t *testing.T) {
 	g := newCharGrid(9, 5)
-	g.frame(0, 0, 9, 5, "T", 3)
+	g.frame(0, 0, 9, 5, "T", 3, styleSolid)
 	g.vline(0, 4, 6, styleSolid) // a wire crossing top and bottom sides
 	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	if lines[0] != "┌─ T ─┬─┐" {
@@ -135,7 +135,7 @@ func TestCharGrid_FrameEmbedsTitleAndLetsWiresThrough(t *testing.T) {
 // reach the bottom side is not written.
 func TestGrid_AMultiLineFrameTitle(t *testing.T) {
 	g := newCharGrid(14, 5)
-	g.frame(0, 0, 14, 5, "Back\nend", 3)
+	g.frame(0, 0, 14, 5, "Back\nend", 3, styleSolid)
 	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	assert.Equal(t, "┌─ Back ─────┐", lines[0], "the first line on the top side")
 	assert.Equal(t, "│  end       │", lines[1], "the second on the row below")
@@ -145,7 +145,7 @@ func TestGrid_AMultiLineFrameTitle(t *testing.T) {
 	assert.Equal(t, "│            │", lines[2], "nothing more")
 
 	g = newCharGrid(14, 4)
-	g.frame(0, 0, 14, 4, "Back\ńend\nmore\nlost", 3)
+	g.frame(0, 0, 14, 4, "Back\ńend\nmore\nlost", 3, styleSolid)
 	lines = strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	assert.Equal(t, []string{"┌─ Back ─────┐", "│  end       │", "│  more      │", "└────────────┘"}, lines,
 		"a line-initial mark dropped; the fourth line would lie on the bottom side")
@@ -157,7 +157,7 @@ func TestCharGrid_FrameTruncatesTitleToRoomRightOfColumn(t *testing.T) {
 	// " ABC " from column 5, leaving the frame's own "─" in column 10 and
 	// the right corner "┐" in column 11.
 	g := newCharGrid(12, 3)
-	g.frame(0, 0, 12, 3, "ABCDEFGH", 6)
+	g.frame(0, 0, 12, 3, "ABCDEFGH", 6, styleSolid)
 	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	if lines[0] != "┌──── ABC ─┐" {
 		t.Fatalf("top = %q", lines[0])
@@ -279,7 +279,7 @@ func TestGrid_ALineInitialMarkIsDropped(t *testing.T) {
 // fit and pads with a space.
 func TestGrid_TruncationNeverSplitsAWideRune(t *testing.T) {
 	g := newCharGrid(5, 3)
-	g.box(0, 0, 5, 3, []string{"数据库"}, boxFrame{})
+	g.box(0, 0, 5, 3, []string{"数据库"}, boxFrame{}, styleSolid)
 	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	if lines[1] != "│数 │" {
 		t.Fatalf("box row = %q", lines[1])
@@ -287,9 +287,36 @@ func TestGrid_TruncationNeverSplitsAWideRune(t *testing.T) {
 	// the frame's title room right of column 6 is 3 cells, as in
 	// TestCharGrid_FrameTruncatesTitleToRoomRightOfColumn
 	g = newCharGrid(12, 3)
-	g.frame(0, 0, 12, 3, "数据库服务", 6)
+	g.frame(0, 0, 12, 3, "数据库服务", 6, styleSolid)
 	lines = strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
 	if lines[0] != "┌──── 数  ─┐" {
 		t.Fatalf("frame top = %q", lines[0])
 	}
+}
+
+// A dashed box draws its sides with the dashed run's glyphs, its corners
+// as a solid box's; a rounded one keeps its round corners, a cylinder its
+// double cap, which has no dashed form, and a label sits as in a solid box.
+func TestGrid_ADashedBox(t *testing.T) {
+	g := newCharGrid(6, 3)
+	g.box(0, 0, 6, 3, nil, boxFrame{}, styleDashed)
+	assert.Equal(t, "┌╌╌╌╌┐\n╎    ╎\n└╌╌╌╌┘\n", g.String())
+
+	g = newCharGrid(7, 3)
+	g.box(0, 0, 7, 3, []string{"hi"}, boxFrame{Rounded: true}, styleDashed)
+	assert.Equal(t, "╭╌╌╌╌╌╮\n╎ hi  ╎\n╰╌╌╌╌╌╯\n", g.String())
+
+	g = newCharGrid(7, 3)
+	g.box(0, 0, 7, 3, nil, boxFrame{Top: '═'}, styleDashed)
+	assert.Equal(t, "╒═════╕\n╎     ╎\n└╌╌╌╌╌┘\n", g.String())
+}
+
+// A dashed frame draws its sides as dashed runs, its corners and title as
+// a solid frame's; a solid wire through a side still makes a junction.
+func TestGrid_ADashedFrame(t *testing.T) {
+	g := newCharGrid(9, 5)
+	g.frame(0, 0, 9, 5, "T", 3, styleDashed)
+	g.vline(0, 4, 6, styleSolid)
+	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
+	assert.Equal(t, []string{"┌╌ T ╌┬╌┐", "╎     │ ╎", "╎     │ ╎", "╎     │ ╎", "└╌╌╌╌╌┴╌┘"}, lines)
 }

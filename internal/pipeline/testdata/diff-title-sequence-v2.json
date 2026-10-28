@@ -1,0 +1,12 @@
+{
+  "type": "sequence",
+  "title": "Checkout v2",
+  "actors": [
+    {"id": "c", "label": "Client"},
+    {"id": "s", "label": "Server"}
+  ],
+  "interactions": [
+    {"from": "c", "to": "s", "label": "order"},
+    {"from": "s", "to": "c", "label": "invoice", "style": "dashed"}
+  ]
+}

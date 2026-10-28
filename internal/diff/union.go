@@ -11,6 +11,7 @@ import (
 // laid out once by the pipeline so removed elements keep real space.
 type UnionGraph struct {
 	Graph        model.Graph
+	Title        string // after's title: a title change is no diff change, and before's is never drawn
 	Nodes        map[string]Status
 	Edges        map[string]Status // keyed by the union edge id, which is <id>__removed (repeated until free) for a removed before-edge whose id is taken; RemovedEdgeIDs maps the before ids to them
 	Groups       map[string]Status
@@ -26,16 +27,18 @@ type UnionGraph struct {
 
 // BuildUnion merges before and after. Element order: after's, then removed
 // before-elements in before order. The direction comes from after; the
-// union carries no title and no legend. Group membership is rebuilt over
-// the merged set: after's for survivors, before's for removed nodes and
-// groups; a removed group whose re-attached depth would exceed the nesting
-// limit is hoisted to the top level.
+// union's Title is after's (never before's, and no change row); it carries
+// no legend. Group membership is rebuilt over the merged set: after's for
+// survivors, before's for removed nodes and groups; a removed group whose
+// re-attached depth would exceed the nesting limit is hoisted to the top
+// level.
 func BuildUnion(before, after *model.Graph) UnionGraph {
 	u := UnionGraph{
 		Nodes: map[string]Status{}, Edges: map[string]Status{}, Groups: map[string]Status{},
 		Diff: DiffGraphs(before, after), RemovedEdgeIDs: map[string]string{},
 		BeforeLabels: map[string]string{}, Members: map[string]MemberUnion{},
 		Class: hasMembers(before) || hasMembers(after),
+		Title: after.Title,
 	}
 	for _, n := range before.Nodes {
 		u.BeforeLabels[n.ID] = n.Label

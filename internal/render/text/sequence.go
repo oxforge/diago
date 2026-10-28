@@ -12,6 +12,15 @@ import (
 // Every endpoint tied to an actor resolves through one shared, once-rounded
 // column per actor (colOf), never through a rounded FromX/ToX.
 func RenderSequence(ps *model.PositionedSequence, showActivations bool) Result {
+	return RenderSequenceWithOptions(ps, showActivations, nil)
+}
+
+// RenderSequenceWithOptions is RenderSequence with opts; a nil opts is
+// RenderSequence.
+func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations bool, opts *Options) Result {
+	if opts == nil {
+		opts = &Options{}
+	}
 	cols := px2col(ps.Width) + 1
 	rows := px2row(ps.Height) + 1
 	// The footer boxes are a text-only feature: make room for them below
@@ -33,7 +42,7 @@ func RenderSequence(ps *model.PositionedSequence, showActivations bool) Result {
 
 	// 1. Lifelines.
 	for _, a := range ps.Actors {
-		g.vline(px2row(a.LineTop), px2row(a.LineBottom)-1, colOf[a.ID], styleSolid)
+		g.vline(px2row(a.LineTop), px2row(a.LineBottom)-1, colOf[a.ID], styleOf(opts.RemovedActors, a.ID, styleSolid))
 	}
 
 	// 2. Activation bars.
@@ -62,8 +71,8 @@ func RenderSequence(ps *model.PositionedSequence, showActivations bool) Result {
 	}
 
 	// 4. Messages.
-	for _, m := range ps.Interactions {
-		drawMessage(g, m, colOf, active)
+	for i, m := range ps.Interactions {
+		drawMessage(g, m, colOf, active, opts.RemovedMessages[i])
 	}
 
 	// 5. Actor headers top and bottom, last so they win, each label's
@@ -73,8 +82,9 @@ func RenderSequence(ps *model.PositionedSequence, showActivations bool) Result {
 		h := px2row(a.BoxY+a.BoxH) - px2row(a.BoxY)
 		left := colOf[a.ID] - w/2
 		lines := strings.Split(a.Label, "\n")
-		g.box(left, px2row(a.BoxY), w, h, lines, boxFrame{})
-		g.box(left, px2row(a.LineBottom), w, h, lines, boxFrame{})
+		st := styleOf(opts.RemovedActors, a.ID, styleSolid)
+		g.box(left, px2row(a.BoxY), w, h, lines, boxFrame{}, st)
+		g.box(left, px2row(a.LineBottom), w, h, lines, boxFrame{}, st)
 	}
 
 	art, top := g.render()
@@ -163,7 +173,8 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 	}
 }
 
-// drawMessage paints one message: a run between the two columns, a head at
+// drawMessage paints one message: a run between the two columns, dashed
+// for a dashed message and for a removed one whatever its style, a head at
 // the destination, a ┠/┨ departure when leaving an active bar, and the
 // label's lines (labelBlock), each centered on the run by its display width
 // and strictly between the two lifelines: the line on the wire row written
@@ -171,10 +182,10 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 // and below it. A self-message's lines go right of its loop after a blank,
 // centered on its middle row. A zero-width rune that opens a line is
 // dropped (cells.TrimMarks), not put on the blank before it.
-func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool) {
+func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool, removed bool) {
 	filled := m.Style != model.InteractionAsync
 	st := styleSolid
-	if m.Style == model.InteractionDashed {
+	if m.Style == model.InteractionDashed || removed {
 		st = styleDashed
 	}
 	if m.IsSelf && len(m.SelfPoints) == 4 {

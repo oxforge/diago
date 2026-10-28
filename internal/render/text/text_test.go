@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -307,7 +308,7 @@ func TestRender_ALineInitialMarkIsDroppedOnEveryWritePath(t *testing.T) {
 	const mark = "\u0301"
 	t.Run("frame title", func(t *testing.T) {
 		g := newCharGrid(12, 3)
-		g.frame(0, 0, 12, 3, mark+"AB", 3)
+		g.frame(0, 0, 12, 3, mark+"AB", 3, styleSolid)
 		assert.Equal(t, "┌─ AB ─────┐", strings.Split(g.String(), "\n")[0])
 	})
 	t.Run("message label", func(t *testing.T) {
@@ -352,4 +353,165 @@ func TestRender_ALineInitialMarkIsDroppedOnEveryWritePath(t *testing.T) {
 	t.Run("legend label", func(t *testing.T) {
 		assert.Equal(t, []string{"◁── is-a"}, legendRows([]model.LegendEntry{{Kind: "inheritance", Label: mark + "is-a"}}))
 	})
+}
+
+// dashedAsSolid is art with every dashed run glyph drawn solid.
+var dashedAsSolid = strings.NewReplacer("╌", "─", "╎", "│")
+
+// mustRenderWith renders pg with opts, failing the test on an error.
+func mustRenderWith(t *testing.T, pg *model.PositionedGraph, opts *Options) Result {
+	t.Helper()
+	r, err := RenderWithOptions(pg, opts)
+	require.NoError(t, err)
+	return r
+}
+
+// A removed node's box is dashed, its corners and label as in a plain
+// render; an added node's box beside it stays solid. Without the removed
+// set, nil or empty, the render is the plain one.
+func TestRenderText_ARemovedNodeIsDashed(t *testing.T) {
+	pg := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			cellNode("c", "- Gamma", model.ShapeRect, 0, 0, 11, 3),
+			cellNode("d", "+ Delta", model.ShapeRect, 13, 0, 11, 3),
+		},
+		Width: 24 * cellW, Height: 3 * cellH,
+	}
+	r := mustRenderWith(t, pg, &Options{RemovedNodes: map[string]bool{"c": true}})
+	assert.Equal(t, []string{
+		"┌╌╌╌╌╌╌╌╌╌┐  ┌─────────┐",
+		"╎ - Gamma ╎  │ + Delta │",
+		"└╌╌╌╌╌╌╌╌╌┘  └─────────┘",
+	}, rows(t, r), r.Art)
+
+	plain := mustRender(t, pg)
+	assert.Equal(t, dashedAsSolid.Replace(r.Art), plain.Art, "the removed box is the plain one, dashed")
+	assert.NotContains(t, plain.Art, "╌")
+	assert.Equal(t, plain, mustRenderWith(t, pg, nil))
+	assert.Equal(t, plain, mustRenderWith(t, pg, &Options{}))
+}
+
+// A removed group's frame is dashed, its corners and title as in a plain
+// render, and a wire through its side still makes a junction; the node
+// inside it, removed too, is dashed, and the members the diff hoisted out
+// of it, not removed, keep solid boxes.
+func TestRenderText_ARemovedGroupFrameIsDashed(t *testing.T) {
+	pg := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			cellNode("old", "- Old", model.ShapeRect, 3, 2, 10, 3),
+			cellNode("beta", "~ Beta", model.ShapeRect, 20, 2, 10, 3),
+		},
+		Groups: []model.PositionedGroup{{ID: "svc", Label: "- Services", X: 0, Y: 0, Width: 16 * cellW, Height: 7 * cellH, Contains: []string{"old"}}},
+		Width:  30 * cellW, Height: 7 * cellH,
+	}
+	r := mustRenderWith(t, pg, &Options{RemovedNodes: map[string]bool{"old": true}, RemovedGroups: map[string]bool{"svc": true}})
+	assert.Equal(t, []string{
+		"┌╌ - Services ╌┐",
+		"╎              ╎",
+		"╎  ┌╌╌╌╌╌╌╌╌┐  ╎    ┌────────┐",
+		"╎  ╎ - Old  ╎  ╎    │ ~ Beta │",
+		"╎  └╌╌╌╌╌╌╌╌┘  ╎    └────────┘",
+		"╎              ╎",
+		"└╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘",
+	}, rows(t, r), r.Art)
+	assert.Equal(t, mustRender(t, pg).Art, dashedAsSolid.Replace(r.Art))
+
+	// a wire through the bottom side of a removed frame: the junction is a
+	// plain render's
+	g := &model.PositionedGraph{
+		Nodes:  []model.PositionedNode{cellNode("n", "N", model.ShapeRect, 2, 3, 7, 3), cellNode("s", "S", model.ShapeRect, 3, 10, 7, 3)},
+		Groups: []model.PositionedGroup{{ID: "g", Label: "G", X: 0, Y: 0, Width: 88, Height: 128, Contains: []string{"n"}}},
+		Edges: []model.PositionedEdge{{From: "s", To: "n", Direction: model.EdgeForward,
+			Points: []model.Point{{X: 52, Y: 160}, {X: 52, Y: 136}, {X: 44, Y: 136}, {X: 44, Y: 96}}}},
+		Width: 160, Height: 224,
+	}
+	lines := rows(t, mustRenderWith(t, g, &Options{RemovedGroups: map[string]bool{"g": true}}))
+	assert.True(t, strings.HasPrefix(lines[0], "┌╌ G ╌"), lines[0])
+	assert.Equal(t, "└╌╌╌╌┼╌╌╌╌┘", lines[7])
+}
+
+// A removed node's wide or multi-line label draws as in a solid box: every
+// row of the box spans the same terminal columns, its sides lined up.
+func TestRenderText_ARemovedWideLabelBoxLinesUp(t *testing.T) {
+	n := cellNode("db", "- 数据库\n服务", model.ShapeRect, 0, 0, 12, 4)
+	n.Lines = []string{"- 数据库", "服务"}
+	pg := &model.PositionedGraph{Nodes: []model.PositionedNode{n}, Width: 12 * cellW, Height: 4 * cellH}
+	r := mustRenderWith(t, pg, &Options{RemovedNodes: map[string]bool{"db": true}})
+	assert.Equal(t, []string{
+		"┌╌╌╌╌╌╌╌╌╌╌┐",
+		"╎ - 数据库 ╎",
+		"╎   服务   ╎",
+		"└╌╌╌╌╌╌╌╌╌╌┘",
+	}, rows(t, r), r.Art)
+	for i, row := range rows(t, r) {
+		assert.Equal(t, 12, cells.Width(row), "row %d spans the box's columns", i)
+	}
+	assert.Equal(t, mustRender(t, pg).Art, dashedAsSolid.Replace(r.Art))
+}
+
+// A removed class's record box is dashed, its sides and its top and
+// bottom borders, its corners and lines as in a plain render; the
+// compartment separators stay solid, as on screen: they divide the box and
+// are not its border.
+func TestRenderText_ARemovedClassIsDashed(t *testing.T) {
+	n := cellNode("order", "- Order", model.ShapeRect, 0, 0, 22, 8)
+	n.Members = &model.PositionedMembers{
+		Header:           []model.PositionedLine{{Text: "«entity»", Stereotype: true}, {Text: "- Order"}},
+		Attributes:       []model.PositionedLine{{Text: "- id: string"}},
+		Methods:          []model.PositionedLine{{Text: "+ total(): Money *", Italic: true}},
+		HeaderLineHeight: 16, MemberLineHeight: 16,
+	}
+	pg := &model.PositionedGraph{Nodes: []model.PositionedNode{n}, Width: 22 * cellW, Height: 8 * cellH}
+	r := mustRenderWith(t, pg, &Options{RemovedNodes: map[string]bool{"order": true}})
+	lines := rows(t, r)
+	assert.Equal(t, []string{
+		"┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐",
+		"╎      «entity»      ╎",
+		"╎      - Order       ╎",
+		"├────────────────────┤",
+		"╎ - id: string       ╎",
+		"├────────────────────┤",
+		"╎ + total(): Money * ╎",
+		"└╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘",
+	}, lines, r.Art)
+	for _, i := range []int{3, 5} {
+		assert.NotContains(t, lines[i], "╌", "separator row %d stays solid", i)
+	}
+	assert.Equal(t, mustRender(t, pg).Art, dashedAsSolid.Replace(r.Art), "the removed box is the plain one, dashed")
+}
+
+// A removed edge's wire is dashed, horizontal and vertical runs alike,
+// its head as in a plain render, and so is its glyph where it crosses
+// another wire.
+func TestRenderText_ARemovedEdgeIsDashed(t *testing.T) {
+	g := chainGraph()
+	g.Edges[0].ID = "ab"
+	lines := rows(t, mustRenderWith(t, g, &Options{RemovedEdges: map[string]bool{"ab": true}}))
+	assert.Equal(t, "╎", string([]rune(lines[3])[3]))
+	assert.Equal(t, "▼", string([]rune(lines[4])[3]))
+	assert.Equal(t, "│", string([]rune(rows(t, mustRender(t, g))[3])[3]), "the plain wire is solid")
+
+	side := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{cellNode("l", "L", model.ShapeRect, 0, 0, 7, 3), cellNode("r", "R", model.ShapeRect, 12, 0, 7, 3)},
+		Edges: []model.PositionedEdge{{ID: "lr", From: "l", To: "r", Direction: model.EdgeForward, Style: model.EdgeThick,
+			Points: []model.Point{{X: 56, Y: 24}, {X: 96, Y: 24}}}},
+		Width: 160, Height: 48,
+	}
+	lines = rows(t, mustRenderWith(t, side, &Options{RemovedEdges: map[string]bool{"lr": true}}))
+	assert.Equal(t, "│  L  │╌╌╌╌►│  R  │", lines[1], "a removed thick wire is dashed too")
+
+	cross := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			cellNode("l", "L", model.ShapeRect, 0, 6, 7, 3), cellNode("r", "R", model.ShapeRect, 10, 6, 7, 3),
+			cellNode("t", "T", model.ShapeRect, 1, 8, 7, 3),
+		},
+		Edges: []model.PositionedEdge{
+			{ID: "tt", From: "t", To: "t", Direction: model.EdgeForward, Points: []model.Point{{X: 36, Y: 8}, {X: 36, Y: 72}}},
+			{ID: "lr", From: "l", To: "r", Direction: model.EdgeForward, Points: []model.Point{{X: 4, Y: 40}, {X: 68, Y: 40}},
+				Crossings: []model.Crossing{{SegmentIndex: 0, T: 0.5}}},
+		},
+		Width: 160, Height: 200,
+	}
+	lines = rows(t, mustRenderWith(t, cross, &Options{RemovedEdges: map[string]bool{"tt": true}}))
+	assert.Equal(t, "╎", string([]rune(lines[2])[4]), "the removed vertical keeps its dashes at the crossing")
 }

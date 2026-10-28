@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,7 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/diff"
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/schema"
+	"github.com/oxforge/diago/internal/theme"
 )
 
 // example reads the fixture name under testdata/.
@@ -91,6 +95,13 @@ func TestRenderDiff_Errors(t *testing.T) {
 		{"mixed types", v1, seq, DiffOptions{}, "after.type", "must match"},
 		{"invalid after", v1, []byte(`{"type":"flow","nodes":[{"id":"","label":""}],"edges":[]}`), DiffOptions{}, "after.nodes[0].id", ""},
 		{"invalid before", []byte(`{"type":"flow","nodes":[{"id":"a","label":"A","shape":"octagon"}],"edges":[]}`), v1, DiffOptions{}, "before.nodes[0].shape", ""},
+		{"invalid JSON before", []byte(`{not json`), v1, DiffOptions{}, "before", "invalid JSON"},
+		{"invalid JSON after", v1, []byte(`{not json`), DiffOptions{}, "after", "invalid JSON"},
+		{"unknown type before", []byte(`{"type":"gantt"}`), v1, DiffOptions{}, "before.type", "unknown diagram type"},
+		{"unknown type after", v1, []byte(`{"type":"gantt"}`), DiffOptions{}, "after.type", "unknown diagram type"},
+		{"invalid class before", []byte(`{"type":"class","classes":[{"id":"a","label":"A"}],"relations":[{"from":"a","to":"zz"}]}`), []byte(`{"type":"class","classes":[{"id":"a","label":"A"}]}`), DiffOptions{}, "before.relations[0].to", "unknown"},
+		{"invalid class after", []byte(`{"type":"class","classes":[{"id":"a","label":"A"}]}`), []byte(`{"type":"class","classes":[{"id":"a","label":"A"}],"relations":[{"from":"a","to":"zz"}]}`), DiffOptions{}, "after.relations[0].to", "unknown"},
+		{"invalid before sequence", []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz"}]}`), seq, DiffOptions{}, "before.interactions[0].to", "unknown actor"},
 		{"invalid after sequence", seq, []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz"}]}`), DiffOptions{}, "after.interactions[0].to", "unknown actor"},
 	}
 	for _, tc := range cases {
@@ -316,4 +327,218 @@ func TestRenderDiff_TextDropsALeadingMarkAfterTheStatusPrefix(t *testing.T) {
 		assert.Contains(t, art, "[+ ok]", art)
 		assert.NotContains(t, art, mark)
 	})
+}
+
+// withoutTitle returns spec without its top-level title line.
+func withoutTitle(t *testing.T, spec []byte) []byte {
+	t.Helper()
+	var out []string
+	for _, l := range strings.Split(string(spec), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), `"title"`) {
+			out = append(out, l)
+		}
+	}
+	require.NotEqual(t, len(out), len(strings.Split(string(spec), "\n")), "the spec had a title")
+	return []byte(strings.Join(out, "\n"))
+}
+
+// The diff draws the after spec's title and never the before one's, in
+// every format and every diagram type. Each before title is a prefix of
+// its after title, so the titled run may hold it only inside the after
+// one.
+func TestRenderDiff_TitleIsTheAfterOne(t *testing.T) {
+	pairs := []struct{ kind, beforeTitle, afterTitle string }{
+		{"flow", "Pipeline", "Pipeline v2"},
+		{"sequence", "Checkout", "Checkout v2"},
+		{"class", "Catalog", "Catalog v2"},
+	}
+	for _, p := range pairs {
+		before, after := example(t, "diff-title-"+p.kind+"-v1.json"), example(t, "diff-title-"+p.kind+"-v2.json")
+		for _, format := range []string{"svg", "text", "drawio", "excalidraw"} {
+			t.Run(p.kind+"/"+format, func(t *testing.T) {
+				run := func(b, a []byte) string {
+					out, err := RenderDiff(context.Background(), b, a, DiffOptions{Format: format})
+					require.NoError(t, err)
+					return string(out)
+				}
+				// The diff draws the after title, and the render of after
+				// is the control that draws it in this format.
+				plain, err := RenderWithOptions(context.Background(), after, Options{Format: format})
+				require.NoError(t, err)
+				require.Contains(t, string(plain), p.afterTitle)
+				got := run(before, after)
+				assert.Contains(t, got, p.afterTitle)
+				// The before title is never drawn: it shows only as the
+				// after title's prefix.
+				assert.Equal(t, strings.Count(got, p.afterTitle), strings.Count(got, p.beforeTitle), "before title")
+				if format == "text" {
+					rows := strings.SplitN(got, "\n", 3)
+					require.GreaterOrEqual(t, len(rows), 2, got)
+					assert.Contains(t, rows[0]+rows[1], p.afterTitle, "first rows")
+				}
+				// Asymmetric: an untitled after has no title, though before has one.
+				untitled := run(before, withoutTitle(t, after))
+				assert.NotContains(t, untitled, p.beforeTitle, "no title when after has none")
+				// And a titled after has it, though before has none.
+				assert.Contains(t, run(withoutTitle(t, before), after), p.afterTitle)
+			})
+		}
+	}
+}
+
+// svgHeight is the height attribute of an SVG document's root element.
+func svgHeight(t *testing.T, svg string) float64 {
+	t.Helper()
+	_, root, ok := strings.Cut(svg, "<svg ")
+	require.True(t, ok, "an svg root")
+	_, rest, ok := strings.Cut(root, ` height="`)
+	require.True(t, ok, "a root height")
+	v, _, _ := strings.Cut(rest, `"`)
+	h, err := strconv.ParseFloat(v, 64)
+	require.NoError(t, err)
+	return h
+}
+
+// An untitled diff draws no title band: in SVG it is shorter than the
+// same diff with the after title by exactly the band, and in text its
+// first row is the art. It renders the same on every run.
+func TestRenderDiff_AnUntitledDiffIsUnchanged(t *testing.T) {
+	th, err := theme.Load("default")
+	require.NoError(t, err)
+	for _, c := range []struct {
+		kind, afterTitle string
+		font             theme.FontStyle
+	}{
+		{"flow", "Pipeline v2", th.Node.Font},
+		{"sequence", "Checkout v2", th.Actor.Font},
+		{"class", "Catalog v2", th.Node.Font},
+	} {
+		titledAfter := example(t, "diff-title-"+c.kind+"-v2.json")
+		before := withoutTitle(t, example(t, "diff-title-"+c.kind+"-v1.json"))
+		after := withoutTitle(t, titledAfter)
+		run := func(format string, a []byte) string {
+			out, err := RenderDiff(context.Background(), before, a, DiffOptions{Format: format})
+			require.NoError(t, err)
+			return string(out)
+		}
+		svg := run("svg", after)
+		_, band, _ := font.TitleBand(c.afterTitle, c.font.Size, c.font.Family)
+		require.Positive(t, band, c.kind)
+		assert.InDelta(t, svgHeight(t, run("svg", titledAfter))-band, svgHeight(t, svg), 1e-9, "%s: no title band", c.kind)
+		assert.Equal(t, svg, run("svg", after), c.kind)
+		text := run("text", after)
+		first := strings.SplitN(text, "\n", 2)[0]
+		assert.NotEmpty(t, strings.TrimSpace(first), c.kind)
+		assert.True(t, strings.ContainsAny(first, "┌╭─│┐╮"), "%s: the first row is the art: %q", c.kind, first)
+		assert.Equal(t, text, run("text", after), c.kind)
+	}
+}
+
+// textDiffArt is the text diff of the testdata files before and after,
+// without its change list: the art, under its title when after has one.
+func textDiffArt(t *testing.T, before, after string) string {
+	t.Helper()
+	out, err := RenderDiff(context.Background(), example(t, before), example(t, after), DiffOptions{Format: "text"})
+	require.NoError(t, err)
+	s := string(out)
+	end := strings.LastIndex(s, "\n\n")
+	require.Positive(t, end, "a change list follows the art:\n%s", s)
+	return s[:end]
+}
+
+// boxRows is, for each line of art holding label, the cells of the line dy
+// rows from it that span the label and two columns on either side: for a
+// label in a box, its border above (dy -1), its sides (0) or below (1); a
+// line with no row dy from it in the art gives none. The art's runes are
+// one column each.
+func boxRows(t *testing.T, art, label string, dy int) []string {
+	t.Helper()
+	lines := strings.Split(art, "\n")
+	var out []string
+	for i, l := range lines {
+		at := strings.Index(l, label)
+		if at < 0 || i+dy < 0 || i+dy >= len(lines) {
+			continue
+		}
+		col := len([]rune(l[:at]))
+		row := []rune(lines[i+dy])
+		out = append(out, string(row[min(max(col-2, 0), len(row)):min(col+len([]rune(label))+2, len(row))]))
+	}
+	require.NotEmpty(t, out, "no line holds %q:\n%s", label, art)
+	return out
+}
+
+// A text diff draws a removed node's box dashed, where the label prefix
+// alone told it apart before; an added node's box stays solid. The
+// sequence subtest checks a removed actor's header and footer, its
+// lifeline and its removed message.
+func TestRender_ARemovedNodeHasADashedBorderInTextArt(t *testing.T) {
+	t.Run("flow", func(t *testing.T) {
+		art := textDiffArt(t, "diff-title-flow-v1.json", "diff-title-flow-v2.json")
+		for _, border := range boxRows(t, art, "+ Delta", -1) {
+			assert.Contains(t, border, "─", "the added node's box is solid:\n%s", art)
+			assert.NotContains(t, border, "╌", art)
+		}
+		plain, err := RenderWithOptions(context.Background(), example(t, "diff-title-flow-v1.json"), Options{Format: "text"})
+		require.NoError(t, err)
+		assert.Contains(t, string(plain), "╎", "a dashed edge is drawn with dashed glyphs")
+		for _, dy := range []int{-1, 1} {
+			for _, border := range boxRows(t, art, "- Gamma", dy) {
+				assert.Contains(t, border, "╌", "the removed node's border %d rows off its label:\n%s", dy, art)
+				assert.NotContains(t, border, "─", art)
+			}
+		}
+		for _, sides := range boxRows(t, art, "- Gamma", 0) {
+			assert.Contains(t, sides, "╎", art)
+		}
+	})
+	t.Run("sequence", func(t *testing.T) {
+		art := textDiffArt(t, "diff-removed-actor-v1.json", "diff-removed-actor-v2.json")
+		headers := boxRows(t, art, "- Cache", -1)
+		require.Len(t, headers, 2, "a header and a footer:\n%s", art)
+		for _, border := range headers {
+			assert.Contains(t, border, "╌", "the removed actor's header and footer are dashed:\n%s", art)
+			assert.NotContains(t, border, "─", art)
+		}
+		for _, border := range boxRows(t, art, "+ Audit", -1) {
+			assert.Contains(t, border, "─", "the added actor's boxes are solid:\n%s", art)
+			assert.NotContains(t, border, "╌", art)
+		}
+		assert.Contains(t, boxRows(t, art, "- Cache", 2)[0], "╎", "the removed actor's lifeline, under its header, is dashed:\n%s", art)
+		assert.Contains(t, boxRows(t, art, "+ Audit", 2)[0], "│", "the added actor's lifeline is solid:\n%s", art)
+		wire := boxRows(t, art, "- lookup", 0)[0]
+		assert.Contains(t, wire, "╌", "the removed message's wire is dashed:\n%s", art)
+		assert.NotContains(t, wire, "─", art)
+	})
+}
+
+// A removed group's frame is dashed in a text diff, while its members,
+// kept and hoisted out of it into the parent, keep their solid boxes
+// outside it, and the parent's frame stays solid.
+func TestRenderDiff_ARemovedGroupsFrameIsDashedAndItsMembersHoist(t *testing.T) {
+	art := textDiffArt(t, "diff-removed-group-v1.json", "diff-removed-group-v2.json")
+	lines := strings.Split(art, "\n")
+	assert.Contains(t, lines[0], "┌─ Platform ─", "the parent's frame is solid:\n%s", art)
+	top := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "- Services") })
+	require.GreaterOrEqual(t, top, 0, art)
+	row := []rune(lines[top])
+	left, right := slices.Index(row, '┌'), slices.Index(row, '┐')
+	require.True(t, left >= 0 && right > left, "the frame's top corners:\n%s", art)
+	assert.Contains(t, string(row[left:right+1]), "┌╌", "the removed frame is dashed:\n%s", art)
+	// The frame, down to its bottom side, holds neither member: they hoisted.
+	for y := top; y < len(lines); y++ {
+		row := []rune(lines[y])
+		inside := string(row[min(left, len(row)):min(right+1, len(row))])
+		assert.NotContains(t, inside, "Beta", art)
+		assert.NotContains(t, inside, "Gamma", art)
+		if left < len(row) && row[left] == '└' {
+			break
+		}
+	}
+	for _, label := range []string{"~ Beta", "~ Gamma"} {
+		for _, border := range boxRows(t, art, label, -1) {
+			assert.Contains(t, border, "─", "%s, hoisted, is solid:\n%s", label, art)
+			assert.NotContains(t, border, "╌", art)
+		}
+	}
 }

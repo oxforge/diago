@@ -5,10 +5,11 @@ import (
 	"github.com/oxforge/diago/internal/model"
 )
 
-// drawNode paints the node box: one geometry for every shape, decorated by
-// frame. A diamond's middle line drops a zero-width rune that opens it
-// (cells.TrimMarks), which the decoration before it would take.
-func drawNode(g *charGrid, n model.PositionedNode) {
+// drawNode paints the node box, its sides in style st: one geometry for
+// every shape, decorated by frame. A diamond's middle line drops a
+// zero-width rune that opens it (cells.TrimMarks), which the decoration
+// before it would take.
+func drawNode(g *charGrid, n model.PositionedNode, st lineStyle) {
 	left, top := px2col(n.X-n.Width/2), px2row(n.Y-n.Height/2)
 	right, bottom := px2col(n.X+n.Width/2)-1, px2row(n.Y+n.Height/2)-1
 	w, h := right-left+1, bottom-top+1
@@ -16,7 +17,7 @@ func drawNode(g *charGrid, n model.PositionedNode) {
 		return
 	}
 	if n.Members != nil {
-		drawClassBox(g, n, left, top, w, h)
+		drawClassBox(g, n, left, top, w, h, st)
 		return
 	}
 	lines := n.Lines
@@ -41,5 +42,5 @@ func drawNode(g *charGrid, n model.PositionedNode) {
 		}
 		lines = decorated
 	}
-	g.box(left, top, w, h, lines, frame)
+	g.box(left, top, w, h, lines, frame, st)
 }

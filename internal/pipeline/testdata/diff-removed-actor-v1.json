@@ -1,0 +1,13 @@
+{
+  "type": "sequence",
+  "actors": [
+    {"id": "c", "label": "Client"},
+    {"id": "s", "label": "Server"},
+    {"id": "k", "label": "Cache"}
+  ],
+  "interactions": [
+    {"from": "c", "to": "s", "label": "order"},
+    {"from": "s", "to": "k", "label": "lookup"},
+    {"from": "s", "to": "c", "label": "receipt", "style": "dashed"}
+  ]
+}

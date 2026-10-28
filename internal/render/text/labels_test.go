@@ -187,7 +187,7 @@ func TestGrid_AFrameSideCrossedByAWireIsNoLongerOnlyASide(t *testing.T) {
 	// not where the wire crosses it, nor a corner or the top side (S10
 	// Text cells)
 	g := newCharGrid(12, 8)
-	g.frame(2, 1, 6, 6, "", 5)
+	g.frame(2, 1, 6, 6, "", 5, styleSolid)
 	g.keepFrames()
 	g.hline(0, 10, 4, styleSolid)
 	assert.True(t, g.frameSide(2, 3), "the left side")
@@ -326,7 +326,7 @@ func TestDrawAt_ABlockNeedsEveryCellOfItsRectangle(t *testing.T) {
 
 	// g's frame spans columns 1..6 and rows 0..4, its left side rows 1..3
 	g = newCharGrid(8, 5)
-	g.frame(1, 0, 6, 5, "", 4)
+	g.frame(1, 0, 6, 5, "", 4, styleSolid)
 	g.keepFrames()
 	require.True(t, drawAt(g, cellPoint{x: 1, y: 1}, "abc\nd"), "over the frame's left side")
 	assert.Equal(t, [3]rune{'a', '│', '│'}, [3]rune{g.runeAt(1, 1), g.runeAt(1, 2), g.runeAt(1, 3)},
@@ -342,7 +342,7 @@ func TestDrawAt_ABlockNeedsEveryCellOfItsRectangle(t *testing.T) {
 // is still the box's: a label that could replace the side there cannot.
 func TestDrawAt_AShorterLinesBlankKeepsAFrameSide(t *testing.T) {
 	g := newCharGrid(10, 5)
-	g.frame(1, 0, 6, 5, "", 4)
+	g.frame(1, 0, 6, 5, "", 4, styleSolid)
 	g.keepFrames()
 	require.True(t, drawAt(g, cellPoint{x: 4, y: 1}, "abc\nd"))
 	assert.Equal(t, [3]rune{'c', '│', '│'}, [3]rune{g.runeAt(6, 1), g.runeAt(6, 2), g.runeAt(6, 3)},

@@ -281,14 +281,25 @@ func (g *charGrid) runeAt(x, y int) rune {
 	return ch
 }
 
-// box draws a filled node box: border glyphs by frame, interior cleared
-// with spaces, label lines block-centered with row 1 as the ceiling so a
-// too-tall block clips at the borders instead of overwriting them. Each
-// line is centered by its display width, and one wider than the interior
-// is cut to it (fit), never splitting a wide rune.
-func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
+// runGlyphs is the [horizontal, vertical] glyphs of a run in style st:
+// its styledRuns pair, or the light solid lines for a style without one.
+func runGlyphs(st lineStyle) (rune, rune) {
+	if pair, ok := styledRuns[st]; ok {
+		return pair[0], pair[1]
+	}
+	return '─', '│'
+}
+
+// box draws a filled node box: border glyphs by frame, its sides in style
+// st (runGlyphs) and its corners and a cylinder's cap as frame sets them,
+// interior cleared with spaces, label lines block-centered with row 1 as
+// the ceiling so a too-tall block clips at the borders instead of
+// overwriting them. Each line is centered by its display width, and one
+// wider than the interior is cut to it (fit), never splitting a wide rune.
+func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame, st lineStyle) {
 	tl, tr, bl, br := '┌', '┐', '└', '┘'
-	top := '─'
+	horiz, vert := runGlyphs(st)
+	top := horiz
 	switch {
 	case frame.Rounded:
 		tl, tr, bl, br = '╭', '╮', '╰', '╯'
@@ -312,9 +323,9 @@ func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
 			case cy == y:
 				ch = top
 			case cy == bottom:
-				ch = '─'
+				ch = horiz
 			case cx == x || cx == right:
-				ch = '│'
+				ch = vert
 			}
 			g.setGlyph(cx, cy, ch)
 		}
@@ -333,9 +344,9 @@ func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
 	}
 }
 
-// frame draws a group frame: sides as solid line flags (so wires can punch
-// through and resolve to junctions), corners and the embedded title as
-// glyphs (which always win). The title's lines, broken at "\n", start in
+// frame draws a group frame: sides as line flags in style st (so wires can
+// punch through and resolve to junctions), corners and the embedded title
+// as glyphs (which always win). The title's lines, broken at "\n", start in
 // column at, the first on the top side and each further one on the row
 // below the one before, inside the frame (C13), each with a blank on
 // either side and a zero-width rune that opens it dropped (cells.TrimMarks)
@@ -345,12 +356,12 @@ func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
 // rune (fit), so it stops two columns short of the right border
 // regardless of at; for the default column (three columns in) that is the
 // frame's own width minus six. The rest of the interior is untouched.
-func (g *charGrid) frame(x, y, w, h int, title string, at int) {
+func (g *charGrid) frame(x, y, w, h int, title string, at int, st lineStyle) {
 	right, bottom := x+w-1, y+h-1
-	g.hline(x, right, y, styleSolid)
-	g.hline(x, right, bottom, styleSolid)
-	g.vline(y, bottom, x, styleSolid)
-	g.vline(y, bottom, right, styleSolid)
+	g.hline(x, right, y, st)
+	g.hline(x, right, bottom, st)
+	g.vline(y, bottom, x, st)
+	g.vline(y, bottom, right, st)
 	g.setGlyph(x, y, '┌')
 	g.setGlyph(right, y, '┐')
 	g.setGlyph(x, bottom, '└')

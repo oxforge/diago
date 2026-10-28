@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
@@ -364,4 +366,33 @@ func TestRenderText_AFurtherGuardRowEndsAtItsText(t *testing.T) {
 			t.Fatalf("A's lifeline stands on the blank line's row, got %q\n%s", rs[11], r.Art)
 		}
 	})
+}
+
+// A removed actor's header, footer and lifeline are dashed, and so is a
+// removed message's wire, whatever its style; the corners, the heads and
+// the junctions are a plain render's, and the actors and messages the
+// diff kept or added stay solid.
+func TestRenderText_ARemovedActorIsDashed(t *testing.T) {
+	ps := twoActorSeq()
+	ps.Width = 248
+	ps.Actors = append(ps.Actors, model.PositionedActor{ID: "c", Label: "C", BoxX: 192, BoxY: 16, BoxW: 56, BoxH: 48, LineX: 220, LineTop: 64, LineBottom: 160})
+	ps.Interactions = append(ps.Interactions, model.PositionedInteraction{From: "b", To: "c", Label: "x", Style: model.InteractionSolid, Y: 128, FromX: 124, ToX: 220})
+	r := RenderSequenceWithOptions(ps, true, &Options{RemovedActors: map[string]bool{"c": true}, RemovedMessages: map[int]bool{1: true}})
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	header := []string{
+		"┌─────┐     ┌─────┐     ┌╌╌╌╌╌┐",
+		"│  A  │     │  B  │     ╎  C  ╎",
+		"└─────┘     └─────┘     └╌╌╌╌╌┘",
+	}
+	assert.Equal(t, header, lines[0:3], "the header row\n%s", r.Art)
+	assert.Equal(t, header, lines[9:12], "the footer row\n%s", r.Art)
+	assert.Equal(t, "   │           │           ╎", lines[3], "the lifelines\n%s", r.Art)
+	assert.Equal(t, "   ├─── hi ────►           ╎", lines[5], "a kept message is solid\n%s", r.Art)
+	assert.Equal(t, "   │           ├╌╌╌╌ x ╌╌╌╌►", lines[7], "a removed message is dashed\n%s", r.Art)
+	assert.Equal(t, RenderSequence(ps, true).Art, strings.NewReplacer("╌", "─", "╎", "│").Replace(r.Art))
+
+	plain := RenderSequence(ps, true)
+	assert.NotContains(t, plain.Art, "╌")
+	assert.Equal(t, plain, RenderSequenceWithOptions(ps, true, nil))
+	assert.Equal(t, plain, RenderSequenceWithOptions(ps, true, &Options{}))
 }

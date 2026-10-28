@@ -45,6 +45,7 @@ type SequenceDiff struct {
 // Interactions, Removed and Fragments are parallel to Diagram's slices.
 type UnionSequence struct {
 	Diagram      model.SequenceDiagram
+	Title        string // after's title, never before's; no change row
 	Actors       map[string]Status
 	Interactions []Status
 	Removed      []bool
@@ -119,6 +120,7 @@ func overlaps(a, b model.FragmentSection) bool { return a.Start <= b.End && b.St
 // status per actor, message, fragment and section.
 func BuildUnionSequence(before, after *model.SequenceDiagram) UnionSequence {
 	u := UnionSequence{
+		Title:        after.Title,
 		Actors:       map[string]Status{},
 		BeforeLabels: map[string]string{},
 		Alignment:    alignSequences(before, after),

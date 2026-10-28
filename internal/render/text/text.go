@@ -40,8 +40,40 @@ type Result struct {
 	Legend        []string // one row per legend entry, appended by the pipeline after the art
 }
 
+// Options parameterizes a render. nil, like the zero value, is the plain
+// render: Render's and RenderSequence's art, byte for byte.
+type Options struct {
+	// The elements a diff removed, each drawn with the dashed run's glyphs
+	// (╌ ╎) where a plain render draws a solid line: a node's or class's
+	// box, a group's or package's frame, an edge's or relation's wire, a
+	// sequence actor's header and footer boxes and its lifeline, and a
+	// message's wire, whatever its style. Corners, a cylinder's cap, a
+	// class's compartment separators, heads, adornments, junctions and
+	// labels draw as in a plain render. Nodes, groups, edges and actors are
+	// named by their positioned ids, messages by their index in
+	// PositionedSequence.Interactions.
+	RemovedNodes, RemovedGroups, RemovedEdges, RemovedActors map[string]bool
+	RemovedMessages                                          map[int]bool
+}
+
+// styleOf is the line style of an element of a removed set: dashed when
+// the set names id, else plain, the style a plain render draws it in. A
+// nil set names nothing.
+func styleOf[K comparable](removed map[K]bool, id K, plain lineStyle) lineStyle {
+	if removed[id] {
+		return styleDashed
+	}
+	return plain
+}
+
 // Render converts a text-profile PositionedGraph into text art.
-func Render(pg *model.PositionedGraph) (Result, error) {
+func Render(pg *model.PositionedGraph) (Result, error) { return RenderWithOptions(pg, nil) }
+
+// RenderWithOptions is Render with opts; a nil opts is Render.
+func RenderWithOptions(pg *model.PositionedGraph, opts *Options) (Result, error) {
+	if opts == nil {
+		opts = &Options{}
+	}
 	cols := px2col(pg.Width) + 1
 	rows := px2row(pg.Height) + 1
 	g := newCharGrid(cols, rows)
@@ -51,7 +83,7 @@ func Render(pg *model.PositionedGraph) (Result, error) {
 	copy(groups, pg.Groups)
 	sort.SliceStable(groups, func(i, j int) bool { return groups[i].Depth < groups[j].Depth })
 	for _, grp := range groups {
-		drawGroup(g, grp)
+		drawGroup(g, grp, styleOf(opts.RemovedGroups, grp.ID, styleSolid))
 	}
 	g.keepFrames()
 
@@ -66,6 +98,7 @@ func Render(pg *model.PositionedGraph) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
+		ce.style = styleOf(opts.RemovedEdges, e.ID, ce.style)
 		edges[i] = ce
 		drawEdgeRuns(g, ce)
 	}
@@ -77,7 +110,7 @@ func Render(pg *model.PositionedGraph) (Result, error) {
 
 	// 4. Nodes.
 	for _, n := range pg.Nodes {
-		drawNode(g, n)
+		drawNode(g, n, styleOf(opts.RemovedNodes, n.ID, styleSolid))
 	}
 
 	// 5. Arrowheads.
@@ -127,12 +160,12 @@ func Render(pg *model.PositionedGraph) (Result, error) {
 	return Result{Art: titledArt, TopRow: top - titleLines, DroppedLabels: dropped, Legend: legendRows(pg.Legend)}, nil
 }
 
-// drawGroup paints a group frame (sides as flags, corners and title as
-// glyphs). Each line of the title starts LabelOffset from the frame's left
-// side, or three columns in when the layout left the title to the
-// renderer: the first on the frame's top side, the others on the rows
-// below it (C13).
-func drawGroup(g *charGrid, grp model.PositionedGroup) {
+// drawGroup paints a group frame (sides as flags in style st, corners and
+// title as glyphs). Each line of the title starts LabelOffset from the
+// frame's left side, or three columns in when the layout left the title
+// to the renderer: the first on the frame's top side, the others on the
+// rows below it (C13).
+func drawGroup(g *charGrid, grp model.PositionedGroup, st lineStyle) {
 	left, top := px2col(grp.X), px2row(grp.Y)
 	right, bottom := px2col(grp.X+grp.Width)-1, px2row(grp.Y+grp.Height)-1
 	if right-left < 4 || bottom-top < 2 {
@@ -142,7 +175,7 @@ func drawGroup(g *charGrid, grp model.PositionedGroup) {
 	if grp.LabelOffset > 0 {
 		at = px2col(grp.X + grp.LabelOffset)
 	}
-	g.frame(left, top, right-left+1, bottom-top+1, grp.Label, at)
+	g.frame(left, top, right-left+1, bottom-top+1, grp.Label, at, st)
 }
 
 // errNotAxisAligned is the error for segment seg of edge from->to when it

@@ -7,13 +7,14 @@ import (
 	"github.com/oxforge/diago/internal/model"
 )
 
-// drawClassBox paints a UML record box: the plain frame, header lines
-// centered by display width from the row under the top border, a
-// separator row before each non-empty compartment, member lines at
-// left + 2. Lines are the composed PositionedMembers lines, so suffixes
-// and diff marks are present.
-func drawClassBox(g *charGrid, n model.PositionedNode, left, top, w, h int) {
-	g.box(left, top, w, h, nil, boxFrame{})
+// drawClassBox paints a UML record box: the plain frame, its sides in
+// style st, header lines centered by display width from the row under the
+// top border, a separator row before each non-empty compartment, member
+// lines at left + 2. A separator is solid whatever st is, as on screen:
+// it divides the box and is not its border. Lines are the composed
+// PositionedMembers lines, so suffixes and diff marks are present.
+func drawClassBox(g *charGrid, n model.PositionedNode, left, top, w, h int, st lineStyle) {
+	g.box(left, top, w, h, nil, boxFrame{}, st)
 	m := n.Members
 	row := top + 1
 	bottom := top + h - 1
