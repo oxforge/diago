@@ -352,3 +352,30 @@ func TestPlaceText_ABlockFitsOnEveryRow(t *testing.T) {
 	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, "ab\nc"))
 	assert.Equal(t, [2]rune{'a', 'c'}, [2]rune{g.runeAt(6, 1), g.runeAt(6, 2)}, "three cells along, clear of the ink on both rows:\n%s", g.String())
 }
+
+// TestPlaceText_ABlockAboveAHorizontalWireEndsNextToIt: a horizontal wire
+// runs along row 6 under the seed, the box's top row, and every row below
+// it holds ink, so the only room is above. Along a horizontal wire the
+// ladder counts rows from the wire's: the block above it, its last row
+// next to the wire, then below it, so a block of two rows and one of three
+// both end on row 5.
+func TestPlaceText_ABlockAboveAHorizontalWireEndsNextToIt(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		top  int
+	}{{"ab\ncd", 4}, {"ab\ncd\nef", 3}} {
+		g := newCharGrid(20, 12)
+		g.hline(0, 19, 6, styleSolid)
+		for y := 7; y < 12; y++ {
+			for x := range 20 {
+				g.setGlyph(x, y, 'x')
+			}
+		}
+		require.True(t, placeText(g, []cellPoint{{0, 6}, {19, 6}}, cellPoint{5, 6}, tc.text), "%q:\n%s", tc.text, g.String())
+		lines := strings.Split(tc.text, "\n")
+		for i, l := range lines {
+			assert.Equal(t, rune(l[0]), g.runeAt(5, tc.top+i), "%q: line %d on row %d:\n%s", tc.text, i, tc.top+i, g.String())
+		}
+		assert.Equal(t, 5, tc.top+len(lines)-1, "its last row next to the wire")
+	}
+}

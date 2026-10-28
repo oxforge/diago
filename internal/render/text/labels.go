@@ -72,7 +72,12 @@ func rowFits(g *charGrid, x, y, n int) bool {
 // (C14.4) at the first candidate box, its widest line's display width by
 // one row per line, whose every row fits (rowFits: empty, with one cell
 // of slack each side), sweeping outward from seed, the box's top-left
-// cell: beside the wire first, sliding along it, then the mirrored side.
+// cell. Beside a vertical wire: at the seed's row and then a row up and
+// down at a time, at the seed's column, nudged along the row, then on the
+// wire's other side. Along a horizontal wire, the rows counted from the
+// wire's, whatever the block's height: above it, the block's last row
+// next to the wire, then below it, its first row next to the wire, then
+// one row farther out on each side, each row sliding along the wire.
 // pts is the edge's polyline, used to decide whether the wire runs
 // vertical or horizontal near seed. Returns false when no candidate fits
 // (the caller then reports the text as dropped, never drawn over ink).
@@ -88,31 +93,34 @@ func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
 	}
 	// Is the wire near the seed vertical or horizontal? It is horizontal
 	// when one of its runs lies in a row of the box under some of its
-	// cells; vertical otherwise.
-	vertical := true
+	// cells, the wire's row; vertical otherwise.
+	vertical, wireRow := true, 0
 	for i := 1; i < len(pts); i++ {
 		a, b := pts[i-1], pts[i]
 		if a.y == b.y && a.y >= seed.y && a.y < seed.y+rows && min(a.x, b.x) < seed.x+n && max(a.x, b.x) >= seed.x {
-			vertical = false
+			vertical, wireRow = false, a.y
 			break
 		}
 	}
-	base := seed
-	var dxs, dys []int
+	var dxs, tops []int // the columns from the seed's and the top rows tried
 	if vertical {
 		// at the seed, nudge along the row, then mirror to the wire's other
 		// side (the seed is the resolver's left edge, normally already clear)
 		dxs = []int{0, 1, -1, 2, -2, 3, -3, -(n + 2), -(n + 3), -(n + 4)}
-		dys = []int{0, -1, 1, -2, 2, -3, 3}
+		for _, dy := range []int{0, -1, 1, -2, 2, -3, 3} {
+			tops = append(tops, seed.y+dy)
+		}
 	} else {
-		// above the wire, slide along it, then mirror below
+		// above the wire, its last row next to it, then below, its first
+		// row next to it, a row farther out each time, sliding along it
 		dxs = []int{0, 1, -1, 2, -2, 3, -3, 4, -4}
-		dys = []int{-1, 1, -2, 2}
+		for k := range 2 {
+			tops = append(tops, wireRow-rows-k, wireRow+1+k)
+		}
 	}
-	for _, dy := range dys {
+	for _, y := range tops {
 		for _, dx := range dxs {
-			x, y := base.x+dx, base.y+dy
-			if fits(x, y) {
+			if x := seed.x + dx; fits(x, y) {
 				writeBlock(g, cellPoint{x, y}, text)
 				return true
 			}
