@@ -87,12 +87,115 @@
     "InteractionSpec": {
       "oneOf": [
         {
+          "not": {
+            "anyOf": [
+              {
+                "properties": {
+                  "note": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "note"
+                ]
+              },
+              {
+                "required": [
+                  "actors"
+                ]
+              },
+              {
+                "properties": {
+                  "place": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "place"
+                ]
+              }
+            ]
+          },
           "required": [
             "from",
             "to"
           ]
         },
         {
+          "not": {
+            "anyOf": [
+              {
+                "properties": {
+                  "from": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              },
+              {
+                "properties": {
+                  "to": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "to"
+                ]
+              },
+              {
+                "properties": {
+                  "label": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              },
+              {
+                "properties": {
+                  "style": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "style"
+                ]
+              },
+              {
+                "properties": {
+                  "color": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "color"
+                ]
+              },
+              {
+                "properties": {
+                  "activate": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "activate"
+                ]
+              },
+              {
+                "properties": {
+                  "deactivate": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "deactivate"
+                ]
+              }
+            ]
+          },
           "required": [
             "note",
             "actors"

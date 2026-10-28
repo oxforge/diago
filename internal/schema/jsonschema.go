@@ -20,13 +20,40 @@ var optionalProperties = map[string][]string{
 }
 
 // JSONSchemaExtend makes a sequence step either a message, which needs from
-// and to, or a note, which needs its text and its actors: the schema
-// requires one set of properties or the other, never both (SQ3).
+// and to and sets none of a note's fields, or a note, which needs its text
+// and its actors and sets none of a message's: the schema takes one or the
+// other, never both, as validation does (SQ3).
 func (InteractionSpec) JSONSchemaExtend(s *jsonschema.Schema) {
 	s.OneOf = []*jsonschema.Schema{
-		{Required: []string{"from", "to"}},
-		{Required: []string{"note", "actors"}},
+		{Required: []string{"from", "to"}, Not: setsAny(s, "note", "actors", "place")},
+		{Required: []string{"note", "actors"}, Not: setsAny(s, "from", "to", "label", "style", "color", "activate", "deactivate")},
 	}
+}
+
+// setsAny is a schema an object matches when it sets any of the keys of
+// s's properties as validation reads a step: a string that is not empty,
+// a boolean that is true, an array of any length.
+func setsAny(s *jsonschema.Schema, keys ...string) *jsonschema.Schema {
+	one := uint64(1)
+	sets := make([]*jsonschema.Schema, 0, len(keys))
+	for _, key := range keys {
+		set := &jsonschema.Schema{Required: []string{key}}
+		var value *jsonschema.Schema
+		if prop, ok := s.Properties.Get(key); ok {
+			switch prop.Type {
+			case "string":
+				value = &jsonschema.Schema{MinLength: &one}
+			case "boolean":
+				value = &jsonschema.Schema{Const: true}
+			}
+		}
+		if value != nil {
+			set.Properties = jsonschema.NewProperties()
+			set.Properties.Set(key, value)
+		}
+		sets = append(sets, set)
+	}
+	return &jsonschema.Schema{AnyOf: sets}
 }
 
 // GenerateJSONSchema generates a JSON Schema document for the given diagram type.
