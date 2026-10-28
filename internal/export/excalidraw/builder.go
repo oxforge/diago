@@ -222,7 +222,8 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 	b.elements = append(b.elements, text)
 }
 
-// addEdge emits an arrow element and an optional bound label text element for an edge.
+// addEdge emits an arrow element and an optional bound label text element
+// for an edge, then a relation's cardinalities.
 func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 	startBinding, endBinding := arrowBindings(e)
 
@@ -273,6 +274,13 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 		StrokeStyle:     strokeStyle,
 		GroupIDs:        nil,
 	}
+	if e.Relation != model.RelationNone {
+		arrow.StartArrowhead, arrow.EndArrowhead = relationHeads(e)
+		arrow.StrokeStyle = "solid"
+		if e.Relation.Dashed() {
+			arrow.StrokeStyle = "dashed"
+		}
+	}
 
 	// If edge has a label, create a bound text element.
 	if e.Label != "" {
@@ -311,6 +319,7 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 	}
 
 	b.elements = append(b.elements, arrow)
+	b.addCardinalities(e, arrowID, edgeTextColor)
 }
 
 // addDiagramTitle emits the diagram's title as a centered text element above

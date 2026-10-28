@@ -1,4 +1,5 @@
-// Package excalidraw exports a PositionedGraph as Excalidraw v2 JSON.
+// Package excalidraw exports a PositionedGraph, a flow or a class diagram,
+// as Excalidraw v2 JSON.
 package excalidraw
 
 import (
@@ -63,9 +64,13 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 		b.addGroupFrame(g, groupChains[g.ID])
 	}
 
-	// Emit nodes (shape + text pairs).
+	// Emit nodes (shape + text pairs, or a class's record box).
 	for _, n := range pg.Nodes {
 		gids := b.nodeGroupIDs[n.ID]
+		if n.Members != nil {
+			b.addClass(n, gids)
+			continue
+		}
 		b.addNode(n, gids)
 	}
 
@@ -92,6 +97,7 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 		}
 	}
 
+	b.addLegend(pg.Legend, pg.Height)
 	b.addDiagramTitle(pg.Title, pg.Width)
 
 	// Patch shapes with arrow boundElements.
@@ -151,6 +157,9 @@ type element struct {
 	FontFamily    int    `json:"fontFamily,omitempty"`
 	TextAlign     string `json:"textAlign,omitempty"`
 	VerticalAlign string `json:"verticalAlign,omitempty"`
+	// LineHeight is the line height as a multiple of FontSize, set only
+	// on a record box's text; Excalidraw takes 1.25 without it.
+	LineHeight float64 `json:"lineHeight,omitempty"`
 
 	// Arrow-specific fields.
 	Points         [][]float64 `json:"points,omitempty"`

@@ -578,6 +578,10 @@ type testElement struct {
 	Width           float64     `json:"width"`
 	Height          float64     `json:"height"`
 	Text            string      `json:"text"`
+	FontSize        int         `json:"fontSize"`
+	LineHeight      float64     `json:"lineHeight"`
+	TextAlign       string      `json:"textAlign"`
+	VerticalAlign   string      `json:"verticalAlign"`
 	ContainerID     *string     `json:"containerId"`
 	BoundElements   []boundRef  `json:"boundElements"`
 	GroupIDs        []string    `json:"groupIds"`

@@ -292,21 +292,41 @@ func TestRenderWithOptionsSketchTheme(t *testing.T) {
 	assert.Contains(t, string(data), "Pangolin", "sketch's face")
 }
 
-// TestRenderWithOptionsExportFlowOnly: draw.io and Excalidraw export cover
-// flow diagrams only; sequence and class specs are refused by name.
-func TestRenderWithOptionsExportFlowOnly(t *testing.T) {
-	specs := map[string]string{
-		"sequence": `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`,
-		"class":    `{"type":"class","classes":[{"id":"a","label":"A"}]}`,
-	}
+// TestRenderWithOptions_ExportRefusesASequence: draw.io and Excalidraw
+// export cover flow and class diagrams; a sequence spec is refused by name.
+func TestRenderWithOptions_ExportRefusesASequence(t *testing.T) {
+	spec := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`
 	for _, format := range []string{"drawio", "excalidraw"} {
-		for kind, spec := range specs {
-			t.Run(format+"/"+kind, func(t *testing.T) {
-				_, err := RenderWithOptions(context.Background(), []byte(spec), Options{Format: format})
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), "not supported for "+kind+" diagrams")
-			})
-		}
+		t.Run(format, func(t *testing.T) {
+			_, err := RenderWithOptions(context.Background(), []byte(spec), Options{Format: format})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "not supported for sequence diagrams")
+		})
+	}
+}
+
+// TestRenderWithOptions_ExportsAClass: both exports lay a class spec out
+// and draw its record boxes, the same bytes on every export, and an export
+// honours -previous and fills the LayoutHints sink as a flow export does.
+func TestRenderWithOptions_ExportsAClass(t *testing.T) {
+	spec := []byte(`{"type":"class","classes":[{"id":"order","label":"Order","attributes":[{"visibility":"-","text":"id: string"}]},` +
+		`{"id":"item","label":"LineItem"}],"relations":[{"from":"order","to":"item","kind":"composition","from_card":"1","to_card":"*"}]}`)
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			var fresh, anchored model.LayoutHints
+			out, err := RenderWithOptions(context.Background(), spec, Options{Format: format, LayoutHints: &fresh})
+			require.NoError(t, err)
+			for _, s := range []string{"Order", "LineItem", "id: string"} {
+				assert.Contains(t, string(out), s)
+			}
+			again, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			assert.Equal(t, string(out), string(again), "a re-export gives the same bytes")
+			require.NotEmpty(t, fresh.Scopes, "the class layout's carrier")
+			_, err = RenderWithOptions(context.Background(), spec, Options{Format: format, Previous: &fresh, LayoutHints: &anchored})
+			require.NoError(t, err)
+			assert.Equal(t, fresh, anchored)
+		})
 	}
 }
 

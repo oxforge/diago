@@ -1,4 +1,5 @@
-// Package drawio exports a PositionedGraph as draw.io (mxGraph) XML.
+// Package drawio exports a PositionedGraph, a flow or a class diagram, as
+// draw.io (mxGraph) XML.
 package drawio
 
 import (
@@ -84,6 +85,8 @@ func Export(pg *model.PositionedGraph, th theme.Theme) []byte {
 	cells = buildNodeCells(cells, pg, th, nodeMembership, groupByID)
 	cells = buildEdgeCells(cells, pg, th)
 	cells = buildTitleCells(cells, pg, th)
+	cells = buildCardinalityCells(cells, pg, th)
+	cells = appendLegend(cells, pg, th)
 	cells = appendDiagramTitle(cells, pg.Title, pg.Width, th.Node.Font)
 
 	doc := mxFile{
@@ -231,6 +234,10 @@ func buildNodeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, n
 		if parentID != "" {
 			parent = groupCell(parentID)
 		}
+		if n.Members != nil {
+			cells = appendClassCells(cells, n, th, parent, nx, ny)
+			continue
+		}
 
 		nStyle := nodeStyle(n.Shape)
 		if accent := th.Accent(n.Color); accent != "" {
@@ -264,6 +271,9 @@ func buildEdgeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) [
 
 	for i, e := range pg.Edges {
 		style := edgeStyle(e.Style, e.Direction)
+		if e.Relation != model.RelationNone {
+			style = relationStyle(e)
+		}
 
 		if accent := th.Accent(e.Color); accent != "" {
 			dc := theme.DeriveColors(accent, th.Background, theme.ElementEdge)

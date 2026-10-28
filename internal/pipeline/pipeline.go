@@ -75,7 +75,7 @@ func renderWithOptions(ctx context.Context, input []byte, opts *Options) ([]byte
 	switch format {
 	case "svg", "png", "text":
 	case "drawio", "excalidraw":
-		if kind != "flow" {
+		if kind == "sequence" {
 			return nil, nil, nil, fmt.Errorf("render: %s format is not supported for %s diagrams", format, kind)
 		}
 	default:
@@ -98,7 +98,7 @@ func renderWithOptions(ctx context.Context, input []byte, opts *Options) ([]byte
 	case "text":
 		return renderTextArt(ctx, input, kind, opts)
 	case "drawio", "excalidraw":
-		data, flatRanked, err := renderExport(ctx, input, format, opts.Theme, opts)
+		data, flatRanked, err := renderExport(ctx, input, kind, format, opts)
 		return data, nil, flatRanked, err
 	}
 	data, flatRanked, err := renderImage(ctx, input, kind, format, opts)
@@ -212,12 +212,17 @@ func discardPreviousForSequence(opts *Options) {
 	}
 }
 
-// renderExport lays a flow spec out under the theme's screen profile and
-// converts the positioned graph to a draw.io or Excalidraw document. The
-// exporters work from the laid-out model, never from the SVG, and cover flow
-// diagrams only (renderWithOptions).
-func renderExport(ctx context.Context, input []byte, format, themeName string, opts *Options) ([]byte, []flatRankedField, error) {
-	pg, th, err := layoutGraph(ctx, input, "flow", schema.ParseFlow, themeName, opts.Previous)
+// renderExport lays a flow or class spec (kind) out under the theme's
+// screen profile, as its SVG is laid out, and converts the positioned graph
+// to a draw.io or Excalidraw document. The exporters work from the
+// laid-out model, never from the SVG; a sequence spec is refused before
+// (renderWithOptions).
+func renderExport(ctx context.Context, input []byte, kind, format string, opts *Options) ([]byte, []flatRankedField, error) {
+	parse := schema.ParseFlow
+	if kind == "class" {
+		parse = schema.ParseClass
+	}
+	pg, th, err := layoutGraph(ctx, input, kind, parse, opts.Theme, opts.Previous)
 	if err != nil {
 		return nil, nil, err
 	}
