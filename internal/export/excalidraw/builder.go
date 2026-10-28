@@ -263,15 +263,19 @@ func (b *builder) addDiagramTitle(title string, width float64) {
 	}
 	base := b.th.Node.Font
 	size, height, w := font.TitleBand(title, base.Size, base.Family)
+	// The element is as tall as its text, 1.25 lines of the font size
+	// each (Excalidraw's line height), centered vertically in the band.
+	fontSize := math.Round(size)
+	h := float64(strings.Count(title, "\n")+1) * 1.25 * fontSize
 	b.elements = append(b.elements, element{
 		Type:            "text",
 		ID:              diagramTitleID,
 		X:               round((width - w) / 2),
-		Y:               round(-height),
+		Y:               round(-height + (height-h)/2),
 		Width:           round(w),
-		Height:          round(height),
+		Height:          round(h),
 		Text:            title,
-		FontSize:        int(math.Round(size)),
+		FontSize:        int(fontSize),
 		FontFamily:      1,
 		TextAlign:       "center",
 		VerticalAlign:   "middle",

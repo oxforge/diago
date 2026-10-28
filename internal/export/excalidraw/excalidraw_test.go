@@ -3,6 +3,7 @@ package excalidraw
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -714,9 +715,10 @@ func TestExport_DrawsTheTitle(t *testing.T) {
 			assert.Equal(t, "text", el.Type)
 			assert.Equal(t, tc.title, el.Text, "the linefeed is kept")
 			assert.InDelta(t, (400-width)/2, el.X, 1)
-			assert.InDelta(t, -height, el.Y, 1)
+			textH := float64(strings.Count(tc.title, "\n")+1) * 1.25 * math.Round(size)
+			assert.InDelta(t, textH, el.Height, 1, "as tall as its text")
+			assert.InDelta(t, -height+(height-textH)/2, el.Y, 1, "centered in the band")
 			assert.InDelta(t, width, el.Width, 1)
-			assert.InDelta(t, height, el.Height, 1)
 			assert.Contains(t, string(data), fmt.Sprintf(`"fontSize": %d`, int(size)))
 			assert.Contains(t, string(data), `"textAlign": "center"`)
 		})
