@@ -420,7 +420,7 @@ func sequenceArt(t *testing.T, name string) []string {
 
 // crossings are the glyphs a lifeline, an activation bar or a frame's side
 // shows on a row a wire or a frame line crosses, and on any other row.
-const crossings = "│┃┼╪╫╬║┿"
+const crossings = "│┃┼╂╪╫╬║┿"
 
 // SQ2.2: a message's label keeps the glyphs it crosses, on its wire and,
 // for a label of several lines, above it: every lifeline the message
@@ -529,6 +529,39 @@ func TestRenderText_ACrossingLabelIsCenteredInItsLabelGap(t *testing.T) {
 	}
 }
 
+// SQ5.3: a message's wire that crosses an activation bar between its two
+// actors draws ╂ on the bar, whatever its style or direction, a removed
+// message's dashed wire included, as it draws ┼ on a lifeline with no bar,
+// the control. B's bar covers rows 5 to 7; the crossing wire is on row 6,
+// the control's on row 8, below the bar.
+func TestRenderText_AWireCrossingABarDrawsTheCrossing(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to string
+		style          model.InteractionStyle
+		removed        bool
+	}{
+		{"solid", "a", "c", model.InteractionSolid, false},
+		{"dashed", "a", "c", model.InteractionDashed, false},
+		{"async leftward", "c", "a", model.InteractionAsync, false},
+		{"removed", "a", "c", model.InteractionSolid, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := threeActorSeq()
+			ps.Activations = []model.PositionedActivation{{ActorID: "b", X: 120, Y: 80, Width: 8, Height: 48}}
+			ps.Interactions = []model.PositionedInteraction{
+				{From: tc.from, To: tc.to, Style: tc.style, Y: 96},
+				{From: tc.from, To: tc.to, Style: tc.style, Y: 128},
+			}
+			r := RenderSequenceWithOptions(ps, true, &Options{RemovedMessages: map[int]bool{0: tc.removed, 1: tc.removed}})
+			lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+			// grid rows 6 and 8 are art lines 5 and 7
+			assert.Equal(t, "┃", cellsAt(lines[4], 15, 1), "the bar above the wire\n%s", r.Art)
+			assert.Equal(t, "╂", cellsAt(lines[5], 15, 1), "the wire crosses B's bar\n%s", r.Art)
+			assert.Equal(t, "┼", cellsAt(lines[7], 15, 1), "the wire crosses B's lifeline\n%s", r.Art)
+		})
+	}
+}
+
 // SQ2.2's fallback: on a layout that leaves a line no room in its label
 // gap, the line is written around every glyph it meets, a lifeline, an
 // activation bar, a frame's side or the head, skipping the glyph's cell,
@@ -564,8 +597,9 @@ func TestRenderText_AWriteAroundLineLosesNoLetter(t *testing.T) {
 		glyphs map[int]rune
 	}{
 		{"above the wire", 6, above, map[int]rune{15: '┃', 20: '║', 27: '│'}},
-		// the blank after the wire's line ends the row, which is trimmed
-		{"on the wire", 7, " " + wire, map[int]rune{3: '├', 15: '┃', 20: '║', 27: '►'}},
+		// the blank after the wire's line ends the row, which is trimmed;
+		// the wire crosses B's bar (SQ5.3)
+		{"on the wire", 7, " " + wire, map[int]rune{3: '├', 15: '╂', 20: '║', 27: '►'}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := []rune(lines[tc.line])

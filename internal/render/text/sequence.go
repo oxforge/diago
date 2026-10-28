@@ -233,8 +233,9 @@ func drawNote(g *charGrid, n model.PositionedInteraction, removed bool) {
 
 // drawMessage paints one message: a run between the two columns, dashed
 // for a dashed message and for a removed one whatever its style, a head at
-// the destination, a ┠/┨ departure when leaving an active bar, and the
-// label's lines (labelBlock), each centered by its display width in the
+// the destination, a ┠/┨ departure when leaving an active bar, a ╂ on
+// each bar it crosses between its two actors (SQ5.3), and the label's
+// lines (labelBlock), each centered by its display width in the
 // message's label gap (labelGap), which the layout keeps wide enough for
 // them: the line on the wire row written over the wire between a blank on
 // each side, the others on the rows above and below it. A self-message's
@@ -292,6 +293,13 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 			g.setGlyph(fromCol, y, '┠')
 		} else {
 			g.setGlyph(fromCol, y, '┨')
+		}
+	}
+	// a bar the wire crosses between its two actors shows the crossing,
+	// as a lifeline with no bar shows ┼ (SQ5.3)
+	for id, c := range colOf {
+		if (c-fromCol)*(c-toCol) < 0 && active[id][y] {
+			g.setGlyph(c, y, '╂')
 		}
 	}
 	lo, hi := labelGap(fromCol, toCol, colOf)
