@@ -15,6 +15,7 @@ const diagramTitleID = "title"
 
 func shapeID(node string) string         { return "n:" + node }
 func nodeTextID(node string) string      { return "nt:" + node }
+func groupFrameID(group string) string   { return "gf:" + group }
 func groupBackingID(group string) string { return "gb:" + group }
 func groupLabelID(group string) string   { return "gt:" + group }
 

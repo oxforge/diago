@@ -3,6 +3,7 @@ package excalidraw
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
@@ -54,6 +55,13 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 
 	// Collect which shapes each arrow binds to, so we can set boundElements on shapes.
 	shapeBoundArrows := make(map[string][]boundRef)
+
+	// Emit the group frames first, outer before inner, behind every node.
+	byDepth := slices.Clone(pg.Groups)
+	slices.SortStableFunc(byDepth, func(a, c model.PositionedGroup) int { return a.Depth - c.Depth })
+	for _, g := range byDepth {
+		b.addGroupFrame(g, groupChains[g.ID])
+	}
 
 	// Emit nodes (shape + text pairs).
 	for _, n := range pg.Nodes {
