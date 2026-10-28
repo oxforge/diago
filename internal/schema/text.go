@@ -18,8 +18,9 @@ func escaped(r rune) bool { return r < 0x20 || r == 0x7f || r == 0xfffe || r == 
 // hasControl reports whether s holds a character escaped reports.
 func hasControl(s string) bool { return strings.ContainsFunc(s, escaped) }
 
-// multiLine is singleLine for a node's label, whose "\n" (or "\r\n") breaks
-// it into lines.
+// multiLine is singleLine for a field whose "\n" (or "\r\n") breaks it into
+// lines: a node's or an edge's label, a relation's label and its
+// cardinalities. Every line is kept, a blank or a trailing one included.
 func multiLine(s string) string {
 	return escapeControls(strings.ReplaceAll(s, "\r\n", "\n"), true)
 }

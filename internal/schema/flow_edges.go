@@ -149,7 +149,7 @@ func validateEdges(specs []EdgeSpec, nodeIDs map[string]bool) ([]model.Edge, Val
 			ID:        ids[i],
 			From:      e.From,
 			To:        e.To,
-			Label:     singleLine(e.Label),
+			Label:     multiLine(e.Label),
 			Style:     edgeStyle,
 			Direction: edgeDir,
 			Color:     e.Color,

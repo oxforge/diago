@@ -51,6 +51,36 @@ func TestLabel(t *testing.T) {
 	assert.Equal(t, [2]float64{8, 1}, [2]float64{w, h}, "its display width in cells, one row")
 }
 
+// An edge label or a cardinality is a block of the lines its "\n" break
+// (S10): in cells, its widest line's display width by one row per line; on
+// screen, its widest line's advance by one line height per line.
+func TestLabel_MeasuresLines(t *testing.T) {
+	w, h := Label("write\norder", inCells)
+	assert.Equal(t, [2]float64{5, 2}, [2]float64{w, h}, "five cells by two rows")
+	w, h = Label("数据\n库", inCells)
+	assert.Equal(t, [2]float64{4, 2}, [2]float64{w, h}, "the widest line's display width")
+
+	o := screen
+	o.LabelFont = Font{Family: "Inter", Size: 12}
+	require.Greater(t, textWidth("order", 12), textWidth("write", 12), "order is the wider line")
+	w, h = Label("write\norder", o)
+	assert.InDelta(t, textWidth("order", 12), w, 1e-9, "the wider line's advance")
+	assert.InDelta(t, 2*font.LineHeight(12), h, 1e-9, "two line heights")
+}
+
+// A blank line, between two or at the end, is a line of the block.
+func TestLabel_KeepsBlankLines(t *testing.T) {
+	for _, tc := range []struct {
+		text         string
+		width, lines float64
+	}{{"a\n\nb", 1, 3}, {"a\n", 1, 2}, {"\n", 0, 2}} {
+		w, h := Label(tc.text, inCells)
+		assert.Equal(t, [2]float64{tc.width, tc.lines}, [2]float64{w, h}, "%q in cells", tc.text)
+		_, h = Label(tc.text, Options{Measure: font.MeasureText, LabelFont: Font{Family: "Inter", Size: 12}})
+		assert.InDelta(t, tc.lines*font.LineHeight(12), h, 1e-9, "%q on screen", tc.text)
+	}
+}
+
 func TestTitle(t *testing.T) {
 	o := screen
 	o.GroupFont = Font{Family: "Pangolin", Size: 13}

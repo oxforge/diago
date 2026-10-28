@@ -196,11 +196,13 @@ func lineList(lines []string, label string) []string {
 	return lines
 }
 
-// Label measures an edge label or a cardinality as one line (S10): in the
-// label font on screen, its display width by one row in cells.
+// Label measures an edge label or a cardinality as the block of lines its
+// "\n" break it into, a blank line included (S10): on screen in the label
+// font, the widest line by one line height per line (Measure's block); in
+// cells, the widest line's display width by one row per line.
 func Label(text string, o Options) (w, h float64) {
 	if o.Cells {
-		return cellWidth(text), 1
+		return cellBlock(text)
 	}
 	return o.Measure(text, o.LabelFont.Size, o.LabelFont.Family)
 }
@@ -217,6 +219,16 @@ func Title(text string, o Options) (w, h float64) {
 // cellWidth is s's terminal display width in cells (S1 Text box): two for
 // a wide rune, none for a zero-width one.
 func cellWidth(s string) float64 { return float64(cells.Width(s)) }
+
+// cellBlock measures text in cells as the block of lines its "\n" break it
+// into: its widest line's display width by one row per line.
+func cellBlock(text string) (w, h float64) {
+	lines := strings.Split(text, "\n")
+	for _, l := range lines {
+		w = max(w, cellWidth(l))
+	}
+	return w, float64(len(lines))
+}
 
 // even rounds a cell count up to an even number, which puts the center on
 // a cell boundary.

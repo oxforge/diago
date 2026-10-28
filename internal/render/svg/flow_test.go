@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -354,4 +355,28 @@ func TestRender_EdgeElementIDsUnique(t *testing.T) {
 	out := Render(g, themetest.Default())
 	assert.Contains(t, out, `id="edge-A-B"`)
 	assert.Contains(t, out, `id="edge-A-B-1"`)
+}
+
+// An edge label or a cardinality broken at "\n" draws one tspan per line,
+// each centered on the box's x, one line height apart, the block centered
+// on the box's center; a one-line label stays a plain text element.
+func TestRender_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
+	th := themetest.Default()
+	lh := font.LineHeight(th.Edge.LabelFont.Size)
+	g := twoNodeGraph()
+	e := &g.Edges[0]
+	e.Label, e.LabelPos = "call\nreply", &model.Point{X: 130, Y: 140}
+	e.FromCard = &model.EndLabel{Text: "0..1\nopt", Pos: &model.Point{X: 112, Y: 120}}
+	e.ToCard = &model.EndLabel{Text: "1", Pos: &model.Point{X: 112, Y: 160}}
+	out := Render(g, th)
+	for _, tc := range []struct {
+		first, second string
+		at            model.Point
+	}{{"call", "reply", *e.LabelPos}, {"0..1", "opt", *e.FromCard.Pos}} {
+		q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
+		want := fmt.Sprintf(`y="%s"[^>]*><tspan x="%s">%s</tspan><tspan x="%s" dy="%s">%s</tspan></text>`,
+			q(tc.at.Y-lh/2), q(tc.at.X), regexp.QuoteMeta(tc.first), q(tc.at.X), q(lh), regexp.QuoteMeta(tc.second))
+		assert.Regexp(t, want, out, "%q and %q", tc.first, tc.second)
+	}
+	assert.Regexp(t, `<text x="112" y="160"[^>]*>1</text>`, out, "a one-line cardinality, the control")
 }

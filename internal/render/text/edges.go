@@ -7,7 +7,8 @@ import (
 // cellPoint is a grid coordinate.
 type cellPoint struct{ x, y int }
 
-// cellCard is a cardinality label mapped to the cell its box starts in.
+// cellCard is a cardinality label mapped to the cell its box starts in,
+// its top-left.
 type cellCard struct {
 	text       string
 	at         cellPoint
@@ -20,7 +21,7 @@ type cellEdge struct {
 	id            string
 	from, to      string
 	label         string
-	labelAt       *cellPoint // the cell the label's box starts in (nil when no LabelPos)
+	labelAt       *cellPoint // the cell the label's box starts in, its top-left (nil when no LabelPos)
 	unresolved    bool       // the label is the labels stage's least-overlap fallback (C14.4): labelAt seeds the ladder
 	dir           model.EdgeDirection
 	style         lineStyle
@@ -79,9 +80,9 @@ func toCellEdge(e model.PositionedEdge, nodes map[string]model.PositionedNode) (
 		// The layout's LabelPos is the center of the label's box, whose
 		// cells the label is drawn in (C14.5): it starts in the cell holding
 		// the box's left side (LabelWidth is 8 × its display width under
-		// the text profile, 0 when the caller measured nothing) and middle
-		// row.
-		ce.labelAt = &cellPoint{px2col(e.LabelPos.X - e.LabelWidth/2), px2row(e.LabelPos.Y)}
+		// the text profile, 0 when the caller measured nothing) and top row.
+		at := boxCell(*e.LabelPos, e.LabelWidth, len(block(e.Label)))
+		ce.labelAt = &at
 	}
 	ce.fromCard, ce.toCard = cardCell(e.FromCard), cardCell(e.ToCard)
 	if hasFrom {
@@ -152,12 +153,21 @@ func snapSide(p cellPoint, at, next model.Point, node model.PositionedNode) (cel
 }
 
 // cardCell maps a cardinality to the cell its box starts in, its left
-// side's column on its middle row; nil when it has no position or no text.
+// side's column on its top row; nil when it has no position or no text.
 func cardCell(c *model.EndLabel) *cellCard {
 	if c == nil || c.Pos == nil || c.Text == "" {
 		return nil
 	}
-	return &cellCard{text: c.Text, at: cellPoint{px2col(c.Pos.X - c.Width/2), px2row(c.Pos.Y)}, unresolved: c.Unresolved}
+	return &cellCard{text: c.Text, at: boxCell(*c.Pos, c.Width, len(block(c.Text))), unresolved: c.Unresolved}
+}
+
+// boxCell is the top-left cell of a box of w px and one row per line,
+// lines of them, centered at center: the column of its left side, and its
+// top row, found from the middle of that row, half a row per further line
+// above the center, so that a center on a cell boundary, as a box of an
+// even line count has, still maps to whole cells.
+func boxCell(center model.Point, w float64, lines int) cellPoint {
+	return cellPoint{px2col(center.X - w/2), px2row(center.Y - float64(lines-1)*cellH/2)}
 }
 
 // dropRepeats collapses the consecutive duplicates of pts, in place.

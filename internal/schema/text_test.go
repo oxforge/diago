@@ -31,14 +31,17 @@ func TestMultiLine_KeepsLineBreaks(t *testing.T) {
 	assert.Equal(t, "API\nGateway", multiLine("API\nGateway"))
 	assert.Equal(t, "API\nGateway", multiLine("API\r\nGateway"), "a CRLF breaks the line like LF")
 	assert.Equal(t, `a\tb`+"\n"+`c\u0007`, multiLine("a\tb\nc\u0007"))
+	assert.Equal(t, "a\n\nb\n", multiLine("a\n\nb\n"), "a blank line and a trailing one stay")
 }
 
 // controlSuffix gives a text field a bell, a tab and a newline, as JSON escapes.
 const controlSuffix = `\u0007\t\n`
 
 // TestParse_NoControlCharacterReachesTheModel gives every text field of each
-// diagram type a bell, a tab and a newline, then walks the parsed model: only
-// a flow node's label keeps its "\n".
+// diagram type a bell, a tab and a newline, then walks the parsed model: a
+// flow node's label, a flow edge's label, and a class relation's label and
+// cardinalities keep their "\n"; every other field, a class member's text
+// among them, escapes it.
 func TestParse_NoControlCharacterReachesTheModel(t *testing.T) {
 	const x = controlSuffix
 	flow := `{"type":"flow","title":"T` + x + `","nodes":[{"id":"a","label":"A` + x + `"},{"id":"b","label":"B"}],` +
@@ -52,14 +55,28 @@ func TestParse_NoControlCharacterReachesTheModel(t *testing.T) {
 		`"interactions":[{"from":"a","to":"b","label":"M` + x + `"}],` +
 		`"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"S` + x + `","start":0,"end":0}]}]}`
 
+	// a field that keeps its line break prints the bell and the tab as
+	// escapes, and keeps the "\n"
+	const kept = `\u0007\t` + "\n"
 	g, err := ParseFlow([]byte(flow))
 	require.NoError(t, err)
 	assertNoControls(t, reflect.ValueOf(g), "flow", func(path string) bool {
-		return strings.HasPrefix(path, "flow.Nodes[") && strings.HasSuffix(path, ".Label")
+		return (strings.HasPrefix(path, "flow.Nodes[") || strings.HasPrefix(path, "flow.Edges[")) && strings.HasSuffix(path, ".Label")
 	})
+	assert.Equal(t, "E"+kept, g.Edges[0].Label, "an edge label keeps its \\n")
 	c, err := ParseClass([]byte(class))
 	require.NoError(t, err)
-	assertNoControls(t, reflect.ValueOf(c), "class", func(string) bool { return false })
+	assertNoControls(t, reflect.ValueOf(c), "class", func(path string) bool {
+		if !strings.HasPrefix(path, "class.Edges[") {
+			return false
+		}
+		return strings.HasSuffix(path, ".Label") || strings.HasSuffix(path, ".FromCard") || strings.HasSuffix(path, ".ToCard")
+	})
+	// inheritance stores the relation with its ends exchanged, its
+	// cardinalities with them
+	assert.Equal(t, [3]string{"R" + kept, "2" + kept, "1" + kept}, [3]string{c.Edges[0].Label, c.Edges[0].FromCard, c.Edges[0].ToCard},
+		"a relation label and its cardinalities keep their \\n")
+	assert.Equal(t, `f\u0007\t\n`, c.Nodes[0].Members.Attributes[0].Text, "a class member still escapes it")
 	s, err := ParseSequence([]byte(seq))
 	require.NoError(t, err)
 	assertNoControls(t, reflect.ValueOf(s), "sequence", func(string) bool { return false })

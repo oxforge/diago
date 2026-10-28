@@ -1,0 +1,11 @@
+{
+  "type": "flow",
+  "direction": "RIGHT",
+  "nodes": [
+    {"id": "api", "label": "API\nGateway"},
+    {"id": "db", "label": "Orders DB"}
+  ],
+  "edges": [
+    {"id": "write", "from": "api", "to": "db", "label": "write\norder"}
+  ]
+}

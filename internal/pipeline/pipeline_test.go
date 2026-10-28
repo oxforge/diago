@@ -655,13 +655,13 @@ func TestRenderWithOptions_SketchCarriesNoFilter(t *testing.T) {
 	}
 }
 
-// Control characters print as escapes: an edge label's newline stays on its
+// Control characters print as escapes: an edge label's tab stays on its
 // row in text art, and a node label's bell leaves the SVG well-formed.
 func TestRenderWithOptions_ControlCharactersPrintAsEscapes(t *testing.T) {
-	spec := []byte(`{"type":"flow","direction":"RIGHT","nodes":[{"id":"a","label":"A \u0007 bell"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"b","label":"two\nlines"}]}`)
+	spec := []byte(`{"type":"flow","direction":"RIGHT","nodes":[{"id":"a","label":"A \u0007 bell"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"b","label":"two\tcells"}]}`)
 	art, err := RenderWithOptions(context.Background(), spec, Options{Format: "text"})
 	require.NoError(t, err)
-	assert.Contains(t, string(art), `two\nlines`, "the edge label prints its newline as an escape, on one row")
+	assert.Contains(t, string(art), `two\tcells`, "the edge label prints its tab as an escape, on one row")
 
 	svg, err := RenderWithOptions(context.Background(), spec, Options{})
 	require.NoError(t, err)
@@ -777,4 +777,64 @@ func TestRender_AWideCharacterTakesTwoCellsInTextArt(t *testing.T) {
 			t.Fatalf("%q is not drawn:\n%s", label, out)
 		})
 	}
+}
+
+// stackedArt reports whether art draws first on one row and second on the
+// next, their centers at most one terminal column apart, as a node's
+// two-line label is drawn.
+func stackedArt(art []string, first, second string) (bool, string) {
+	for i := 0; i+1 < len(art); i++ {
+		a := strings.Index(art[i], first)
+		if a < 0 {
+			continue
+		}
+		b := strings.Index(art[i+1], second)
+		if b < 0 {
+			return false, fmt.Sprintf("%q is on row %d, %q not on the next: %q", first, i, second, art[i+1])
+		}
+		// centers doubled, so a half column stays whole
+		ca := 2*cells.Width(art[i][:a]) + cells.Width(first)
+		cb := 2*cells.Width(art[i+1][:b]) + cells.Width(second)
+		return ca-cb <= 2 && cb-ca <= 2, fmt.Sprintf("%q centered at column %.1f, %q below it at column %.1f", first, float64(ca)/2, second, float64(cb)/2)
+	}
+	return false, fmt.Sprintf("%q is not drawn", first)
+}
+
+// stackedSVG reports whether svg draws first and second as the two lines
+// of one text element: a tspan each, the second one line below the first,
+// both centered on the same x.
+func stackedSVG(svg, first, second string) (bool, string) {
+	re := regexp.MustCompile(`<tspan x="([^"]*)">` + regexp.QuoteMeta(first) + `</tspan><tspan x="([^"]*)" dy="[^"]*">` + regexp.QuoteMeta(second) + `</tspan>`)
+	m := re.FindStringSubmatch(svg)
+	if m == nil {
+		return false, fmt.Sprintf("no tspan %q followed by a tspan %q", first, second)
+	}
+	return m[1] == m[2], fmt.Sprintf("%q at x %s, %q at x %s", first, m[1], second, m[2])
+}
+
+// Every label breaks at "\n": testdata/multi-line-labels.json gives the
+// edge write the label "write\norder", drawn as two lines centered on each
+// other, in text art and in SVG; each subtest is one field that breaks.
+// The control is the node label "API\nGateway" of the same spec.
+func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
+	flow := example(t, "multi-line-labels.json")
+	text, err := RenderWithOptions(context.Background(), flow, Options{Format: "text"})
+	require.NoError(t, err)
+	art := strings.Split(string(text), "\n")
+	raw, err := RenderWithOptions(context.Background(), flow, Options{Format: "svg"})
+	require.NoError(t, err)
+	svg := string(raw)
+	ok, detail := stackedArt(art, "API", "Gateway")
+	assert.True(t, ok, "the node label in text art: %s\n%s", detail, text)
+	ok, detail = stackedSVG(svg, "API", "Gateway")
+	assert.True(t, ok, "the node label in svg: %s", detail)
+
+	t.Run("edge label in text art", func(t *testing.T) {
+		ok, detail := stackedArt(art, "write", "order")
+		assert.True(t, ok, "%s\n%s", detail, text)
+	})
+	t.Run("edge label in svg", func(t *testing.T) {
+		ok, detail := stackedSVG(svg, "write", "order")
+		assert.True(t, ok, "%s", detail)
+	})
 }
