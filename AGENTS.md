@@ -38,7 +38,7 @@ The repository has three parts:
 
 ## Tech Stack
 
-- **Go 1.26+**. Dependencies: `golang.org/x/image` (font metrics), `github.com/invopop/jsonschema` (generating `schemas/*.json` in `internal/schema/jsonschema.go`) and testify for tests; nothing else, and no runtime service.
+- **Go 1.26+**. Dependencies: `golang.org/x/image` (font metrics), `golang.org/x/text` (terminal display widths in `internal/cells`), `github.com/invopop/jsonschema` (generating `schemas/*.json` in `internal/schema/jsonschema.go`) and testify for tests; nothing else, and no runtime service.
 - **Export formats** (beta, not fully tested and reviewed yet): draw.io XML and Excalidraw JSON (`internal/export/`), flow diagrams only, derived from the laid-out model, never from the SVG.
 
 ## Key Commands
