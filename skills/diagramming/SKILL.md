@@ -204,7 +204,7 @@ word: a long one widens the frame, and the art with it.
 
 Set it with the spec's top-level `theme` or `-theme` (the flag wins). Text
 art takes no theme, but a name it is given must still exist. Add a `title` when the diagram stands alone in a file: a
-band above the diagram, a centered first line in text art.
+band above the diagram (in the draw.io and Excalidraw exports too), a centered first line in text art.
 
 ## CLI reference
 
