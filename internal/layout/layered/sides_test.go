@@ -19,8 +19,12 @@ func TestLayout_TheSecondPassFreesTheFaces(t *testing.T) {
 	pg, _, replays := routes(t, g)
 	top, bot := pg.Nodes[0], pg.Nodes[1]
 	// bot->top hugs one side of both nodes, so top->bot has both faces to
-	// itself: one port in the middle of each, straight down
-	assert.Equal(t, []model.Point{{X: top.X, Y: top.Y + top.Height/2}, {X: bot.X, Y: bot.Y - bot.Height/2}}, edge(t, pg, "top->bot#0").Points)
+	// itself: one port in the middle of each, straight down (within float
+	// noise: a box's 42.2 px height is no binary fraction)
+	down := edge(t, pg, "top->bot#0").Points
+	require.Len(t, down, 2, "straight down: %v", down)
+	near(t, model.Point{X: top.X, Y: top.Y + top.Height/2}, down[0], "the middle of top's bottom face")
+	near(t, model.Point{X: bot.X, Y: bot.Y - bot.Height/2}, down[1], "the middle of bot's top face")
 	back := edge(t, pg, "bot->top#0").Points
 	assert.Equal(t, bot.Y, back[0].Y, "leaves bot at mid-height")
 	assert.Equal(t, top.Y, back[len(back)-1].Y, "enters top at mid-height")
@@ -377,12 +381,13 @@ func side(t *testing.T, pg *model.PositionedGraph, dir model.Direction, id strin
 
 func TestLayout_ASideColumnKeepsItsReach(t *testing.T) {
 	// n1->n0#1 is reversed and leaves cylinder n1 at a side face. Under
-	// DOWN and UP the dummy column it runs along lies 19.80 px out from
-	// that side, 0.20 px inside Reach; a snap of its column toward the
-	// dummy would leave a 19.80 px stub (C7), so the dummy moves to the
+	// DOWN and UP the dummy column it runs along lies 19.89 px out from
+	// that side, 0.11 px inside Reach; a snap of its column toward the
+	// dummy would leave a 19.89 px stub (C7), so the dummy moves to the
 	// column instead (S8, Stops). (A random graph, found by a search with
-	// the column's give-way undone; it needs every node and edge.)
-	g := graph(t, map[string]string{"n0": "staging Deploy", "n1": "Rollback", "n2": "Typecheck", "n3": "Fix Deploy"},
+	// the column's give-way undone; it needs every node and edge, and its
+	// labels' widths put the dummy within the snap of Reach.)
+	g := graph(t, map[string]string{"n0": "staging Deploy", "n1": "Rollbacks", "n2": "Lint", "n3": "Fix Deploy"},
 		"n0:parallelogram", "n1:cylinder", "n2:diamond", "n3:diamond", "n1->n2", "n0->n2", "n1->n0", "n1->n0", "n3->n1", "n2->n3")
 	for _, dir := range []model.Direction{model.Down, model.Up} {
 		g.Direction = dir

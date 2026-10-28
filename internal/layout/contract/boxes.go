@@ -2,6 +2,7 @@ package contract
 
 import (
 	"math"
+	"strings"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -119,7 +120,10 @@ func (c *checker) nested(outer, inner model.PositionedGroup) bool {
 // titleBox returns the box where the renderer draws g's title, or false for
 // an untitled group: LabelOffset from its left side, or TitleInsetX when
 // the layout left the title to the renderer, and TitlePad wider on each
-// side, over the text renderer's blanks.
+// side, over the text renderer's blanks. Its first line is centered
+// TitleCenterY below the group's top side and its other lines lie below
+// it, so the box's top is TitleCenterY − LabelHeight/(2n) below that side,
+// n the label's line count: its "\n" count plus one.
 func (c *checker) titleBox(g model.PositionedGroup) (box, bool) {
 	if g.Label == "" || g.LabelWidth <= 0 || g.LabelHeight <= 0 {
 		return box{}, false
@@ -129,8 +133,9 @@ func (c *checker) titleBox(g model.PositionedGroup) (box, bool) {
 		x = g.X + g.LabelOffset
 	}
 	cy := g.Y + c.lim.TitleCenterY
+	above := g.LabelHeight / float64(strings.Count(g.Label, "\n")+1) / 2
 	pad := c.lim.TitlePad
-	return box{x - pad, cy - g.LabelHeight/2, x + g.LabelWidth + pad, cy + g.LabelHeight/2}, true
+	return box{x - pad, cy - above, x + g.LabelWidth + pad, cy + (g.LabelHeight - above)}, true
 }
 
 // checkTitles verifies C13: a titled group carries its title's extents,

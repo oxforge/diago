@@ -12,7 +12,7 @@ import (
 // ClassSpec is the JSON-tagged input struct for class diagram specs.
 type ClassSpec struct {
 	Type         string            `json:"type"`
-	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram."`
+	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram. A \\n starts a new line."`
 	Theme        string            `json:"theme,omitempty" jsonschema:"enum=default,enum=dark,enum=midnight,enum=sketch,description=Theme the render uses unless the -theme flag overrides it. Defaults to the default theme."`
 	Direction    string            `json:"direction,omitempty" jsonschema:"enum=DOWN,enum=UP,enum=RIGHT,enum=LEFT,enum=AUTO,description=Layout direction. Defaults to DOWN."`
 	Classes      []ClassNodeSpec   `json:"classes"`
@@ -48,9 +48,9 @@ type RelationSpec struct {
 	From     string  `json:"from"`
 	To       string  `json:"to"`
 	Kind     string  `json:"kind,omitempty" jsonschema:"enum=association,enum=inheritance,enum=realization,enum=dependency,enum=aggregation,enum=composition,description=Relation kind. Defaults to association. For inheritance and realization from is the subtype and to is the supertype or interface."`
-	Label    string  `json:"label,omitempty"`
-	FromCard string  `json:"from_card,omitempty" jsonschema:"description=Cardinality at the from end. Examples: 1 or 0..*."`
-	ToCard   string  `json:"to_card,omitempty" jsonschema:"description=Cardinality at the to end."`
+	Label    string  `json:"label,omitempty" jsonschema:"description=Text shown beside the relation. A \\n starts a new line."`
+	FromCard string  `json:"from_card,omitempty" jsonschema:"description=Cardinality at the from end. Examples: 1 or 0..*. A \\n starts a new line."`
+	ToCard   string  `json:"to_card,omitempty" jsonschema:"description=Cardinality at the to end. A \\n starts a new line."`
 	Directed *bool   `json:"directed,omitempty" jsonschema:"description=Arrowhead at the to end. Default true for dependency and false for association; not allowed on adorned kinds."`
 	Color    string  `json:"color,omitempty"`
 }
@@ -118,7 +118,7 @@ func ParseClass(data []byte) (*model.Graph, error) {
 		return nil, errs
 	}
 	return &model.Graph{
-		Title:     singleLine(strings.TrimSpace(spec.Title)),
+		Title:     optionalLines(strings.TrimSpace(spec.Title)),
 		Direction: direction,
 		Nodes:     nodes,
 		Edges:     edges,
@@ -241,8 +241,8 @@ func validateRelations(specs []RelationSpec, classIDs map[string]bool) ([]model.
 			style = model.EdgeDashed
 		}
 		e := model.Edge{
-			ID: ids[i], From: r.From, To: r.To, Label: singleLine(r.Label), Style: style, Direction: model.EdgeForward, Color: r.Color,
-			Relation: kind, FromCard: singleLine(r.FromCard), ToCard: singleLine(r.ToCard), Directed: directed,
+			ID: ids[i], From: r.From, To: r.To, Label: optionalLines(r.Label), Style: style, Direction: model.EdgeForward, Color: r.Color,
+			Relation: kind, FromCard: optionalLines(r.FromCard), ToCard: optionalLines(r.ToCard), Directed: directed,
 		}
 		if kind.Swapped() {
 			e.From, e.To = e.To, e.From

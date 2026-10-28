@@ -3,12 +3,15 @@ package layered
 import (
 	"context"
 	"math"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layout/layered/frame"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // invertOutputPoint maps a point in the OUTPUT frame back to the engine's,
@@ -98,5 +101,73 @@ func TestPlaceTitles_EveryDirectionMapsTheBand(t *testing.T) {
 				assert.Empty(t, c13, "the wire keeps clear of the placed title")
 			})
 		}
+	}
+}
+
+// TestTitleBox_AMultiLineTitleStartsAtItsFirstLine pins titleBox (S10,
+// C13) in every direction and both profiles: in the output frame the
+// box's top lies TitleMid − h/(2n) below the group's top side, h the
+// title's height and n its line count, so its first line is centered
+// TitleMid below it as a one-line title is, and the box spans the band
+// from LabelOffset − TitlePad, TitlePad wider than the title at each end.
+func TestTitleBox_AMultiLineTitleStartsAtItsFirstLine(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, profile := range []string{"screen", "text"} {
+			for _, title := range []string{"G", "G\nH"} {
+				n := float64(strings.Count(title, "\n") + 1)
+				t.Run(dir.String()+"/"+profile+"/"+strconv.Itoa(int(n)), func(t *testing.T) {
+					cfg := screen()
+					w, h, lw, line, off := 200.0, 120.0, 40.0, 14.0, 30.0
+					if profile == "text" {
+						cfg = TextConfig(dir)
+						w, h, lw, line, off = 25, 8, 5, 1, 4
+					}
+					lh := n * line
+					gx, gy, gw, gh := invertOutputBox(dir, 0, 0, w, h)
+					gr := model.PositionedGroup{ID: "g", Label: title, X: gx, Y: gy, Width: gw, Height: gh,
+						LabelWidth: lw, LabelHeight: lh, LabelOffset: off}
+					got, ok := titleBox(gr, dir, cfg)
+					require.True(t, ok)
+					ex, ey, ew, eh := invertOutputBox(dir, off-cfg.TitlePad, cfg.TitleMid-lh/(2*n), lw+2*cfg.TitlePad, lh)
+					assert.InDeltaSlice(t, []float64{ex, ey, ew, eh}, []float64{got.X, got.Y, got.W, got.H}, 1e-9)
+				})
+			}
+		}
+	}
+}
+
+// TestPlaceTitles_AMultiLineTitleBandsEveryLine pins the strip S10 blocks
+// for a title of two lines: the box's whole height, from half its first
+// line above TitleMid to the end of its last. A wire that crosses only the
+// second line's part of the strip, in the left slot, sends the title to
+// the right slot; under a one-line title, the control, it passes below
+// the strip and the title keeps the left slot.
+func TestPlaceTitles_AMultiLineTitleBandsEveryLine(t *testing.T) {
+	for _, profile := range []string{"screen", "text"} {
+		t.Run(profile, func(t *testing.T) {
+			cfg := screen()
+			w, h, lw, line := 200.0, 120.0, 40.0, 14.0
+			// the wire starts below 16 + 14, where the strip of two lines
+			// centered on TitleMid would end, and above 16 − 7 + 28, where
+			// the box ends; in text, below 0.5 + 1 and above 0.5 − 0.5 + 2
+			wireTop, wireBottom := 31.0, 60.0
+			if profile == "text" {
+				cfg = TextConfig(model.Down)
+				w, h, lw, line = 25, 8, 5, 1
+				wireTop, wireBottom = 1.5, 3
+			}
+			wireU := cfg.TitleInset + 2
+			offset := func(title string) float64 {
+				n := float64(strings.Count(title, "\n") + 1)
+				pg := &model.PositionedGraph{
+					Groups: []model.PositionedGroup{{ID: "g", Label: title, Width: w, Height: h, LabelWidth: lw, LabelHeight: n * line}},
+					Edges:  []model.PositionedEdge{{ID: "w1", From: "a", To: "b", Points: []model.Point{{X: wireU, Y: wireTop}, {X: wireU, Y: wireBottom}}}},
+				}
+				placeTitles(context.Background(), model.Down, cfg, pg)
+				return pg.Groups[0].LabelOffset
+			}
+			assert.InDelta(t, w-cfg.TitleInset-lw, offset("G\nH"), 1e-9, "two lines: the right slot")
+			assert.InDelta(t, cfg.TitleInset, offset("G"), 1e-9, "one line: the left slot")
+		})
 	}
 }

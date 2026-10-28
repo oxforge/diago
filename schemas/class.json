@@ -53,7 +53,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Diagram title, rendered as a band above the diagram."
+          "description": "Diagram title, rendered as a band above the diagram. A \\n starts a new line."
         },
         "theme": {
           "type": "string",
@@ -128,7 +128,8 @@
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Title shown at the top of the group. A \\n starts a new line."
         },
         "contains": {
           "items": {
@@ -200,15 +201,16 @@
           "description": "Relation kind. Defaults to association. For inheritance and realization from is the subtype and to is the supertype or interface."
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Text shown beside the relation. A \\n starts a new line."
         },
         "from_card": {
           "type": "string",
-          "description": "Cardinality at the from end. Examples: 1 or 0..*."
+          "description": "Cardinality at the from end. Examples: 1 or 0..*. A \\n starts a new line."
         },
         "to_card": {
           "type": "string",
-          "description": "Cardinality at the to end."
+          "description": "Cardinality at the to end. A \\n starts a new line."
         },
         "directed": {
           "type": "boolean",

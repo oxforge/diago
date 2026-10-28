@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
@@ -51,20 +52,34 @@ func renderCardinalities(e model.PositionedEdge, lf theme.FontStyle, cls, key st
 		if card.lbl == nil || card.lbl.Pos == nil || card.lbl.Text == "" {
 			continue
 		}
-		text := Text{
-			X:                card.lbl.Pos.X,
-			Y:                card.lbl.Pos.Y,
-			Content:          card.lbl.Text,
-			FontFamily:       lf.Family,
-			FontSize:         fmt.Sprintf("%g", lf.Size),
-			FontWeight:       fmt.Sprintf("%d", lf.Weight),
-			Fill:             lf.Color,
-			Anchor:           "middle",
-			DominantBaseline: "central",
-		}
+		text := blockText(card.lbl.Pos.X, card.lbl.Pos.Y, card.lbl.Text, lf)
 		out = append(out, inClass(text, "edge-card-"+card.side+"-"+key, cls, ids))
 	}
 	return out
+}
+
+// blockText is a label in the font lf centered on (x, y), an edge label,
+// a cardinality, an actor's or a message's label or a fragment's guard: one
+// line as it is, or the lines its "\n" break it into, a tspan each, one
+// line height apart, the block centered there as the layout measured it
+// (S10, SQ2).
+func blockText(x, y float64, text string, lf theme.FontStyle) Text {
+	t := Text{
+		X:                x,
+		Y:                y,
+		FontFamily:       lf.Family,
+		FontSize:         fmt.Sprintf("%g", lf.Size),
+		FontWeight:       fmt.Sprintf("%d", lf.Weight),
+		Fill:             lf.Color,
+		Anchor:           "middle",
+		DominantBaseline: "central",
+	}
+	if lines := strings.Split(text, "\n"); len(lines) > 1 {
+		t.Lines, t.LineHeight = lines, font.LineHeight(lf.Size)
+	} else {
+		t.Content = text
+	}
+	return t
 }
 
 // inClass wraps el in a group of class cls, its id claimed from ids, so a
@@ -195,17 +210,7 @@ func renderEdge(e model.PositionedEdge, style theme.EdgeAppearance, sketch bool,
 		} else {
 			lx, ly = edgeLabelPosition(e.Points)
 		}
-		label = Text{
-			X:                lx,
-			Y:                ly,
-			Content:          e.Label,
-			FontFamily:       style.LabelFont.Family,
-			FontSize:         fmt.Sprintf("%g", style.LabelFont.Size),
-			FontWeight:       fmt.Sprintf("%d", style.LabelFont.Weight),
-			Fill:             style.LabelFont.Color,
-			Anchor:           "middle",
-			DominantBaseline: "central",
-		}
+		label = blockText(lx, ly, e.Label, style.LabelFont)
 	}
 
 	return SVGGroup{

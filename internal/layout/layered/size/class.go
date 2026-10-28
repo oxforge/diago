@@ -4,26 +4,40 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
 // classLines composes a record box's lines (S1): the header («stereotype»,
 // then the name with its type parameters), then the attribute and method
 // lines (diff mark, visibility, text, and in cells the " *" or " $"
-// suffix of an abstract or static member).
-func classLines(n model.Node, cells bool) (header, attrs, methods []model.PositionedLine) {
-	m := n.Members
-	if m.Stereotype != "" {
-		header = append(header, model.PositionedLine{Text: "«" + m.Stereotype + "»", Stereotype: true})
+// suffix of an abstract or static member). In cells each part drops the
+// zero-width runes that open it (cells.TrimMarks), which would otherwise
+// mark the «, <, comma or visibility composed before it.
+func classLines(n model.Node, inCells bool) (header, attrs, methods []model.PositionedLine) {
+	part := func(s string) string {
+		if inCells {
+			return cells.TrimMarks(s)
+		}
+		return s
 	}
-	name := n.Label
+	m := n.Members
+	if stereotype := part(m.Stereotype); stereotype != "" {
+		header = append(header, model.PositionedLine{Text: "«" + stereotype + "»", Stereotype: true})
+	}
+	name := part(n.Label)
 	if len(m.TypeParams) > 0 {
-		name += "<" + strings.Join(m.TypeParams, ",") + ">"
+		params := make([]string, len(m.TypeParams))
+		for i, p := range m.TypeParams {
+			params[i] = part(p)
+		}
+		name += "<" + strings.Join(params, ",") + ">"
 	}
 	header = append(header, model.PositionedLine{Text: name, Italic: m.Stereotype == "abstract"})
 	compose := func(mem model.Member) model.PositionedLine {
+		mem.Text = part(mem.Text)
 		text := mem.Line()
-		if cells {
+		if inCells {
 			switch {
 			case mem.Abstract:
 				text += " *"
@@ -51,7 +65,7 @@ func record(n model.Node, o Options) Size {
 	if o.Cells {
 		widest := 0.0
 		for _, l := range all {
-			widest = max(widest, runes(l.Text))
+			widest = max(widest, cellWidth(l.Text))
 		}
 		rows := 2 + len(header)
 		for _, compartment := range [][]model.PositionedLine{attrs, methods} {

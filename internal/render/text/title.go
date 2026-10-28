@@ -2,28 +2,38 @@ package text
 
 import (
 	"strings"
-	"unicode/utf8"
+
+	"github.com/oxforge/diago/internal/cells"
 )
 
-// artWidth is the widest line of art in runes, trailing blanks excluded.
+// artWidth is the widest line of art in display cells, trailing blanks
+// excluded.
 func artWidth(art string) int {
 	width := 0
 	for _, l := range strings.Split(art, "\n") {
-		if n := utf8.RuneCountInString(strings.TrimRight(l, " ")); n > width {
+		if n := cells.Width(strings.TrimRight(l, " ")); n > width {
 			width = n
 		}
 	}
 	return width
 }
 
-// withTitle prepends the title, centered over the art's width, and one
-// blank line. An empty title returns art unchanged. The
-// second return value is the number of lines prepended (0 or 2), which the
-// caller must subtract from its TopRow so grid-row math stays correct.
+// withTitle prepends the title, one row per line, each centered by display
+// width over the art's width, and one blank line, the zero-width runes that
+// open a line dropped (cells.TrimMarks). An empty title returns art
+// unchanged. The second return value is the number of lines prepended (the
+// title's rows plus the blank one, 0 for none), which the caller must
+// subtract from its TopRow so grid-row math stays correct.
 func withTitle(art, title string) (string, int) {
-	if title == "" {
+	if strings.TrimSpace(cells.TrimMarks(title)) == "" {
 		return art, 0
 	}
-	pad := max(0, (artWidth(art)-utf8.RuneCountInString(title))/2)
-	return strings.Repeat(" ", pad) + title + "\n\n" + art, 2
+	lines := strings.Split(title, "\n")
+	width := artWidth(art)
+	var b strings.Builder
+	for _, l := range lines {
+		l = cells.TrimMarks(l)
+		b.WriteString(strings.Repeat(" ", max(0, (width-cells.Width(l))/2)) + l + "\n")
+	}
+	return b.String() + "\n" + art, len(lines) + 1
 }

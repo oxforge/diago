@@ -9,7 +9,8 @@
           "type": "string"
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Text shown in the actor's header box. A \\n starts a new line."
         },
         "color": {
           "type": "string"
@@ -25,7 +26,8 @@
     "FragmentSectionSpec": {
       "properties": {
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "The section's guard, drawn in brackets. A \\n starts a new line."
         },
         "start": {
           "type": "integer"
@@ -83,7 +85,8 @@
           "type": "string"
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Text shown on the message's arrow. A \\n starts a new line."
         },
         "style": {
           "type": "string",
@@ -111,7 +114,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Diagram title, rendered as a band above the diagram."
+          "description": "Diagram title, rendered as a band above the diagram. A \\n starts a new line."
         },
         "actors": {
           "items": {

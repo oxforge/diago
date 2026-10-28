@@ -3,10 +3,13 @@ package layered
 import (
 	"context"
 	"math"
+	"os"
 	"testing"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -207,14 +210,21 @@ func clientServer(dir model.Direction) model.Graph {
 }
 
 func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
-	// flow-client-server under RIGHT and LEFT: "/auth/*" 24 from its own
-	// wire and 3.6 from proxy->assets' would read as that edge's. A label
-	// resolved sits where no other wire lies nearer than its own, beyond
-	// the slack, or falls back, marked unresolved (S10); only
-	// proxy->auth's falls back, so the check covers every other label
+	// flow-client-server under RIGHT and LEFT, proxy->auth labelled
+	// "/oauth/*", a little longer than the example's "/auth/*", so that no
+	// spot beside its own wire is clear: 24 from its own wire and 18.6 from
+	// proxy->assets', it would read as that edge's. A label resolved sits
+	// where no other wire lies nearer than its own, beyond the slack, or
+	// falls back, marked unresolved (S10); only proxy->auth's falls back,
+	// so the check covers every other label
 	for _, dir := range []model.Direction{model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
 			g := clientServer(dir)
+			for i := range g.Edges {
+				if g.Edges[i].ID == "proxy->auth#0" {
+					g.Edges[i].Label = "/oauth/*"
+				}
+			}
 			cfg := screen()
 			pg := lay(t, g, cfg, dir)
 			var unresolved []string
@@ -375,5 +385,86 @@ func TestLayout_TextALabelLeavesAGroupTooNarrowForIt(t *testing.T) {
 				assert.False(t, e.LabelUnresolved, "resolved")
 			})
 		}
+	}
+}
+
+// multiLineLabels is the pipeline's example of a multi-line edge label,
+// laid out under dir: api, labelled "API\nGateway", writes to db along the
+// edge write, labelled "write\norder".
+func multiLineLabels(t *testing.T, dir model.Direction) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("../../pipeline/testdata/multi-line-labels.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	g.Direction = dir
+	return *g
+}
+
+// TestLayout_AMultiLineLabelGetsItsBox: an edge label or a cardinality
+// broken at "\n" is placed as its block of lines (S10): the widest line
+// by one line height per line on screen, by one row per line in text.
+func TestLayout_AMultiLineLabelGetsItsBox(t *testing.T) {
+	cfg := screen()
+	lf := cfg.Size.LabelFont
+	widest := func(lines ...string) float64 {
+		w := 0.0
+		for _, l := range lines {
+			lw, _ := font.MeasureText(l, lf.Size, lf.Family)
+			w = max(w, lw)
+		}
+		return w
+	}
+	t.Run("edge label", func(t *testing.T) {
+		g := multiLineLabels(t, model.Down)
+		e := edge(t, lay(t, g, cfg, model.Down), "write")
+		require.NotNil(t, e.LabelPos)
+		assert.InDelta(t, widest("write", "order"), e.LabelWidth, 1e-9, "the wider line")
+		assert.InDelta(t, 2*font.LineHeight(lf.Size), e.LabelHeight, 1e-9, "two line heights")
+
+		e = edge(t, layText(t, g), "write")
+		require.NotNil(t, e.LabelPos)
+		assert.Equal(t, [2]float64{5 * cellW, 2 * cellH}, [2]float64{e.LabelWidth, e.LabelHeight}, "five cells by two rows")
+	})
+	t.Run("cardinality", func(t *testing.T) {
+		g := model.Graph{Direction: model.Down,
+			Nodes: []model.Node{{ID: "order", Label: "Order", Members: &model.Members{}}, {ID: "item", Label: "Item", Members: &model.Members{}}},
+			Edges: []model.Edge{{ID: "order->item#0", From: "order", To: "item", Relation: model.RelationAssociation, FromCard: "1", ToCard: "0..*\nitems"}},
+		}
+		e := edge(t, lay(t, g, cfg, model.Down), "order->item#0")
+		require.NotNil(t, e.ToCard)
+		assert.InDelta(t, widest("0..*", "items"), e.ToCard.Width, 1e-9, "the wider line")
+		assert.InDelta(t, 2*font.LineHeight(lf.Size), e.ToCard.Height, 1e-9, "two line heights")
+		assert.InDelta(t, font.LineHeight(lf.Size), e.FromCard.Height, 1e-9, "a one-line cardinality, the control")
+
+		e = edge(t, layText(t, g), "order->item#0")
+		require.NotNil(t, e.ToCard)
+		assert.Equal(t, [2]float64{5 * cellW, 2 * cellH}, [2]float64{e.ToCard.Width, e.ToCard.Height}, "five cells by two rows")
+		assert.Equal(t, [2]float64{cellW, cellH}, [2]float64{e.FromCard.Width, e.FromCard.Height}, "one cell by one row, the control")
+	})
+}
+
+// TestLayout_AMultiLineLabelSidewaysReadsHorizontally: under RIGHT and
+// LEFT a label's extents swap in the engine's frame and swap back as the
+// frame turns (S10, S11), so in the output frame a block of lines still
+// reads horizontally: the widest line across, one line height (one row)
+// per line down.
+func TestLayout_AMultiLineLabelSidewaysReadsHorizontally(t *testing.T) {
+	cfg := screen()
+	lf := cfg.Size.LabelFont
+	ow, _ := font.MeasureText("order", lf.Size, lf.Family)
+	ww, _ := font.MeasureText("write", lf.Size, lf.Family)
+	for _, dir := range []model.Direction{model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := multiLineLabels(t, dir)
+			e := edge(t, lay(t, g, cfg, dir), "write")
+			require.NotNil(t, e.LabelPos)
+			assert.InDelta(t, max(ow, ww), e.LabelWidth, 1e-9, "the wider line across")
+			assert.InDelta(t, 2*font.LineHeight(lf.Size), e.LabelHeight, 1e-9, "two line heights down")
+
+			e = edge(t, layText(t, g), "write")
+			require.NotNil(t, e.LabelPos)
+			assert.Equal(t, [2]float64{5 * cellW, 2 * cellH}, [2]float64{e.LabelWidth, e.LabelHeight}, "five columns across, two rows down")
+		})
 	}
 }

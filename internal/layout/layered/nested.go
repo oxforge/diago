@@ -15,19 +15,20 @@ import (
 // nesting is one graph laid out level by level (S9): the root and one
 // level per group, each over its direct children.
 type nesting struct {
-	g      model.Graph
-	cfg    Config
-	dir    model.Direction
-	sizes  []size.Size
-	tree   *nest.Tree
-	levels []*scope           // per container
-	flat   []float64          // per node: its cross-axis position in the whole-graph seed (S9); nil without groups
-	index  map[string]int     // per node id: its index
-	cgs    []congruence       // the congruent sibling groups (S12)
-	copies map[int]copying    // per container whose level copies another's: where from (S12, Rule A)
-	titleW []float64          // per container: the width of the title its box makes room for (S9, S12)
-	prev   *model.LayoutHints // the previous layout's carrier (S13); nil for a fresh layout
-	prevR  map[string]bool    // the edges it reversed that the graph has
+	g          model.Graph
+	cfg        Config
+	dir        model.Direction
+	sizes      []size.Size
+	tree       *nest.Tree
+	levels     []*scope           // per container
+	flat       []float64          // per node: its cross-axis position in the whole-graph seed (S9); nil without groups
+	index      map[string]int     // per node id: its index
+	cgs        []congruence       // the congruent sibling groups (S12)
+	copies     map[int]copying    // per container whose level copies another's: where from (S12, Rule A)
+	titleW     []float64          // per container: the width of the title its box makes room for (S9, S12)
+	titleBelow []float64          // per container: the reach of the title band its box makes room for below TitleMid (S9, S12)
+	prev       *model.LayoutHints // the previous layout's carrier (S13); nil for a fresh layout
+	prevR      map[string]bool    // the edges it reversed that the graph has
 }
 
 // scope is one container's level: its nodes stand for its direct
@@ -89,7 +90,7 @@ func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Co
 		n.build(ctx, c)
 	}
 	n.cgs = n.congruences(ctx)
-	n.titleWidths()
+	n.titleExtents()
 	for _, c := range n.postorder(0, nil) {
 		if err := n.arrange(ctx, c); err != nil {
 			return nil, err

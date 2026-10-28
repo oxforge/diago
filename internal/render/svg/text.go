@@ -3,6 +3,9 @@ package svg
 import (
 	"fmt"
 	"io"
+	"strconv"
+
+	"github.com/oxforge/diago/internal/font"
 )
 
 // Text is an SVG <text> element.
@@ -11,7 +14,7 @@ type Text struct {
 	Class            string   // CSS class; "" = no class attribute
 	Content          string   // single-line text (used when Lines is nil)
 	Lines            []string // multi-line text (takes precedence over Content)
-	LineHeight       float64  // line spacing in px (used with Lines)
+	LineHeight       float64  // line spacing in px (used with Lines); 0 = font.LineHeight of FontSize
 	FontFamily       string
 	FontSize         string // e.g., "14"
 	FontWeight       string // e.g., "500"
@@ -34,12 +37,20 @@ func (t Text) Render(w io.Writer) {
 	fmt.Fprintf(w, `>%s</text>`, escapeXML(t.Content))
 }
 
+// defaultFontSize is the size in px a browser draws text at when nothing
+// sets font-size (CSS's medium).
+const defaultFontSize = 16.0
+
 // renderMultiLine writes a <text> with <tspan> children, vertically centered.
 func (t Text) renderMultiLine(w io.Writer) {
 	nLines := len(t.Lines)
 	lh := t.LineHeight
 	if lh == 0 {
-		lh = 18
+		size, err := strconv.ParseFloat(t.FontSize, 64)
+		if err != nil {
+			size = defaultFontSize
+		}
+		lh = font.LineHeight(size)
 	}
 	// Start Y so the block is vertically centered around t.Y.
 	startY := t.Y - float64(nLines-1)*lh/2
@@ -47,12 +58,10 @@ func (t Text) renderMultiLine(w io.Writer) {
 	fmt.Fprintf(w, `<text x="%s" y="%s"`, ff(t.X), ff(startY))
 	t.writeAttrs(w)
 	io.WriteString(w, ">")
+	// Each line sits at its own absolute y: an empty line's tspan holds no
+	// characters, so a relative dy would not advance for it.
 	for i, line := range t.Lines {
-		if i == 0 {
-			fmt.Fprintf(w, `<tspan x="%s">%s</tspan>`, ff(t.X), escapeXML(line))
-		} else {
-			fmt.Fprintf(w, `<tspan x="%s" dy="%s">%s</tspan>`, ff(t.X), ff(lh), escapeXML(line))
-		}
+		fmt.Fprintf(w, `<tspan x="%s" y="%s">%s</tspan>`, ff(t.X), ff(startY+float64(i)*lh), escapeXML(line))
 	}
 	io.WriteString(w, "</text>")
 }

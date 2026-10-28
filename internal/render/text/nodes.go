@@ -1,10 +1,13 @@
 package text
 
 import (
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
-// drawNode paints the node box: one geometry for every shape, decorated by frame.
+// drawNode paints the node box: one geometry for every shape, decorated by
+// frame. A diamond's middle line drops a zero-width rune that opens it
+// (cells.TrimMarks), which the decoration before it would take.
 func drawNode(g *charGrid, n model.PositionedNode) {
 	left, top := px2col(n.X-n.Width/2), px2row(n.Y-n.Height/2)
 	right, bottom := px2col(n.X+n.Width/2)-1, px2row(n.Y+n.Height/2)-1
@@ -31,7 +34,7 @@ func drawNode(g *charGrid, n model.PositionedNode) {
 		decorated := make([]string, len(lines))
 		for i, l := range lines {
 			if i == mid {
-				decorated[i] = "◇ " + l + " ◇"
+				decorated[i] = "◇ " + cells.TrimMarks(l) + " ◇"
 			} else {
 				decorated[i] = l
 			}

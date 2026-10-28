@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // --- Sequence diagram input model ---
 
 // SequenceDiagram is the input representation of a sequence diagram.
@@ -45,17 +47,36 @@ type Fragment struct {
 // of a frame's header text: ╔══ loop [label] ══╗, ╟╌╌ [label] ╌╌╢.
 const FragmentHeaderMargin = 2
 
-// FragmentHeader is the text text art writes on a frame's top row: the
-// operator, then the first section's guard when it has one.
-func FragmentHeader(t FragmentType, guard string) string {
+// FragmentHeader is the text text art writes for a frame's header, row by
+// row: on its top row the operator, then the first section's guard when it
+// has one. A guard breaks at its "\n" (SQ2.3): its first line stays on the
+// top row, each further one takes a row of its own below it, and the last
+// closes the bracket. Every row ends in a blank, so a frame that fits its
+// rows keeps its right side as far from a further row's text as from the
+// top row's; text art writes a further row without it, over nothing past
+// its text. lead is the text before the guard on the top row: each further
+// row starts lead's width right of where the top row's text starts, in the
+// column of the first line's text.
+func FragmentHeader(t FragmentType, guard string) (rows []string, lead string) {
 	if guard == "" {
-		return " " + t.String() + " "
+		return []string{" " + t.String() + " "}, ""
 	}
-	return " " + t.String() + " [" + guard + "] "
+	return guardRows(" "+t.String()+" [", guard)
 }
 
-// FragmentGuard is the text text art writes on a later section's divider.
-func FragmentGuard(label string) string { return " [" + label + "] " }
+// FragmentGuard is FragmentHeader for a later section's divider: the guard
+// alone.
+func FragmentGuard(label string) (rows []string, lead string) { return guardRows(" [", label) }
+
+// guardRows is lead, the guard, its closing bracket and a blank, broken at
+// the guard's "\n", each row but the last given the blank the last ends in.
+func guardRows(lead, guard string) ([]string, string) {
+	rows := strings.Split(lead+guard+"] ", "\n")
+	for i := range len(rows) - 1 {
+		rows[i] += " "
+	}
+	return rows, lead
+}
 
 // --- Sequence diagram positioned model ---
 
@@ -120,10 +141,10 @@ type PositionedFragment struct {
 type PositionedFragmentSection struct {
 	Label string  `json:"label"`
 	Y     float64 `json:"y"` // Y of the divider line (or top of first section = fragment Y)
-	// LabelX is the left of the guard text ("[label]"), LabelY its
-	// vertical center and LabelWidth its measured width. A screen layout
-	// sets them for a section with a label; text art places its guards
-	// itself and leaves them zero.
+	// LabelX is the left of the guard text ("[label]"), LabelY the
+	// vertical center of its block of lines and LabelWidth its widest
+	// line's measured width. A screen layout sets them for a section with
+	// a label; text art places its guards itself and leaves them zero.
 	LabelX     float64 `json:"labelX,omitempty"`
 	LabelY     float64 `json:"labelY,omitempty"`
 	LabelWidth float64 `json:"labelWidth,omitempty"`

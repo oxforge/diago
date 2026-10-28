@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layout/layered/labels"
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
@@ -52,7 +53,8 @@ func box(n model.PositionedNode) [4]float64 {
 	return [4]float64{n.X - n.Width/2, n.Y - n.Height/2, n.X + n.Width/2, n.Y + n.Height/2}
 }
 
-// band is the height of a titled group's title band under cfg (S9).
+// band is the height of the title band of a group titled in one line
+// under cfg (S9).
 func band(title string, cfg Config) float64 {
 	_, h := size.Title(title, cfg.Size)
 	return cfg.TitleMid + h/2 + cfg.TitleGap
@@ -75,6 +77,81 @@ func TestLayout_AGroupWrapsItsContent(t *testing.T) {
 			w, h := size.Title("Group", screen().Size)
 			assert.Equal(t, [2]float64{w, h}, [2]float64{gr.LabelWidth, gr.LabelHeight}, "the title's extents, in the output frame")
 		})
+	}
+}
+
+// TestLayout_AMultiLineTitleWidensTheBand pins S9's band for a title
+// broken at "\n": its first line centered TitleMid below the group's top
+// side, as a one-line title is, its second below it and TitleGap under
+// that, so the band is TitleMid − lh/2 + 2·lh + TitleGap, lh the group
+// font's line height; the title's extents are the block, its widest line
+// by both lines. On screen and in text, where a line is a row: there the
+// band is the two title rows and the TitleGap row, three rows, and a
+// one-line title's two.
+func TestLayout_AMultiLineTitleWidensTheBand(t *testing.T) {
+	cfg := screen()
+	lh := font.LineHeight(cfg.Size.GroupFont.Size)
+	onScreen := func(title string) (model.PositionedGroup, [4]float64) {
+		pg := lay(t, grouped(graph(t, nil, "a", "x->a"), model.Group{ID: "g", Label: title, Contains: []string{"a"}}), cfg, model.Down)
+		return group(t, pg, "g"), box(positioned(t, pg, "a"))
+	}
+	gr, a := onScreen("Backend\nservices")
+	assert.InDelta(t, cfg.TitleMid-lh/2+2*lh+cfg.TitleGap, a[1]-gr.Y, 1e-9, "the two-line band")
+	backend, _ := font.MeasureText("Backend", cfg.Size.GroupFont.Size, cfg.Size.GroupFont.Family)
+	services, _ := font.MeasureText("services", cfg.Size.GroupFont.Size, cfg.Size.GroupFont.Family)
+	assert.InDelta(t, max(backend, services), gr.LabelWidth, 1e-9, "the widest line")
+	assert.InDelta(t, 2*lh, gr.LabelHeight, 1e-9, "two lines")
+	gr, a = onScreen("Backend")
+	assert.InDelta(t, cfg.TitleMid+lh/2+cfg.TitleGap, a[1]-gr.Y, 1e-9, "the one-line band, the control")
+
+	text := func(title string) float64 {
+		g := grouped(graph(t, nil, "a", "x->a"), model.Group{ID: "g", Label: title, Contains: []string{"a"}})
+		pg, err := Layout(context.Background(), g, TextConfig(model.Down), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(model.Down), Direction: model.Down, EdgeIDs: ids(g), Text: true}) {
+			t.Errorf("text %q: %s %s: %s", title, v.Rule, v.Subject, v.Detail)
+		}
+		gr := group(t, pg, "g")
+		assert.InDelta(t, float64(len(strings.Split(title, "\n")))*cellH, gr.LabelHeight, 1e-9, "%q: a row per line", title)
+		return box(positioned(t, pg, "a"))[1] - gr.Y
+	}
+	assert.InDelta(t, 3*cellH, text("Back\nend"), 1e-9, "text: two title rows and the gap row")
+	assert.InDelta(t, 2*cellH, text("Back"), 1e-9, "text: one title row and the gap row, the control")
+}
+
+// TestLayout_MultiLineTitlesMeetTheContract lays out groups titled in
+// several lines, in every direction and both profiles: nested groups
+// titled in two and three lines, wires entering both and a two-line edge
+// label among them; and congruent zones (S12) whose titles differ in line
+// count, flat and nested. Every title box, from its first line to its
+// last, keeps clear of the wires, nodes and other groups (C13), and of
+// the labels (C14.1), and every copy is the representative's (C17).
+func TestLayout_MultiLineTitlesMeetTheContract(t *testing.T) {
+	nested := grouped(graph(t, nil, "web->api", "api->auth", "api->db:cylinder", "api->q", "q->web"),
+		model.Group{ID: "cloud", Label: "Cloud\nregion eu-west-1", Contains: []string{"db"}, Children: []string{"svc"}, Depth: 1},
+		model.Group{ID: "svc", Label: "Services\n(k8s)\nnamespace prod", Contains: []string{"api", "auth"}, Depth: 2})
+	nested.Edges[1].Label = "verify\ntoken"
+	fixtures := []struct {
+		name string
+		g    model.Graph
+	}{
+		{"nested titles", nested},
+		{"congruent zones", zones(t, "Zone A", "Zone B\nstandby", "Zone C")},
+		{"congruent nested zones", podZones(t, "Pods", "Pods\nstandby\nthird line")},
+	}
+	for _, f := range fixtures {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(f.name+"/"+dir.String(), func(t *testing.T) {
+				g := f.g
+				g.Direction = dir
+				lay(t, g, screen(), dir)
+				pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(dir), Direction: dir, EdgeIDs: ids(g), Text: true}) {
+					t.Errorf("text: %s %s: %s", v.Rule, v.Subject, v.Detail)
+				}
+			})
+		}
 	}
 }
 
@@ -195,7 +272,7 @@ func TestLayout_AWireReachesItsRealNode(t *testing.T) {
 	a, outer := box(positioned(t, pg, "a")), group(t, pg, "outer")
 	in := edge(t, pg, "x->a#0").Points
 	last, before := in[len(in)-1], in[len(in)-2]
-	assert.Equal(t, a[1], last.Y, "on a's top")
+	assert.InDelta(t, a[1], last.Y, 1e-9, "on a's top")
 	assert.Equal(t, last.X, before.X, "a straight last segment")
 	assert.Less(t, before.Y, outer.Y, "which starts above outer")
 	out := edge(t, pg, "a->y#0").Points

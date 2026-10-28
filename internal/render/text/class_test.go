@@ -143,3 +143,13 @@ func TestRender_LegendRows(t *testing.T) {
 	assert.Equal(t, []string{"◆── owns"}, r.Legend)
 	assert.NotContains(t, r.Art, "owns", "the legend is not part of the art")
 }
+
+// A header line is centered by its display width.
+func TestRender_ClassHeaderCentersByDisplayWidth(t *testing.T) {
+	n := classCellNode("a", 0, 0, 10, 3)
+	n.Members = &model.PositionedMembers{Header: []model.PositionedLine{{Text: "数据"}}, HeaderLineHeight: 16, MemberLineHeight: 16}
+	pg := &model.PositionedGraph{Width: 10 * cellW, Height: 3 * cellH, Nodes: []model.PositionedNode{n}}
+	r, err := Render(pg)
+	require.NoError(t, err)
+	assert.Equal(t, "┌────────┐\n│  数据  │\n└────────┘\n", r.Art)
+}

@@ -68,10 +68,11 @@ func TestTextRenderEscaping(t *testing.T) {
 }
 
 // TestTextRender_MultiLine pins a text of two or more lines: one tspan per
-// line, each at the text's x and every one after the first a line height
-// below, the block centered on the text's y (18 px lines when the height
-// is not set), the attributes on the text, and every line escaped. One
-// line is the content alone.
+// line, each at the text's x and its own absolute y, a line height
+// below the one before, the block centered on the text's y (lines at the font's line
+// height when the height is not set, of 16 px text when the size is not
+// either), the attributes on the text, and every line escaped. One line is
+// the content alone.
 func TestTextRender_MultiLine(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -79,9 +80,11 @@ func TestTextRender_MultiLine(t *testing.T) {
 		want string
 	}{
 		{"three lines", Text{X: 10, Y: 50, Lines: []string{"a", "b & c", "<d>"}, LineHeight: 20, Anchor: "middle"},
-			`<text x="10" y="30" text-anchor="middle"><tspan x="10">a</tspan><tspan x="10" dy="20">b &amp; c</tspan><tspan x="10" dy="20">&lt;d&gt;</tspan></text>`},
-		{"two lines, the default height", Text{X: 0, Y: 50, Lines: []string{"a", "b"}},
-			`<text x="0" y="41"><tspan x="0">a</tspan><tspan x="0" dy="18">b</tspan></text>`},
+			`<text x="10" y="30" text-anchor="middle"><tspan x="10" y="30">a</tspan><tspan x="10" y="50">b &amp; c</tspan><tspan x="10" y="70">&lt;d&gt;</tspan></text>`},
+		{"two lines, the font's line height", Text{X: 0, Y: 50, Lines: []string{"a", "b"}, FontSize: "14"},
+			`<text x="0" y="40.9" font-size="14"><tspan x="0" y="40.9">a</tspan><tspan x="0" y="59.1">b</tspan></text>`},
+		{"two lines, no size", Text{X: 0, Y: 50, Lines: []string{"a", "b"}},
+			`<text x="0" y="39.6"><tspan x="0" y="39.6">a</tspan><tspan x="0" y="60.4">b</tspan></text>`},
 		{"one line", Text{X: 5, Y: 6, Lines: []string{"ignored"}, Content: "shown"},
 			`<text x="5" y="6">shown</text>`},
 	} {
@@ -156,4 +159,12 @@ func TestSVGDocRender(t *testing.T) {
 	assert.Contains(t, out, `<marker id="arr"`)
 	assert.Contains(t, out, `<rect`)
 	assert.True(t, strings.HasSuffix(out, `</svg>`), "should end with </svg>")
+}
+
+func TestText_BlankLinesKeepTheirRow(t *testing.T) {
+	out := renderToString(Text{X: 50, Y: 100, Lines: []string{"a", "", "b"}, LineHeight: 20, FontSize: "14"})
+	for _, y := range []string{"80", "100", "120"} {
+		assert.Contains(t, out, `<tspan x="50" y="`+y+`">`, "a tspan sits at y="+y)
+	}
+	assert.NotContains(t, out, "dy=", "no relative offsets: an empty tspan would not advance")
 }

@@ -3,13 +3,15 @@ package text
 import (
 	"strings"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
-// drawClassBox paints a UML record box: the plain frame,
-// header lines centered from the row under the top border, a separator row
-// before each non-empty compartment, member lines at left + 2. Lines are the
-// composed PositionedMembers lines, so suffixes and diff marks are present.
+// drawClassBox paints a UML record box: the plain frame, header lines
+// centered by display width from the row under the top border, a
+// separator row before each non-empty compartment, member lines at
+// left + 2. Lines are the composed PositionedMembers lines, so suffixes
+// and diff marks are present.
 func drawClassBox(g *charGrid, n model.PositionedNode, left, top, w, h int) {
 	g.box(left, top, w, h, nil, boxFrame{})
 	m := n.Members
@@ -19,8 +21,7 @@ func drawClassBox(g *charGrid, n model.PositionedNode, left, top, w, h int) {
 		if row >= bottom {
 			return
 		}
-		rs := []rune(line.Text)
-		g.writeText(left+max(1, (w-len(rs))/2), row, line.Text)
+		g.writeText(left+max(1, (w-cells.Width(line.Text))/2), row, line.Text)
 		row++
 	}
 	for _, comp := range [][]model.PositionedLine{m.Attributes, m.Methods} {
@@ -88,14 +89,15 @@ var legendSamples = map[string]string{
 	"association": "───",
 }
 
-// legendRows renders one "<sample> <label>" row per legend entry.
+// legendRows renders one "<sample> <label>" row per legend entry, the
+// zero-width runes that open a label dropped (cells.TrimMarks).
 func legendRows(entries []model.LegendEntry) []string {
 	if len(entries) == 0 {
 		return nil
 	}
 	rows := make([]string, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, legendSamples[e.Kind]+" "+e.Label)
+		rows = append(rows, legendSamples[e.Kind]+" "+cells.TrimMarks(e.Label))
 	}
 	return rows
 }

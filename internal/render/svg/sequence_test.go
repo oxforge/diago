@@ -3,9 +3,11 @@ package svg
 import (
 	"encoding/xml"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme/themetest"
 	"github.com/stretchr/testify/assert"
@@ -332,4 +334,62 @@ func TestRenderSequence_FragmentTabHoldsItsOperator(t *testing.T) {
 			})
 		}
 	}
+}
+
+// SQ2: an actor's label and a message's label broken at "\n" draw a tspan
+// per line, one line height apart, the block centered where a one-line
+// label sits: an actor's on its box's center, a message's on its arrow's
+// middle over a backing as tall as the block, a self-message's on its
+// loop's middle, right of the loop.
+func TestRenderSequence_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
+	th := themetest.Default()
+	seq := basicSequence()
+	seq.Actors[0].Label = "API\nGateway"
+	seq.Interactions[0].Label = "save\nretry"
+	seq.Interactions = append(seq.Interactions, model.PositionedInteraction{
+		From: "server", To: "server", Label: "check\ncart", Style: model.InteractionSolid, Y: 240, IsSelf: true, FromX: 310, ToX: 310,
+		SelfPoints: []model.Point{{X: 310, Y: 240}, {X: 350, Y: 240}, {X: 350, Y: 270}, {X: 310, Y: 270}},
+	})
+	out := RenderSequence(seq, th)
+	q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
+	actorLH, labelLH := font.LineHeight(th.Actor.Font.Size), font.LineHeight(th.Edge.LabelFont.Size)
+	for _, tc := range []struct {
+		first, second string
+		x, y, lh      float64
+	}{
+		{"API", "Gateway", 90, 40, actorLH},
+		{"save", "retry", 200, 120, labelLH},
+		{"check", "cart", 356, 255, labelLH},
+	} {
+		want := fmt.Sprintf(`<text x="%s" y="%s"[^>]*><tspan x="%s" y="%s">%s</tspan><tspan x="%s" y="%s">%s</tspan></text>`,
+			q(tc.x), q(tc.y-tc.lh/2), q(tc.x), q(tc.y-tc.lh/2), tc.first, q(tc.x), q(tc.y+tc.lh/2), tc.second)
+		assert.Regexp(t, want, out, "%q over %q", tc.first, tc.second)
+	}
+	lw, lh := font.MeasureText("save\nretry", th.Edge.LabelFont.Size, th.Edge.LabelFont.Family)
+	assert.Contains(t, out, fmt.Sprintf(`<rect x="%s" y="%s" width="%s" height="%s"`, ff(200-lw/2-4), ff(120-lh/2-2), ff(lw+8), ff(lh+4)),
+		"the backing spans the block")
+	assert.Regexp(t, `<text x="200" y="180"[^>]*>response</text>`, out, "a one-line message, the control")
+}
+
+// SQ2.3: a guard broken at "\n" draws "[", its lines and "]", a tspan per
+// line from its left, one line height apart, the block centered on the
+// layout's LabelY, so its first line sits half the further lines' height
+// above it.
+func TestRenderSequence_AMultiLineGuardDrawsATspanPerLine(t *testing.T) {
+	th := themetest.Default()
+	seq := basicSequence()
+	seq.Fragments = []model.PositionedFragment{{
+		Type: model.FragmentAlt, X: 30, Y: 90, Width: 380, Height: 120, TabWidth: 40, TabHeight: 24, TabCut: 6,
+		Sections: []model.PositionedFragmentSection{
+			{Label: "valid\ntoken", Y: 90, LabelX: 78, LabelY: 110, LabelWidth: 44},
+			{Label: "late", Y: 150, LabelX: 38, LabelY: 162, LabelWidth: 36},
+		},
+	}}
+	out := RenderSequence(seq, th)
+	q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
+	lh := font.LineHeight(th.Fragment.LabelFont.Size)
+	want := fmt.Sprintf(`<text x="78" y="%s"[^>]* text-anchor="start"[^>]*><tspan x="78" y="%s">\[valid</tspan><tspan x="78" y="%s">token\]</tspan></text>`,
+		q(110-lh/2), q(110-lh/2), q(110+lh/2))
+	assert.Regexp(t, want, out, "[valid over token], from the guard's left")
+	assert.Regexp(t, `<text x="38" y="162"[^>]* text-anchor="start"[^>]*>\[late\]</text>`, out, "a one-line guard, the control")
 }

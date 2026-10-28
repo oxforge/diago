@@ -5,6 +5,7 @@ package sequence
 
 import (
 	"math"
+	"strings"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -207,6 +208,10 @@ func layoutInteractions(
 	// (a frame top or a divider) above that message, so frames opening on
 	// the same message each reserve their room.
 	fragmentSectionStarts := make(map[int]int)
+	// guardRooms sums, at each interaction, the further room the guards of
+	// several lines of the sections starting there take below their lines
+	// (guardRoom).
+	guardRooms := make(map[int]float64)
 	// fragmentEnds counts the fragments whose last section ends at each
 	// interaction: every one of them closes a frame below that message, and
 	// nested frames close on successive rows.
@@ -214,23 +219,33 @@ func layoutInteractions(
 	for _, f := range diagram.Fragments {
 		for _, sec := range f.Sections {
 			fragmentSectionStarts[sec.Start]++
+			guardRooms[sec.Start] += guardRoom(sec.Label, p)
 		}
 		if len(f.Sections) > 0 {
 			fragmentEnds[f.Sections[len(f.Sections)-1].End]++
 		}
 	}
 
+	// A message whose label block reaches past a one-line label's moves
+	// down by its reach above, and the next one by its reach below, so
+	// every block keeps the clearance one-line labels keep (SQ2.2). A
+	// section's first message moves down by the further lines of its
+	// guard, and its line stays (SQ2.3).
 	firstInteractionY := p.TopMargin + maxHeaderH + p.InteractionSpacingY
 	interactionY := make([]float64, len(diagram.Interactions))
 	currentY := firstInteractionY
 	for i, it := range diagram.Interactions {
+		above, below := labelReach(it.Label, p)
 		currentY += float64(fragmentSectionStarts[i]) * p.FragmentHeaderHeight
+		currentY += guardRooms[i]
+		currentY += above
 		interactionY[i] = currentY
 		if it.From == it.To {
 			currentY += p.SelfLoopHeight + p.InteractionSpacingY
 		} else {
 			currentY += p.InteractionSpacingY
 		}
+		currentY += below
 		currentY += float64(fragmentEnds[i]) * p.FragmentFooterHeight
 	}
 
@@ -275,8 +290,9 @@ func layoutInteractions(
 }
 
 // setLineBottoms ends every lifeline BottomMargin below the lowest of the
-// last message (its loop's bottom for a self-message; the first message
-// row when there is none) and every fragment's frame.
+// last message (its loop's bottom for a self-message, and the reach of its
+// label block below a one-line label's; the first message row when there
+// is none) and every fragment's frame.
 func setLineBottoms(
 	diagram model.SequenceDiagram,
 	posActors []model.PositionedActor,
@@ -295,6 +311,8 @@ func setLineBottoms(
 		} else {
 			maxY = last
 		}
+		_, below := labelReach(lastIt.Label, p)
+		maxY += below
 	}
 
 	for _, pf := range posFragments {
@@ -308,4 +326,24 @@ func setLineBottoms(
 	for i := range posActors {
 		posActors[i].LineBottom = lineBottom
 	}
+}
+
+// labelReach is how far a message's label block reaches above and below
+// the block a one-line label makes in its place (SQ2.2): on screen the
+// block is centered on its arrow (a self-message's on its loop's middle),
+// so half its extra height each way; in text art one row per extra line,
+// the extra line of an even count above the wire row. Both are zero for a
+// one-line label.
+func labelReach(label string, p Profile) (above, below float64) {
+	extra := strings.Count(label, "\n")
+	if extra == 0 {
+		return 0, 0
+	}
+	if p.TextMode() {
+		return float64((extra+1)/2) * p.CellH, float64(extra/2) * p.CellH
+	}
+	first, _, _ := strings.Cut(label, "\n")
+	_, h := p.MeasureText(label, p.Fonts.LabelSize, p.Fonts.Family)
+	_, one := p.MeasureText(first, p.Fonts.LabelSize, p.Fonts.Family)
+	return (h - one) / 2, (h - one) / 2
 }

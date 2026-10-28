@@ -16,7 +16,8 @@
           "type": "string"
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Text shown beside the edge. A \\n starts a new line."
         },
         "style": {
           "type": "string",
@@ -59,7 +60,7 @@
         },
         "title": {
           "type": "string",
-          "description": "Diagram title, rendered as a band above the diagram."
+          "description": "Diagram title, rendered as a band above the diagram. A \\n starts a new line."
         },
         "theme": {
           "type": "string",
@@ -122,7 +123,8 @@
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Title shown at the top of the group. A \\n starts a new line."
         },
         "contains": {
           "items": {
@@ -149,7 +151,8 @@
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
-          "type": "string"
+          "type": "string",
+          "description": "Text shown in the node. A \\n starts a new line; without one a long label wraps."
         },
         "shape": {
           "type": "string",

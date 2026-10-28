@@ -5,26 +5,26 @@ import (
 	"context"
 	"math"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
 
-// MeasureFunc measures one line of text in a font: its width and its line
-// height.
-type MeasureFunc func(text string, sizePt float64, family string) (w, h float64)
+// MeasureFunc measures text in a font at a size in px: its width and its
+// height, one line height per line.
+type MeasureFunc func(text string, sizePx float64, family string) (w, h float64)
 
-// Font is a font family and a point size.
+// Font is a font family and a size in px.
 type Font struct {
 	Family string
 	Size   float64
 }
 
 // Options carries S1's values from the Config (S14). With Cells set, every
-// length is in character cells and text is measured in runes; Measure and
-// the fonts are then unused.
+// length is in character cells and text is measured by its terminal
+// display width (cells.Width); Measure and the fonts are then unused.
 type Options struct {
 	Cells            bool
 	Measure          MeasureFunc
@@ -167,10 +167,10 @@ func compact(ctx context.Context, id string, wrapped, words []string, box func([
 }
 
 func cellBox(n model.Node, o Options) Size {
-	lines := wrap(n.Label, o.WrapWidth, runes)
+	lines := wrap(n.Label, o.WrapWidth, cellWidth)
 	widest := 0.0
 	for _, l := range lines {
-		widest = max(widest, runes(l))
+		widest = max(widest, cellWidth(l))
 	}
 	w := widest + 2*o.PadX
 	h := float64(len(lines)) + 2*o.PadY
@@ -196,25 +196,38 @@ func lineList(lines []string, label string) []string {
 	return lines
 }
 
-// Label measures an edge label or a cardinality as one line (S10): in the
-// label font on screen, one cell per rune by one row in cells.
+// Label measures an edge label or a cardinality as the block of lines its
+// "\n" break it into, a blank line included (S10): on screen in the label
+// font, the widest line by one line height per line (Measure's block); in
+// cells, the widest line's display width by one row per line.
 func Label(text string, o Options) (w, h float64) {
 	if o.Cells {
-		return runes(text), 1
+		return cellBlock(text)
 	}
 	return o.Measure(text, o.LabelFont.Size, o.LabelFont.Family)
 }
 
-// Title measures a group title as one line in the group font (S9); in
-// cells, one per rune by one row.
+// Title measures a group title as the block of lines its "\n" break it
+// into, never wrapped (S1, S9): on screen in the group font, the widest
+// line by one line height per line (Measure's block); in cells, the
+// widest line's display width by one row per line.
 func Title(text string, o Options) (w, h float64) {
 	if o.Cells {
-		return runes(text), 1
+		return cellBlock(text)
 	}
 	return o.Measure(text, o.GroupFont.Size, o.GroupFont.Family)
 }
 
-func runes(s string) float64 { return float64(utf8.RuneCountInString(s)) }
+// cellWidth is s's terminal display width in cells (S1 Text box): two for
+// a wide rune, none for a zero-width one.
+func cellWidth(s string) float64 { return float64(cells.Width(s)) }
+
+// cellBlock measures text in cells as the block of lines its "\n" break it
+// into: its widest line's display width by one row per line.
+func cellBlock(text string) (w, h float64) {
+	width, lines := cells.Block(text)
+	return float64(width), float64(lines)
+}
 
 // even rounds a cell count up to an even number, which puts the center on
 // a cell boundary.

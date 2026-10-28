@@ -3,6 +3,8 @@ package text
 import (
 	"slices"
 	"strings"
+
+	"github.com/oxforge/diago/internal/cells"
 )
 
 // Direction flags per cell.
@@ -43,16 +45,25 @@ type boxFrame struct {
 	Top     rune // 0 = '─'; '═' = cylinder cap
 }
 
+// cont is the glyph of the cell right of a wide rune, its continuation:
+// the cell is occupied by that rune (runeAt), and render prints nothing
+// for it, since the rune's own cell prints two terminal columns.
+const cont rune = -1
+
 // charGrid is a character grid with NESW line flags per cell, glyph
 // overrides, and style bits. Lines OR their
 // direction flags into cells so junctions and crossings resolve from the
-// table; glyphs (borders, labels, arrowheads) always win over flags.
+// table; glyphs (borders, labels, arrowheads) always win over flags. Text
+// takes cells by its terminal display width (writeText): a wide rune its
+// own cell and a continuation cell (cont), a zero-width rune none, kept
+// in marks on the cell before it.
 type charGrid struct {
 	cols, rows int
 	flags      []uint8
 	glyphs     []rune
 	style      []uint8
-	frames     []uint8 // per cell, the flags the group frames set, kept once they are drawn (keepFrames); nil before
+	frames     []uint8        // per cell, the flags the group frames set, kept once they are drawn (keepFrames); nil before
+	marks      map[int][]rune // per cell, the zero-width runes printed right after its glyph
 }
 
 func newCharGrid(cols, rows int) *charGrid {
@@ -73,6 +84,9 @@ func (g *charGrid) idx(x, y int) (int, bool) {
 	return y*g.cols + x, true
 }
 
+// hline and vline OR line flags into cells and never change a glyph, so
+// a line through either half of a wide rune leaves it whole: the
+// continuation cell stays its rune's.
 func (g *charGrid) hline(x1, x2, y int, st lineStyle) {
 	lo, hi := x1, x2
 	if lo > hi {
@@ -117,19 +131,50 @@ func (g *charGrid) vline(y1, y2, x int, st lineStyle) {
 	}
 }
 
+// setGlyph writes r, a rune one cell wide, into cell (x, y); text goes
+// through writeText. The zero-width runes on the cell go, and when the
+// cell held either half of a wide rune, the other half becomes a space.
 func (g *charGrid) setGlyph(x, y int, r rune) {
 	if i, ok := g.idx(x, y); ok {
+		g.release(i)
 		g.glyphs[i] = r
 	}
 }
 
+// release readies cell i for a new glyph: it drops the zero-width runes
+// on it, and clears the other half of a wide rune it holds half of to a
+// space. A continuation never opens a row, and one always follows its
+// rune, so the halves are i-1 and i, or i and i+1.
+func (g *charGrid) release(i int) {
+	delete(g.marks, i)
+	switch {
+	case g.glyphs[i] == cont:
+		g.glyphs[i-1] = ' '
+		delete(g.marks, i-1)
+	case (i+1)%g.cols != 0 && g.glyphs[i+1] == cont:
+		g.glyphs[i+1] = ' '
+	}
+}
+
+// glyphAt is cell (x, y)'s glyph, 0 for none; a continuation cell's is
+// its wide rune.
 func (g *charGrid) glyphAt(x, y int) rune {
 	if i, ok := g.idx(x, y); ok {
-		return g.glyphs[i]
+		return g.resolve(i)
 	}
 	return 0
 }
 
+// resolve is cell i's glyph, its wide rune's for a continuation cell.
+func (g *charGrid) resolve(i int) rune {
+	if g.glyphs[i] == cont {
+		return g.glyphs[i-1]
+	}
+	return g.glyphs[i]
+}
+
+// isEmpty reports whether cell (x, y) is on the grid and holds no ink: a
+// continuation cell holds its wide rune's.
 func (g *charGrid) isEmpty(x, y int) bool {
 	i, ok := g.idx(x, y)
 	return ok && g.glyphs[i] == 0 && g.flags[i] == 0
@@ -142,26 +187,87 @@ func (g *charGrid) keepFrames() { g.frames = slices.Clone(g.flags) }
 // frameSide reports whether the only ink in cell (x, y) is a group
 // frame's vertical side, which crosses a label's row: no glyph, and the
 // frame's own flags, north and south, with nothing drawn into the cell
-// since (S10 Text cells).
+// since (S10 Text cells). A continuation cell holds its wide rune, so it
+// is never only a side.
 func (g *charGrid) frameSide(x, y int) bool {
 	i, ok := g.idx(x, y)
 	return ok && g.frames != nil && g.glyphs[i] == 0 && g.frames[i] == flagN|flagS && g.flags[i] == flagN|flagS
 }
 
-func (g *charGrid) writeText(x, y int, s string) {
-	for i, r := range []rune(s) {
-		g.setGlyph(x+i, y, r)
-	}
+// writeText writes s along row y from column x, each rune in as many
+// cells as its display width (writeIn), and returns the cells s takes. A
+// wide rune whose right half would leave the grid is a space.
+func (g *charGrid) writeText(x, y int, s string) int {
+	return g.writeIn(x, y, s, 0, g.cols-1)
 }
 
-// runeAt resolves one cell exactly as String does.
+// writeIn writes s along row y from column x into the columns lo to hi
+// only. A rune takes as many cells as its display width: a wide rune its
+// cell and a continuation cell. A rune with a cell outside lo to hi is
+// not written, and its cells inside become spaces, so a wide rune is
+// never split. A zero-width rune goes with the rune before it in s, onto
+// that rune's cell; with none before it in s, or when that rune was not
+// written, it is dropped. Returns the cells s takes from x.
+func (g *charGrid) writeIn(x, y int, s string, lo, hi int) int {
+	lo, hi = max(lo, 0), min(hi, g.cols-1)
+	cx, base := x, -1 // base: the cell of the last rune written, -1 for none
+	for _, r := range s {
+		w := cells.RuneWidth(r)
+		if w == 0 {
+			if base >= 0 {
+				if g.marks == nil {
+					g.marks = map[int][]rune{}
+				}
+				g.marks[base] = append(g.marks[base], r)
+			}
+			continue
+		}
+		base = -1
+		if i, ok := g.idx(cx, y); ok && cx >= lo && cx+w-1 <= hi {
+			g.setGlyph(cx, y, r)
+			if w == 2 {
+				g.setGlyph(cx+1, y, cont)
+			}
+			base = i
+		} else {
+			for c := max(cx, lo); c <= min(cx+w-1, hi); c++ {
+				g.setGlyph(c, y, ' ')
+			}
+		}
+		cx += w
+	}
+	return cx - x
+}
+
+// fit cuts s to room cells when it is wider: it keeps the runes that end
+// within room, so a wide rune is never split, and pads the cut with
+// spaces to room cells.
+func fit(s string, room int) string {
+	if cells.Width(s) <= room {
+		return s
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		w := cells.RuneWidth(r)
+		if n+w > room {
+			break
+		}
+		b.WriteRune(r)
+		n += w
+	}
+	return b.String() + strings.Repeat(" ", room-n)
+}
+
+// runeAt resolves one cell exactly as String does; a continuation cell
+// resolves to its wide rune.
 func (g *charGrid) runeAt(x, y int) rune {
 	i, ok := g.idx(x, y)
 	if !ok {
 		return ' '
 	}
-	if g.glyphs[i] != 0 {
-		return g.glyphs[i]
+	if r := g.resolve(i); r != 0 {
+		return r
 	}
 	f := g.flags[i]
 	ch := lineChars[f&15]
@@ -177,7 +283,9 @@ func (g *charGrid) runeAt(x, y int) rune {
 
 // box draws a filled node box: border glyphs by frame, interior cleared
 // with spaces, label lines block-centered with row 1 as the ceiling so a
-// too-tall block clips at the borders instead of overwriting them.
+// too-tall block clips at the borders instead of overwriting them. Each
+// line is centered by its display width, and one wider than the interior
+// is cut to it (fit), never splitting a wide rune.
 func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
 	tl, tr, bl, br := '┌', '┐', '└', '┘'
 	top := '─'
@@ -220,22 +328,23 @@ func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
 		if row >= bottom {
 			break
 		}
-		rs := []rune(line)
-		if len(rs) > w-2 {
-			rs = rs[:max(0, w-2)]
-		}
-		start := x + max(1, (w-len(rs))/2)
-		g.writeText(start, row, string(rs))
+		line = fit(line, max(0, w-2))
+		g.writeText(x+max(1, (w-cells.Width(line))/2), row, line)
 	}
 }
 
 // frame draws a group frame: sides as solid line flags (so wires can punch
 // through and resolve to junctions), corners and the embedded title as
-// glyphs (which always win), its first rune in column at, a blank on
-// either side. The title is truncated to the room right of its column, so
-// it stops two columns short of the right border regardless of at; for the
-// default column (three columns in) that is the frame's own width minus
-// six. The interior is untouched.
+// glyphs (which always win). The title's lines, broken at "\n", start in
+// column at, the first on the top side and each further one on the row
+// below the one before, inside the frame (C13), each with a blank on
+// either side and a zero-width rune that opens it dropped (cells.TrimMarks)
+// rather than put on the blank; a blank line writes nothing, and a line
+// that would reach the bottom side is not written. Each line is truncated
+// to the room right of its column, in cells and never splitting a wide
+// rune (fit), so it stops two columns short of the right border
+// regardless of at; for the default column (three columns in) that is the
+// frame's own width minus six. The rest of the interior is untouched.
 func (g *charGrid) frame(x, y, w, h int, title string, at int) {
 	right, bottom := x+w-1, y+h-1
 	g.hline(x, right, y, styleSolid)
@@ -246,19 +355,24 @@ func (g *charGrid) frame(x, y, w, h int, title string, at int) {
 	g.setGlyph(right, y, '┐')
 	g.setGlyph(x, bottom, '└')
 	g.setGlyph(right, bottom, '┘')
-	if title != "" {
-		rs := []rune(title)
-		room := max(0, x+w-3-at)
-		if len(rs) > room {
-			rs = rs[:room]
+	if title == "" {
+		return
+	}
+	for i, line := range strings.Split(title, "\n") {
+		row := y + i
+		if i > 0 && row >= bottom {
+			break
 		}
-		g.writeText(at-1, y, " "+string(rs)+" ")
+		if line = cells.TrimMarks(line); line != "" {
+			g.writeText(at-1, row, " "+fit(line, max(0, x+w-3-at))+" ")
+		}
 	}
 }
 
 // String resolves every cell (glyph wins, then junction table, then styled
-// substitute for pure runs), right-trims rows, drops leading and trailing
-// blank rows, and ends with exactly one newline.
+// substitute for pure runs), each followed by its zero-width runes and a
+// continuation cell printing nothing, right-trims rows, drops leading and
+// trailing blank rows, and ends with exactly one newline.
 func (g *charGrid) String() string {
 	art, _ := g.render()
 	return art
@@ -271,7 +385,14 @@ func (g *charGrid) render() (string, int) {
 	for y := 0; y < g.rows; y++ {
 		var sb strings.Builder
 		for x := 0; x < g.cols; x++ {
+			i := y*g.cols + x
+			if g.glyphs[i] == cont {
+				continue
+			}
 			sb.WriteRune(g.runeAt(x, y))
+			for _, m := range g.marks[i] {
+				sb.WriteRune(m)
+			}
 		}
 		lines = append(lines, strings.TrimRight(sb.String(), " "))
 	}

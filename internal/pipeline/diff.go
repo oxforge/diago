@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/diff"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
@@ -138,7 +140,7 @@ func parseDiffInputs(before, after []byte) (diffInputs, error) {
 func layoutFlowDiff(ctx context.Context, u diff.UnionGraph, before, after *model.Graph, th theme.Theme, text bool) (*model.PositionedGraph, *model.LayoutHints, error) {
 	union := u.Graph
 	if text {
-		union = diff.StampLabels(u)
+		union = diff.StampLabels(unmarkedGraph(u))
 	}
 	basePG, err := layoutWith(ctx, *before, th, text, nil)
 	if err != nil {
@@ -198,6 +200,44 @@ func statusClass(u diff.UnionGraph) func(kind, id string) string {
 	}
 }
 
+// unmarkedGraph is u with the zero-width runes that open a node or group
+// label dropped (cells.TrimMarks): the text diff writes each label after
+// its status prefix (diff.StampLabels), whose blank they would mark.
+func unmarkedGraph(u diff.UnionGraph) diff.UnionGraph {
+	u.Graph.Nodes = slices.Clone(u.Graph.Nodes)
+	for i := range u.Graph.Nodes {
+		u.Graph.Nodes[i].Label = cells.TrimMarks(u.Graph.Nodes[i].Label)
+	}
+	u.Graph.Groups = slices.Clone(u.Graph.Groups)
+	for i := range u.Graph.Groups {
+		u.Graph.Groups[i].Label = cells.TrimMarks(u.Graph.Groups[i].Label)
+	}
+	return u
+}
+
+// unmarkedSequence is unmarkedGraph for a sequence union: actor and
+// message labels and section guards (diff.StampSequenceLabels).
+func unmarkedSequence(u diff.UnionSequence) diff.UnionSequence {
+	d := &u.Diagram
+	d.Actors = slices.Clone(d.Actors)
+	for i := range d.Actors {
+		d.Actors[i].Label = cells.TrimMarks(d.Actors[i].Label)
+	}
+	d.Interactions = slices.Clone(d.Interactions)
+	for i := range d.Interactions {
+		d.Interactions[i].Label = cells.TrimMarks(d.Interactions[i].Label)
+	}
+	d.Fragments = slices.Clone(d.Fragments)
+	for i := range d.Fragments {
+		f := &d.Fragments[i]
+		f.Sections = slices.Clone(f.Sections)
+		for k := range f.Sections {
+			f.Sections[k].Label = cells.TrimMarks(f.Sections[k].Label)
+		}
+	}
+	return u
+}
+
 // layoutSequenceDiff lays the union out with the activation mask: under the
 // text profile on the stamped copy (so boxes and rows fit the prefixes), or
 // under the theme's screen profile.
@@ -205,7 +245,7 @@ func layoutSequenceDiff(u diff.UnionSequence, th theme.Theme, text bool) *model.
 	opts := seqlayout.LayoutOptions{InactiveInteractions: u.Removed}
 	if text {
 		p := seqlayout.TextProfile()
-		ps := seqlayout.LayoutWithOptions(diff.StampSequenceLabels(u), p, opts)
+		ps := seqlayout.LayoutWithOptions(diff.StampSequenceLabels(unmarkedSequence(u)), p, opts)
 		seqlayout.NormalizeSequenceWithProfile(ps, p)
 		return ps
 	}

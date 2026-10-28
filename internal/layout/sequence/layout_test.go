@@ -3,10 +3,13 @@ package sequence_test
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/oxforge/diago/internal/cells"
+	"github.com/oxforge/diago/internal/font"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
@@ -426,9 +429,16 @@ func messageLabelBox(it model.PositionedInteraction, p seqlayout.Profile) (box, 
 }
 
 // nestTop is how far below an outer frame's line an inner frame's top must
-// sit: the outer's header row and a gap on screen, one row in text art.
-func nestTop(p seqlayout.Profile, outer model.PositionedFragment) float64 {
-	return max(p.FragmentPaddingY, outer.TabHeight+p.FragmentGuardGap)
+// sit: the outer's header row and a gap on screen, one row in text art,
+// and below them the further lines of the guard of the outer's section
+// opening on that line (SQ2.3).
+func nestTop(p seqlayout.Profile, outer model.PositionedFragment, section int) float64 {
+	extra := float64(strings.Count(outer.Sections[section].Label, "\n"))
+	lh := p.CellH
+	if !p.TextMode() {
+		lh = font.LineHeight(p.Fonts.FragLabelSize)
+	}
+	return max(p.FragmentPaddingY, outer.TabHeight+p.FragmentGuardGap) + extra*lh
 }
 
 const reproSpec = `{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"s","label":"Shop"},{"id":"w","label":"Warehouse"}],
@@ -446,32 +456,41 @@ const headerSpec = `{"type":"sequence","actors":[{"id":"u","label":"User"},{"id"
 "fragments":[{"type":"alt","over":["w","a"],"sections":[{"label":"accepted","start":1,"end":2},{"label":"invalid cart","start":3,"end":4},{"start":5,"end":5}]},
 {"type":"opt","over":["w","a"],"sections":[{"label":"created","start":2,"end":2}]}]}`
 
+// multiHeaderSpec is headerSpec with guards of two and three lines.
+var multiHeaderSpec = strings.NewReplacer(`"accepted"`, `"accepted\nby the API"`, `"invalid cart"`, `"invalid\ncart\nitems"`,
+	`"created"`, `"created\nnow"`).Replace(headerSpec)
+
 // A section's line (the frame top or its divider) sits at least
 // SectionTopInset above the section's first message, and that message's
-// label clears the section's guard and the operator tab.
+// label clears the section's guard, of one line or several, and the
+// operator tab.
 func TestLayoutFragment_SectionHeaderClearsItsFirstMessage(t *testing.T) {
 	p := seqlayout.ScreenProfile(fragFonts)
-	ps := layOut(t, headerSpec, p)
-	starts := [][]int{{1, 3, 5}, {2}}
-	require.Len(t, ps.Fragments, len(starts))
-	for fi, f := range ps.Fragments {
-		require.Len(t, f.Sections, len(starts[fi]))
-		assert.Positive(t, f.TabWidth, "fragment %d has a tab", fi)
-		assert.Positive(t, f.TabHeight, "fragment %d has a tab", fi)
-		for k, s := range f.Sections {
-			m := ps.Interactions[starts[fi][k]]
-			assert.GreaterOrEqual(t, m.Y-s.Y, p.SectionTopInset,
-				"fragment %d section %d: first message at %g, line at %g", fi, k, m.Y, s.Y)
-			lb, ok := messageLabelBox(m, p)
-			require.True(t, ok)
-			if k == 0 {
-				assert.False(t, lb.intersects(tabBox(f)), "fragment %d: the tab %+v meets the label %+v of %q", fi, tabBox(f), lb, m.Label)
+	for name, spec := range map[string]string{"one-line guards": headerSpec, "multi-line guards": multiHeaderSpec} {
+		t.Run(name, func(t *testing.T) {
+			ps := layOut(t, spec, p)
+			starts := [][]int{{1, 3, 5}, {2}}
+			require.Len(t, ps.Fragments, len(starts))
+			for fi, f := range ps.Fragments {
+				require.Len(t, f.Sections, len(starts[fi]))
+				assert.Positive(t, f.TabWidth, "fragment %d has a tab", fi)
+				assert.Positive(t, f.TabHeight, "fragment %d has a tab", fi)
+				for k, s := range f.Sections {
+					m := ps.Interactions[starts[fi][k]]
+					assert.GreaterOrEqual(t, m.Y-s.Y, p.SectionTopInset,
+						"fragment %d section %d: first message at %g, line at %g", fi, k, m.Y, s.Y)
+					lb, ok := messageLabelBox(m, p)
+					require.True(t, ok)
+					if k == 0 {
+						assert.False(t, lb.intersects(tabBox(f)), "fragment %d: the tab %+v meets the label %+v of %q", fi, tabBox(f), lb, m.Label)
+					}
+					if s.Label != "" {
+						assert.Positive(t, s.LabelWidth, "fragment %d section %d guard width", fi, k)
+						assert.False(t, lb.intersects(guardBox(s, p)), "fragment %d section %d: the guard %+v meets the label %+v of %q", fi, k, guardBox(s, p), lb, m.Label)
+					}
+				}
 			}
-			if s.Label != "" {
-				assert.Positive(t, s.LabelWidth, "fragment %d section %d guard width", fi, k)
-				assert.False(t, lb.intersects(guardBox(s, p)), "fragment %d section %d: the guard %+v meets the label %+v of %q", fi, k, guardBox(s, p), lb, m.Label)
-			}
-		}
+		})
 	}
 }
 
@@ -569,6 +588,11 @@ var nestedCases = []nestedCase{
 		"interactions":[{"from":"a","to":"b","label":"one"},{"from":"b","to":"a","label":"two"},{"from":"a","to":"b","label":"three"},{"from":"b","to":"a","label":"four"}],
 		"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"ok","start":0,"end":1},{"label":"retry","start":2,"end":3}]},
 		{"type":"opt","over":["a","b"],"sections":[{"label":"again","start":2,"end":3}]}]}`, 0, 1, 1},
+	{"two frames starting on the same message, with two-line guards", multiNestedSpec, 0, 1, -1},
+	{"an opt starting the outer's second section, with two-line guards", `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],
+		"interactions":[{"from":"a","to":"b","label":"one"},{"from":"b","to":"a","label":"two"},{"from":"a","to":"b","label":"three"},{"from":"b","to":"a","label":"four"}],
+		"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"ok\nnow","start":0,"end":1},{"label":"retry\nlater","start":2,"end":3}]},
+		{"type":"opt","over":["a","b"],"sections":[{"label":"again\nonce","start":2,"end":3}]}]}`, 0, 1, 1},
 }
 
 // An outer frame contains each inner frame with FragmentPaddingX left and
@@ -587,10 +611,10 @@ func TestLayoutFragment_NestedFrameIsInsetInItsParent(t *testing.T) {
 				assert.GreaterOrEqual(t, ib.x0-ob.x0, p.FragmentPaddingX-eps, "left inset: outer %+v inner %+v", ob, ib)
 				assert.GreaterOrEqual(t, ob.x1-ib.x1, p.FragmentPaddingX-eps, "right inset: outer %+v inner %+v", ob, ib)
 				assert.GreaterOrEqual(t, ob.y1-ib.y1, p.FragmentPaddingY-eps, "bottom inset: outer %+v inner %+v", ob, ib)
-				assert.GreaterOrEqual(t, ib.y0-ob.y0, nestTop(p, outer)-eps, "top inset: outer %+v inner %+v", ob, ib)
+				assert.GreaterOrEqual(t, ib.y0-ob.y0, nestTop(p, outer, 0)-eps, "top inset: outer %+v inner %+v", ob, ib)
 				if c.divider >= 0 {
 					d := outer.Sections[c.divider]
-					assert.GreaterOrEqual(t, ib.y0-d.Y, nestTop(p, outer)-eps, "the divider at %g sits above the inner top %g", d.Y, ib.y0)
+					assert.GreaterOrEqual(t, ib.y0-d.Y, nestTop(p, outer, c.divider)-eps, "the divider at %g sits above the inner top %g", d.Y, ib.y0)
 				}
 				if np.name == "screen" {
 					assert.False(t, tabBox(outer).intersects(ib), "the outer's tab meets the inner frame")
@@ -626,7 +650,8 @@ func TestLayoutFragment_FramesOpeningTogetherEachGetHeaderRoom(t *testing.T) {
 // lifeline the frame spans; the first guard sits right of the tab.
 func TestLayoutFragment_HeaderSitsLeftOfTheLeftmostSpannedLifeline(t *testing.T) {
 	p := seqlayout.ScreenProfile(fragFonts)
-	for name, spec := range map[string]string{"repro": reproSpec, "header": headerSpec, "self": selfSpec, "nested": nestedCases[1].spec} {
+	for name, spec := range map[string]string{"repro": reproSpec, "header": headerSpec, "self": selfSpec, "nested": nestedCases[1].spec,
+		"multi-line header": multiHeaderSpec, "multi-line nested": multiNestedSpec, "multi-line guards": multiGuardSpec(12)} {
 		t.Run(name, func(t *testing.T) {
 			ps := layOut(t, spec, p)
 			for fi, f := range ps.Fragments {
@@ -818,11 +843,14 @@ func deepSpec() string {
 }
 
 // textFrameSpecs are the specs the text-art frame rules (SQ1) are checked
-// on: the frame cases above, deepSpec and guardSpec's sweep.
+// on: the frame cases above, deepSpec, and guardSpec's and multiGuardSpec's
+// sweeps.
 func textFrameSpecs() map[string]string {
-	specs := map[string]string{"showcase": showcaseSpec, "self": selfSpec, "nested": nestedCases[0].spec, "header": headerSpec, "deep": deepSpec()}
+	specs := map[string]string{"showcase": showcaseSpec, "self": selfSpec, "nested": nestedCases[0].spec, "header": headerSpec, "deep": deepSpec(),
+		"multi-line nested": multiNestedSpec}
 	for n := 0; n <= 40; n++ {
 		specs[fmt.Sprintf("guard %d", n)] = guardSpec(n)
+		specs[fmt.Sprintf("multi-line guard %d", n)] = multiGuardSpec(n)
 	}
 	return specs
 }
@@ -871,23 +899,38 @@ func TestLayoutFragment_TextFrameLeftSideKeepsSevenColumnsFromItsFirstLifeline(t
 	}
 }
 
-// SQ1.2: a text frame is at least as wide as its header rows: both corners,
-// two border runes on each side, and its top row's or a divider's text.
+// SQ1.2, SQ2.3: a text frame is at least as wide as its header rows: both
+// corners, two border runes on each side, and its top row's or a divider's
+// text, and each further row of a guard of several lines, which starts in
+// the column of the first line's text.
 func TestLayoutFragment_TextFrameFitsItsHeaderRows(t *testing.T) {
 	p := seqlayout.TextProfile()
 	for name, spec := range textFrameSpecs() {
 		t.Run(name, func(t *testing.T) {
 			ps := layOut(t, spec, p)
 			for fi, f := range ps.Fragments {
-				rows := []string{model.FragmentHeader(f.Type, f.Sections[0].Label)}
+				type header struct {
+					rows []string
+					lead string
+				}
+				var headers []header
+				rows, lead := model.FragmentHeader(f.Type, f.Sections[0].Label)
+				headers = append(headers, header{rows, lead})
 				for _, s := range f.Sections[1:] {
 					if s.Label != "" {
-						rows = append(rows, model.FragmentGuard(s.Label))
+						rows, lead := model.FragmentGuard(s.Label)
+						headers = append(headers, header{rows, lead})
 					}
 				}
-				for _, r := range rows {
-					need := float64(len([]rune(r))+2*(1+model.FragmentHeaderMargin)) * p.CellW
-					assert.GreaterOrEqual(t, f.Width, need, "fragment %d (%s): %q", fi, f.Type, r)
+				for _, h := range headers {
+					for i, r := range h.rows {
+						w := cells.Width(r)
+						if i > 0 {
+							w += cells.Width(h.lead)
+						}
+						need := float64(w+2*(1+model.FragmentHeaderMargin)) * p.CellW
+						assert.GreaterOrEqual(t, f.Width, need, "fragment %d (%s): row %d %q", fi, f.Type, i, r)
+					}
 				}
 			}
 		})
@@ -895,7 +938,8 @@ func TestLayoutFragment_TextFrameFitsItsHeaderRows(t *testing.T) {
 }
 
 // SQ1.3: text art never moves the actors for a frame's header: the
-// lifelines stand where they do with no guard, whatever the guards' length.
+// lifelines stand where they do with no guard, whatever the guards' length
+// or line count.
 func TestLayoutFragment_TextHeadersNeverMoveTheActors(t *testing.T) {
 	p := seqlayout.TextProfile()
 	lines := func(ps *model.PositionedSequence) []float64 {
@@ -908,5 +952,221 @@ func TestLayoutFragment_TextHeadersNeverMoveTheActors(t *testing.T) {
 	want := lines(layOut(t, guardSpec(0), p))
 	for n := 1; n <= 40; n++ {
 		assert.Equal(t, want, lines(layOut(t, guardSpec(n), p)), "guards of %d and %d runes", n, 2*n)
+		assert.Equal(t, want, lines(layOut(t, multiGuardSpec(n), p)), "guards of two lines, the second of %d and %d runes", n, 2*n)
 	}
 }
+
+// --- Text blocks: multi-line actors and messages (SQ2) ---
+
+// SQ2.1: an actor's header box is its label's block plus the actor
+// padding, and every header takes the tallest one's height, so every
+// lifeline starts level and the footers, drawn at the headers' height,
+// match.
+func TestLayout_ActorHeadersShareTheTallestHeight(t *testing.T) {
+	const spec = `{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"g","label":"API\nGateway"}],
+"interactions":[{"from":"c","to":"g","label":"call"}]}`
+	for _, np := range screenAndText() {
+		t.Run(np.name, func(t *testing.T) {
+			p := np.p
+			header := func(label string) float64 {
+				_, h := p.MeasureText(label, p.Fonts.HeaderSize, p.Fonts.Family)
+				return max(h+2*p.ActorPaddingY, p.ActorMinHeight)
+			}
+			want := header("API\nGateway")
+			require.Greater(t, want, header("Client"), "the two-line header is the taller one")
+			ps := layOut(t, spec, p)
+			for _, a := range ps.Actors {
+				assert.InDelta(t, want, a.BoxH, 1e-9, "%s's header takes the two-line header's height", a.ID)
+				assert.InDelta(t, ps.Actors[0].LineTop, a.LineTop, 1e-9, "%s's lifeline starts level", a.ID)
+			}
+		})
+	}
+}
+
+// blockSpec is three messages between two actors, the first and the last
+// labelled label and the middle one "reply"; the first and the last are
+// self-messages on a when self, and when framed an alt holds the first two
+// in one section and the last in another.
+func blockSpec(label string, self, framed bool) string {
+	end := "b"
+	if self {
+		end = "a"
+	}
+	s := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[` +
+		`{"from":"a","to":"` + end + `","label":"` + label + `"},{"from":"b","to":"a","label":"reply"},` +
+		`{"from":"a","to":"` + end + `","label":"` + label + `"}]`
+	if framed {
+		s += `,"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"first","start":0,"end":1},{"label":"then","start":2,"end":2}]}]`
+	}
+	return s + "}"
+}
+
+// labelBlock is the top and the bottom of a message's label block as SQ2.2
+// places it: on screen centered on the arrow, or on a self-message's loop's
+// middle; in text one row per line, centered on that row, the extra line
+// above it for an even count.
+func labelBlock(it model.PositionedInteraction, p seqlayout.Profile) (top, bottom float64) {
+	mid := it.Y
+	if it.IsSelf {
+		mid = (it.SelfPoints[0].Y + it.SelfPoints[2].Y) / 2
+	}
+	if p.TextMode() {
+		n := strings.Count(it.Label, "\n") + 1
+		return mid - float64(n/2)*p.CellH, mid + float64((n-1)/2+1)*p.CellH
+	}
+	_, h := p.MeasureText(it.Label, p.Fonts.LabelSize, p.Fonts.Family)
+	return mid - h/2, mid + h/2
+}
+
+// clearances lists, top to bottom, the room between consecutive things a
+// message's label block keeps clear of: the header boxes' bottom, every
+// label block, every section's line (the frame's top or a divider), every
+// frame's bottom line and the lifelines' bottom. In text art a frame's
+// line takes its row.
+func clearances(ps *model.PositionedSequence, p seqlayout.Profile) []float64 {
+	type span struct{ top, bottom float64 }
+	row := 0.0
+	if p.TextMode() {
+		row = p.CellH
+	}
+	spans := []span{{ps.Actors[0].LineTop, ps.Actors[0].LineTop}, {ps.Actors[0].LineBottom, ps.Actors[0].LineBottom}}
+	for _, it := range ps.Interactions {
+		top, bottom := labelBlock(it, p)
+		spans = append(spans, span{top, bottom})
+	}
+	for _, f := range ps.Fragments {
+		for _, s := range f.Sections {
+			spans = append(spans, span{s.Y, s.Y + row})
+		}
+		spans = append(spans, span{f.Y + f.Height, f.Y + f.Height + row})
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].top < spans[j].top })
+	gaps := make([]float64, len(spans)-1)
+	for i := range gaps {
+		gaps[i] = spans[i+1].top - spans[i].bottom
+	}
+	return gaps
+}
+
+// SQ2.2: a step grows so that a multi-line message's label block keeps
+// from its neighbors (the headers, the other messages' blocks, a frame's
+// lines, the lifelines' end) the clearance a one-line label keeps there.
+// On screen the block is centered on its arrow, so the step before it and
+// the step after it each grow by half the extra height; in text art by
+// one row per extra line on the side the block extends to, the extra line
+// of an even count above.
+func TestLayout_AMultiLineMessageMakesRoom(t *testing.T) {
+	for _, np := range screenAndText() {
+		p := np.p
+		for _, n := range []int{2, 3, 4} {
+			for _, self := range []bool{false, true} {
+				for _, framed := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%d lines/self=%v/framed=%v", np.name, n, self, framed), func(t *testing.T) {
+						ps := layOut(t, blockSpec(strings.Repeat(`line\n`, n-1)+"line", self, framed), p)
+						ctl := layOut(t, blockSpec("line", self, framed), p)
+						assert.InDeltaSlice(t, clearances(ctl, p), clearances(ps, p), 1e-9,
+							"every block keeps the clearance a one-line label keeps")
+
+						above, below := 0.0, 0.0
+						if p.TextMode() {
+							above, below = float64(n/2)*p.CellH, float64((n-1)/2)*p.CellH
+						} else {
+							_, h := p.MeasureText(strings.Repeat("line\n", n-1)+"line", p.Fonts.LabelSize, p.Fonts.Family)
+							_, h1 := p.MeasureText("line", p.Fonts.LabelSize, p.Fonts.Family)
+							above, below = (h-h1)/2, (h-h1)/2
+						}
+						require.Positive(t, above, "the block extends above its row")
+						steps := func(ps *model.PositionedSequence) []float64 {
+							its := ps.Interactions
+							return []float64{its[0].Y - ps.Actors[0].LineTop, its[1].Y - its[0].Y, its[2].Y - its[1].Y, ps.Actors[0].LineBottom - its[2].Y}
+						}
+						got, want := steps(ps), steps(ctl)
+						for i, grow := range []float64{above, below, above, below} {
+							assert.InDelta(t, want[i]+grow, got[i], 1e-9, "step %d grows by %g", i, grow)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// --- Text blocks: multi-line guards (SQ2.3) ---
+
+// guardedSpec is three messages between two actors and an alt holding the
+// last two, the first section guarded first and the second second.
+func guardedSpec(first, second string) string {
+	return `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],` +
+		`"interactions":[{"from":"a","to":"b","label":"login"},{"from":"b","to":"a","label":"token"},{"from":"b","to":"a","label":"retry"}],` +
+		`"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"` + first + `","start":1,"end":1},{"label":"` + second + `","start":2,"end":2}]}]}`
+}
+
+// SQ2.3: a guard of several lines puts its section's first message one
+// line height lower per extra line (one row in text art) than a one-line
+// guard does, and everything after it too, while the line it hangs from,
+// the frame's top or a divider, stays where it was: the room grows under
+// the line. The operator tab stays one line tall, and on screen the
+// guard's first line sits where the one-line guard sits.
+func TestLayout_AMultiLineGuardPushesItsSection(t *testing.T) {
+	for _, np := range screenAndText() {
+		p := np.p
+		lh := p.CellH
+		if !p.TextMode() {
+			lh = font.LineHeight(p.Fonts.FragLabelSize)
+		}
+		for _, tc := range []struct {
+			name, first, second string
+			section, extra      int // the multi-line section, and its extra lines
+		}{
+			{"first section, two lines", `valid\ntoken`, "expired", 0, 1},
+			{"first section, three lines", `valid\nsigned\ntoken`, "expired", 0, 2},
+			{"later section, two lines", "valid", `expired\ntoken`, 1, 1},
+		} {
+			t.Run(np.name+"/"+tc.name, func(t *testing.T) {
+				one := func(s string) string { l, _, _ := strings.Cut(s, `\n`); return l }
+				ps := layOut(t, guardedSpec(tc.first, tc.second), p)
+				ctl := layOut(t, guardedSpec(one(tc.first), one(tc.second)), p)
+				f, cf := ps.Fragments[0], ctl.Fragments[0]
+				grow := float64(tc.extra) * lh
+
+				assert.InDelta(t, cf.TabHeight, f.TabHeight, 1e-9, "the tab stays one line tall")
+				assert.InDelta(t, ctl.Interactions[0].Y, ps.Interactions[0].Y, 1e-9, "the message before the frame stays")
+				for k := range f.Sections {
+					want := cf.Sections[k].Y
+					if k > tc.section {
+						want += grow
+					}
+					assert.InDelta(t, want, f.Sections[k].Y, 1e-9, "section %d's line", k)
+				}
+				for i := 1; i < len(ps.Interactions); i++ {
+					want := ctl.Interactions[i].Y
+					if i > tc.section {
+						want += grow
+					}
+					assert.InDelta(t, want, ps.Interactions[i].Y, 1e-9, "message %d", i)
+				}
+				assert.InDelta(t, cf.Y+cf.Height+grow, f.Y+f.Height, 1e-9, "the frame's bottom moves down with its content")
+				if !p.TextMode() {
+					s, cs := f.Sections[tc.section], cf.Sections[tc.section]
+					assert.InDelta(t, cs.LabelY, s.LabelY-grow/2, 1e-9, "the guard's first line sits where the one-line guard sits")
+				}
+			})
+		}
+	}
+}
+
+// multiGuardSpec is guardSpec with guards of two lines, "g" over n runes
+// and "h" over 2n: as n grows the further rows outgrow the span.
+func multiGuardSpec(n int) string {
+	guard := strings.Repeat("x", n)
+	return `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],` +
+		`"interactions":[{"from":"a","to":"b","label":"go"},{"from":"b","to":"a","label":"back"},{"from":"b","to":"c","label":"on"}],` +
+		`"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"g\n` + guard + `","start":0,"end":0},{"label":"h\n` + guard + guard + `","start":1,"end":1}]}]}`
+}
+
+// multiNestedSpec is two frames opening on the same message, both with a
+// guard of two lines.
+const multiNestedSpec = `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],
+"interactions":[{"from":"a","to":"b","label":"hello"},{"from":"a","to":"b","label":"one"},{"from":"b","to":"a","label":"two"},{"from":"a","to":"b","label":"three"}],
+"fragments":[{"type":"loop","over":["a","b"],"sections":[{"label":"each\nitem","start":1,"end":3}]},
+{"type":"opt","over":["a","b"],"sections":[{"label":"first\nonly","start":1,"end":2}]}]}`

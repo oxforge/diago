@@ -1,6 +1,7 @@
 package sequence
 
 import (
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 )
@@ -9,7 +10,7 @@ import (
 // reads. ScreenProfile is the screen configuration, in px; TextProfile is the
 // cell-multiple configuration for text art.
 type Profile struct {
-	MeasureText func(text string, sizePt float64, family string) (w, h float64)
+	MeasureText func(text string, sizePx float64, family string) (w, h float64)
 	Fonts       LayoutFonts
 
 	ActorPaddingX, ActorPaddingY  float64
@@ -81,9 +82,9 @@ func ScreenProfile(fonts LayoutFonts) Profile {
 	}
 }
 
-// TextProfile is the text art configuration: rune measurement and cell
-// multiples everywhere, so every lifeline, header edge, message row,
-// activation and fragment edge lies on the 8 × 16 px cell grid.
+// TextProfile is the text art configuration: display-width measurement
+// and cell multiples everywhere, so every lifeline, header edge, message
+// row, activation and fragment edge lies on the 8 × 16 px cell grid.
 func TextProfile() Profile {
 	return Profile{
 		MeasureText:           runeMeasure,
@@ -115,26 +116,10 @@ func TextProfile() Profile {
 	}
 }
 
-// runeMeasure is the text profile's measure: one cell per rune and one row
-// per line, in px, whatever the font family and size; the widest line sets
-// the width.
+// runeMeasure is the text profile's measure: a line's terminal display
+// width in cells (cells.Width) and one row per line, in px, whatever the
+// font family and size; the widest line sets the width.
 func runeMeasure(text string, _ float64, _ string) (float64, float64) {
-	widest := 0
-	lines := 1
-	cur := 0
-	for _, r := range text {
-		if r == '\n' {
-			lines++
-			if cur > widest {
-				widest = cur
-			}
-			cur = 0
-			continue
-		}
-		cur++
-	}
-	if cur > widest {
-		widest = cur
-	}
+	widest, lines := cells.Block(text)
 	return float64(widest) * model.TextCellW, float64(lines) * model.TextCellH
 }

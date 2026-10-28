@@ -2,6 +2,7 @@ package svg
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/theme"
@@ -26,7 +27,9 @@ func titleBand(title string, f theme.FontStyle) (height, width float64) {
 	}
 	size := f.Size + titleSizeDelta
 	w, _ := font.MeasureText(title, size, f.Family)
-	return size + titleBandPad, w + titleSidePad
+	// One line keeps size + pad; each further line adds a line height.
+	extra := float64(strings.Count(title, "\n")) * font.LineHeight(size)
+	return size + titleBandPad + extra, w + titleSidePad
 }
 
 // withTitleBand inserts the title element after the background rect
@@ -46,6 +49,9 @@ func withTitleBand(children []Element, title string, w, band float64, f theme.Fo
 		Fill:             f.Color,
 		Anchor:           "middle",
 		DominantBaseline: "middle",
+	}
+	if lines := strings.Split(title, "\n"); len(lines) > 1 {
+		label.Lines, label.LineHeight, label.Content = lines, font.LineHeight(f.Size+titleSizeDelta), ""
 	}
 	content := SVGGroup{Transform: fmt.Sprintf("translate(0,%s)", ff(band)), Children: children[1:]}
 	return []Element{children[0], label, content}

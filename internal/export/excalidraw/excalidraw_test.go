@@ -347,6 +347,35 @@ func TestGroupTitleAtItsOffset(t *testing.T) {
 	}
 }
 
+// TestGroupTitle_ATwoLineTitle: a group title broken at "\n" reaches its
+// text element with the "\n", the element and its backing 20 px tall per
+// line; placed, its first line keeps the one-line title's middle, 16 px
+// below the group's top, and left to the renderer the block ends where
+// the group starts.
+func TestGroupTitle_ATwoLineTitle(t *testing.T) {
+	export := func(offset float64) (backing, label *testElement) {
+		pg := &model.PositionedGraph{
+			Groups: []model.PositionedGroup{
+				{ID: "g1", Label: "Group\none", X: 10, Y: 10, Width: 200, Height: 100, Depth: 1,
+					LabelWidth: 50, LabelHeight: 30, LabelOffset: offset},
+			},
+		}
+		data, err := Export(pg, themetest.Default())
+		require.NoError(t, err)
+		els := parseDoc(t, data).Elements
+		return findElement(els, groupBackingID("g1")), findElement(els, groupLabelID("g1"))
+	}
+	b, l := export(120)
+	require.NotNil(t, l)
+	require.NotNil(t, b)
+	assert.Equal(t, "Group\none", l.Text, "the title keeps its \\n")
+	assert.Equal(t, [4]float64{130, 16, 50, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "the placed title: two 20 px lines, the first centered 16 px below the top")
+	assert.Equal(t, [2]float64{16, 40}, [2]float64{b.Y, b.Height}, "its backing")
+	b, l = export(0)
+	assert.Equal(t, [4]float64{10, -30, 200, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "the default slot, above the group")
+	assert.Equal(t, [2]float64{-30, 40}, [2]float64{b.Y, b.Height}, "its backing")
+}
+
 // TestGroupTitleInFront pins the title layer (C13): a group's label
 // follows every arrow, right after a backing rectangle in the canvas
 // background, 4 px wider than the title on each side, that gaps an arrow
@@ -647,4 +676,26 @@ func TestExport_EveryElementIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	assert.ElementsMatch(t, []string{"e:0->1#0", "e:loop"}, arrows[shapeID("0")])
 	assert.ElementsMatch(t, []string{"e:0->1#0", "e#1"}, arrows[shapeID("1")])
 	assert.ElementsMatch(t, []string{"e#1"}, arrows[shapeID("edge_0")])
+}
+
+func TestEdgeLabel_ATwoLineLabelKeepsItsNewline(t *testing.T) {
+	lp := model.Point{X: 100, Y: 135}
+	pg := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			{ID: "a", Label: "A", Shape: model.ShapeRect, X: 100, Y: 50, Width: 80, Height: 40},
+			{ID: "b", Label: "B", Shape: model.ShapeRect, X: 100, Y: 200, Width: 80, Height: 40},
+		},
+		Edges: []model.PositionedEdge{{
+			From: "a", To: "b", Label: "first\nsecond",
+			Style: model.EdgeSolid, Direction: model.EdgeForward,
+			Points:   []model.Point{{X: 100, Y: 70}, {X: 100, Y: 180}},
+			LabelPos: &lp, LabelWidth: 60, LabelHeight: 34,
+		}},
+	}
+	data, err := Export(pg, themetest.Default())
+	require.NoError(t, err)
+	l := findElement(parseDoc(t, data).Elements, "le#0")
+	require.NotNil(t, l)
+	assert.Equal(t, "first\nsecond", l.Text)
+	assert.Equal(t, [4]float64{70, 115, 60, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "two 20 px lines, centered on the label position")
 }

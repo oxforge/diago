@@ -286,3 +286,34 @@ func TestRenderDiff_ClassTextMarksAndFooter(t *testing.T) {
 		"changed: class Fine, removed attribute - amount: Money",
 	}, strings.Split(strings.TrimRight(legend, "\n"), "\n"))
 }
+
+// A text diff writes an element's label after its status prefix; a
+// zero-width rune that opens the label is dropped there, never put on the
+// prefix's blank. The check reads the art, above the change list.
+func TestRenderDiff_TextDropsALeadingMarkAfterTheStatusPrefix(t *testing.T) {
+	const mark = "\u0301"
+	t.Run("flow", func(t *testing.T) {
+		before := []byte(`{"type":"flow","nodes":[{"id":"a","label":"A"}],"groups":[{"id":"g","label":"G","contains":["a"]}]}`)
+		after := []byte(`{"type":"flow","nodes":[{"id":"a","label":"A"},{"id":"b","label":"` + mark + `db"}],` +
+			`"edges":[{"from":"a","to":"b"}],"groups":[{"id":"g","label":"G","contains":["a"]},{"id":"h","label":"` + mark + `store","contains":["b"]}]}`)
+		out, err := RenderDiff(context.Background(), before, after, DiffOptions{Format: "text"})
+		require.NoError(t, err)
+		art, _, _ := strings.Cut(string(out), "\n\n")
+		assert.Contains(t, art, "+ db", art)
+		assert.Contains(t, art, "+ store", art)
+		assert.NotContains(t, art, mark)
+	})
+	t.Run("sequence", func(t *testing.T) {
+		before := []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"hi"}]}`)
+		after := []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"` + mark + `svc"}],` +
+			`"interactions":[{"from":"a","to":"b","label":"hi"},{"from":"b","to":"c","label":"` + mark + `call"}],` +
+			`"fragments":[{"type":"opt","over":["b","c"],"sections":[{"label":"` + mark + `ok","start":1,"end":1}]}]}`)
+		out, err := RenderDiff(context.Background(), before, after, DiffOptions{Format: "text"})
+		require.NoError(t, err)
+		art, _, _ := strings.Cut(string(out), "\n\n")
+		assert.Contains(t, art, "+ svc", art)
+		assert.Contains(t, art, "+ call", art)
+		assert.Contains(t, art, "[+ ok]", art)
+		assert.NotContains(t, art, mark)
+	})
+}

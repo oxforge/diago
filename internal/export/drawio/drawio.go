@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
@@ -167,10 +168,11 @@ func buildGroupCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, 
 // buildTitleCells appends each titled group's title as a text cell after
 // every edge, so that draw.io draws it in front of them (C13): where the
 // layout placed it, LabelOffset from the group's left side or 8 px in when
-// the layout left it to the renderer, centered 16 px below the group's top
-// side, on a background in the swimlane header's fill that gaps an edge
-// under it. The cell sits on the page, not in the swimlane, so dragging
-// the group by hand leaves its title behind.
+// the layout left it to the renderer, its first line centered 16 px below
+// the group's top side and its other lines, kept in the value with its
+// "\n", below it, on a background in the swimlane header's fill that gaps
+// an edge under it. The cell sits on the page, not in the swimlane, so
+// dragging the group by hand leaves its title behind.
 func buildTitleCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) []mxCell {
 	const titleMid = 16.0
 	for _, g := range pg.Groups {
@@ -200,7 +202,7 @@ func buildTitleCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) 
 			Parent: layerCell,
 			Geometry: &mxGeometry{
 				X:      round(g.X + at),
-				Y:      round(g.Y + titleMid - g.LabelHeight/2),
+				Y:      round(g.Y + titleMid - g.LabelHeight/float64(strings.Count(g.Label, "\n")+1)/2),
 				Width:  round(g.LabelWidth),
 				Height: round(g.LabelHeight),
 				As:     "geometry",

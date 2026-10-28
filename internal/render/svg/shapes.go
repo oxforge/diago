@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
@@ -36,7 +37,7 @@ func nodeLabelAt(node model.PositionedNode, style theme.NodeStyle, y float64) Te
 		t.Content = node.Lines[0]
 	default:
 		t.Lines = node.Lines
-		t.LineHeight = style.Font.Size * 1.3
+		t.LineHeight = font.LineHeight(style.Font.Size)
 	}
 	return t
 }

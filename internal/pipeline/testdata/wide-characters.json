@@ -1,0 +1,10 @@
+{
+  "type": "flow",
+  "nodes": [
+    {"id": "db", "label": "数据库服务"},
+    {"id": "app", "label": "App Server"}
+  ],
+  "edges": [
+    {"from": "app", "to": "db", "label": "SQL"}
+  ]
+}

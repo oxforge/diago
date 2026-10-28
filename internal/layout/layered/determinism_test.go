@@ -194,8 +194,9 @@ func TestArrange_DeterministicPackedParts(t *testing.T) {
 }
 
 // dependencyGraph is the dependency-graph example in direction dir:
-// under RIGHT, S8's give-way moves pkg-0a's exit to pkg-1b past its exit to
-// pkg-1f, and the face's ports then take their positions in their order.
+// under RIGHT, at dependencyConfig's node font, S8's give-way moves pkg-0a's
+// exit to pkg-1b past its exit to pkg-1f, and the face's ports then take
+// their positions in their order.
 func dependencyGraph(t *testing.T, dir model.Direction) model.Graph {
 	g := graph(t, map[string]string{
 		"l0n0": "pkg-0a", "l0n1": "pkg-0b", "l0n2": "pkg-0c", "l0n3": "pkg-0d", "l1n0": "pkg-1a", "l1n1": "pkg-1b",
@@ -214,6 +215,16 @@ func dependencyGraph(t *testing.T, dir model.Direction) model.Graph {
 	return g
 }
 
+// dependencyConfig is the screen profile with an 18 px node font, at which
+// dependencyGraph's one-line boxes stand 47.4 px tall across the flow
+// under RIGHT and pkg-0a's exit to pkg-1b gives way past its exit to
+// pkg-1f; at 14 px, 42.2 px boxes, no port gives way past another.
+func dependencyConfig() Config {
+	cfg := screen()
+	cfg.Size.NodeFont.Size = 18
+	return cfg
+}
+
 // TestArrange_DeterministicPortOrder is C1 for S8's port give-way: a spot
 // that passes no other end of the node wins over an earlier one that
 // does, in the order the spots are tried, and when every clear spot
@@ -224,7 +235,7 @@ func dependencyGraph(t *testing.T, dir model.Direction) model.Graph {
 // DOWN, in both profiles.
 func TestArrange_DeterministicPortOrder(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
-	_, err := Arrange(ctx, dependencyGraph(t, model.Right), screen())
+	_, err := Arrange(ctx, dependencyGraph(t, model.Right), dependencyConfig())
 	require.NoError(t, err)
 	reordered := 0.0
 	for _, entry := range layoutdbgtest.Records(t, buf) {
@@ -237,7 +248,7 @@ func TestArrange_DeterministicPortOrder(t *testing.T) {
 	for _, dir := range []model.Direction{model.Right, model.Down} {
 		for _, text := range []bool{false, true} {
 			g := dependencyGraph(t, dir)
-			cfg := screen()
+			cfg := dependencyConfig()
 			if text {
 				cfg = TextConfig(dir)
 			}

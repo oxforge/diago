@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -302,12 +303,9 @@ func TestRender_GroupTitleAtItsOffset(t *testing.T) {
 // side, so a wire under it shows a gap and a wire beside it does not.
 func TestRender_GroupTitleInFront(t *testing.T) {
 	th := themetest.Default()
-	// A layout measures the title at the theme's size read as points
-	// (the layered engine's size stage, S1); the
-	// renderer draws it at that many px, three quarters as wide.
-	measured, _ := font.MeasureText("Backend", th.Group.LabelFont.Size, th.Group.LabelFont.Family)
-	drawn, _ := font.MeasureText("Backend", th.Group.LabelFont.Size*72/96, th.Group.LabelFont.Family)
-	require.Greater(t, measured-drawn, 8.0, "the backing's pad would not hide the difference")
+	// The title as drawn, at the theme's size in px, as the layout
+	// measures it (the layered engine's size stage, S1).
+	drawn, _ := font.MeasureText("Backend", th.Group.LabelFont.Size, th.Group.LabelFont.Family)
 	g := &model.PositionedGraph{
 		Width: 400, Height: 300,
 		Nodes: []model.PositionedNode{
@@ -317,7 +315,7 @@ func TestRender_GroupTitleInFront(t *testing.T) {
 		Edges: []model.PositionedEdge{{ID: "A->B#0", From: "A", To: "B", Label: "call",
 			Points: []model.Point{{X: 100, Y: 35}, {X: 100, Y: 100}}, LabelPos: &model.Point{X: 130, Y: 80}, LabelWidth: 24, LabelHeight: 14}},
 		Groups: []model.PositionedGroup{
-			{ID: "g1", Label: "Backend", X: 60, Y: 50, Width: 180, Height: 130, Depth: 1, LabelWidth: measured, LabelHeight: 14, LabelBlocked: true},
+			{ID: "g1", Label: "Backend", X: 60, Y: 50, Width: 180, Height: 130, Depth: 1, LabelWidth: drawn, LabelHeight: 14, LabelBlocked: true},
 		},
 	}
 	out := Render(g, th)
@@ -357,4 +355,55 @@ func TestRender_EdgeElementIDsUnique(t *testing.T) {
 	out := Render(g, themetest.Default())
 	assert.Contains(t, out, `id="edge-A-B"`)
 	assert.Contains(t, out, `id="edge-A-B-1"`)
+}
+
+// An edge label or a cardinality broken at "\n" draws one tspan per line,
+// each centered on the box's x, one line height apart, the block centered
+// on the box's center; a one-line label stays a plain text element.
+func TestRender_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
+	th := themetest.Default()
+	lh := font.LineHeight(th.Edge.LabelFont.Size)
+	g := twoNodeGraph()
+	e := &g.Edges[0]
+	e.Label, e.LabelPos = "call\nreply", &model.Point{X: 130, Y: 140}
+	e.FromCard = &model.EndLabel{Text: "0..1\nopt", Pos: &model.Point{X: 112, Y: 120}}
+	e.ToCard = &model.EndLabel{Text: "1", Pos: &model.Point{X: 112, Y: 160}}
+	out := Render(g, th)
+	for _, tc := range []struct {
+		first, second string
+		at            model.Point
+	}{{"call", "reply", *e.LabelPos}, {"0..1", "opt", *e.FromCard.Pos}} {
+		q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
+		want := fmt.Sprintf(`y="%s"[^>]*><tspan x="%s" y="%s">%s</tspan><tspan x="%s" y="%s">%s</tspan></text>`,
+			q(tc.at.Y-lh/2), q(tc.at.X), q(tc.at.Y-lh/2), regexp.QuoteMeta(tc.first), q(tc.at.X), q(tc.at.Y+lh/2), regexp.QuoteMeta(tc.second))
+		assert.Regexp(t, want, out, "%q and %q", tc.first, tc.second)
+	}
+	assert.Regexp(t, `<text x="112" y="160"[^>]*>1</text>`, out, "a one-line cardinality, the control")
+}
+
+// A group title broken at "\n" draws its first line where a one-line
+// title sits, 16 px below the group's top side, and its second one line
+// height below it, both from the title's left end; its backing spans the
+// whole block, from half a line above the first line's middle, as wide as
+// the widest line drawn plus its pads.
+func TestRender_AMultiLineGroupTitle(t *testing.T) {
+	th := themetest.Default()
+	lf := th.Group.LabelFont
+	lh := font.LineHeight(lf.Size)
+	drawn, h := font.MeasureText("Backend\nservices", lf.Size, lf.Family)
+	g := &model.PositionedGraph{
+		Width: 400, Height: 300,
+		Groups: []model.PositionedGroup{
+			{ID: "g1", Label: "Backend\nservices", X: 60, Y: 50, Width: 180, Height: 130, Depth: 1, LabelWidth: drawn, LabelHeight: h, LabelOffset: 20},
+		},
+	}
+	out := Render(g, th)
+	want := fmt.Sprintf(`<text x="80" y="66"[^>]*><tspan x="80" y="%s">Backend</tspan><tspan x="80" y="%s">services</tspan></text>`,
+		"66", regexp.QuoteMeta(ff(66+lh)))
+	assert.Regexp(t, want, out, "the first line 16 px below the top side, the second a line height below it")
+	backing := fmt.Sprintf(`<rect class="backing" x="76" y="%s" width="%s" height="%s"`, ff(66-lh/2), ff(drawn+8), ff(h))
+	assert.Contains(t, out, backing, "the backing over the block")
+
+	g.Groups[0].Label, g.Groups[0].LabelHeight = "Backend", lh
+	assert.Regexp(t, `<text x="80" y="66"[^>]*>Backend</text>`, Render(g, th), "a one-line title, the control")
 }

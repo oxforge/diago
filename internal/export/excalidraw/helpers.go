@@ -2,6 +2,7 @@ package excalidraw
 
 import (
 	"math"
+	"strings"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -65,15 +66,21 @@ func arrowheadEnd(d model.EdgeDirection) *string {
 
 // edgeLabelPos returns the position for an edge label (top-left).
 func edgeLabelPos(e model.PositionedEdge) (float64, float64) {
+	h := edgeLabelHeight(e)
 	if e.LabelPos != nil {
-		return e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2
+		return e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - h/2
 	}
 	// Fallback: midpoint of the edge polyline.
 	if len(e.Points) >= 2 {
 		mid := len(e.Points) / 2
-		return e.Points[mid].X - e.LabelWidth/2, e.Points[mid].Y - e.LabelHeight/2
+		return e.Points[mid].X - e.LabelWidth/2, e.Points[mid].Y - h/2
 	}
 	return 0, 0
+}
+
+// edgeLabelHeight is the label's height as Excalidraw draws it: 20 px a line.
+func edgeLabelHeight(e model.PositionedEdge) float64 {
+	return float64(20 * (strings.Count(e.Label, "\n") + 1))
 }
 
 // round rounds to 1 decimal place.

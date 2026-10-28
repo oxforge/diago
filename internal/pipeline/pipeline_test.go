@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
@@ -654,13 +656,13 @@ func TestRenderWithOptions_SketchCarriesNoFilter(t *testing.T) {
 	}
 }
 
-// Control characters print as escapes: an edge label's newline stays on its
+// Control characters print as escapes: an edge label's tab stays on its
 // row in text art, and a node label's bell leaves the SVG well-formed.
 func TestRenderWithOptions_ControlCharactersPrintAsEscapes(t *testing.T) {
-	spec := []byte(`{"type":"flow","direction":"RIGHT","nodes":[{"id":"a","label":"A \u0007 bell"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"b","label":"two\nlines"}]}`)
+	spec := []byte(`{"type":"flow","direction":"RIGHT","nodes":[{"id":"a","label":"A \u0007 bell"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"b","label":"two\tcells"}]}`)
 	art, err := RenderWithOptions(context.Background(), spec, Options{Format: "text"})
 	require.NoError(t, err)
-	assert.Contains(t, string(art), `two\nlines`, "the edge label prints its newline as an escape, on one row")
+	assert.Contains(t, string(art), `two\tcells`, "the edge label prints its tab as an escape, on one row")
 
 	svg, err := RenderWithOptions(context.Background(), spec, Options{})
 	require.NoError(t, err)
@@ -749,4 +751,174 @@ func TestRenderDiff_EdgeLabelIDsAreUnique(t *testing.T) {
 func renderSVG(ctx context.Context, input []byte, theme string) (string, error) {
 	out, err := RenderWithOptions(ctx, input, Options{Theme: theme})
 	return string(out), err
+}
+
+// A wide character takes two cells in text art: testdata/wide-characters.json
+// labels the node db 数据库服务, five East Asian wide characters a terminal
+// draws two columns each, and the label row's right side stands under the
+// box's top-right corner, in terminal columns. The control is the ASCII node
+// App Server.
+func TestRender_AWideCharacterTakesTwoCellsInTextArt(t *testing.T) {
+	out, err := RenderWithOptions(context.Background(), example(t, "wide-characters.json"), Options{Format: "text"})
+	require.NoError(t, err)
+	art := strings.Split(string(out), "\n")
+	for _, label := range []string{"App Server", "数据库服务"} {
+		t.Run(label, func(t *testing.T) {
+			for i := 1; i < len(art); i++ {
+				if !strings.Contains(art[i], label) {
+					continue
+				}
+				top, row := art[i-1], art[i]
+				corner, side := strings.LastIndex(top, "┐"), strings.LastIndex(row, "│")
+				require.True(t, corner >= 0 && side >= 0, "no box around %q: %q over %q", label, top, row)
+				assert.Equal(t, cells.Width(top[:corner]), cells.Width(row[:side]),
+					"the top-right corner and the right side of the %q row, in terminal columns:\n%s", label, out)
+				return
+			}
+			t.Fatalf("%q is not drawn:\n%s", label, out)
+		})
+	}
+}
+
+// TestRender_ABlankLabelIsNoLabel: an edge label or a group title of
+// newlines alone, or of a lone combining mark, draws nothing, so the
+// schema reads it as none: in every direction, on screen and in text
+// art, the render breaks no contract rule (no title without extents, C13)
+// and reports no label it could not place (text-label-dropped).
+func TestRender_ABlankLabelIsNoLabel(t *testing.T) {
+	const spec = `{"type":"flow","direction":%q,"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],
+"edges":[{"from":"a","to":"b","label":"\n"},{"from":"b","to":"c","label":"\u0301"}],
+"groups":[{"id":"g","label":"\n","contains":["a","b"]},{"id":"h","label":"\u0301","contains":["c"]}]}`
+	for _, dir := range []string{"DOWN", "UP", "RIGHT", "LEFT"} {
+		for _, format := range []string{"svg", "text"} {
+			t.Run(dir+"/"+format, func(t *testing.T) {
+				ctx, buf := layoutdbgtest.Capture()
+				var advs []schema.Advisory
+				_, err := RenderWithOptions(ctx, []byte(fmt.Sprintf(spec, dir)), Options{Format: format, Advisories: &advs})
+				require.NoError(t, err)
+				var violations []string
+				for l := range strings.SplitSeq(buf.String(), "\n") {
+					if strings.Contains(l, `"decision":"contract_violation"`) {
+						violations = append(violations, l)
+					}
+				}
+				assert.Empty(t, violations, "contract violations")
+				assert.Empty(t, advs, "advisories")
+			})
+		}
+	}
+}
+
+// stackedArt reports whether art draws first on one row and second on the
+// next, their centers at most one terminal column apart, as a node's
+// two-line label is drawn.
+func stackedArt(art []string, first, second string) (bool, string) {
+	for i := 0; i+1 < len(art); i++ {
+		a := strings.Index(art[i], first)
+		if a < 0 {
+			continue
+		}
+		b := strings.Index(art[i+1], second)
+		if b < 0 {
+			return false, fmt.Sprintf("%q is on row %d, %q not on the next: %q", first, i, second, art[i+1])
+		}
+		// centers doubled, so a half column stays whole
+		ca := 2*cells.Width(art[i][:a]) + cells.Width(first)
+		cb := 2*cells.Width(art[i+1][:b]) + cells.Width(second)
+		return ca-cb <= 2 && cb-ca <= 2, fmt.Sprintf("%q centered at column %.1f, %q below it at column %.1f", first, float64(ca)/2, second, float64(cb)/2)
+	}
+	return false, fmt.Sprintf("%q is not drawn", first)
+}
+
+// stackedSVG reports whether svg draws first and second as the two lines
+// of one text element: a tspan each, the second one line below the first,
+// both centered on the same x.
+func stackedSVG(svg, first, second string) (bool, string) {
+	re := regexp.MustCompile(`<tspan x="([^"]*)" y="[^"]*">` + regexp.QuoteMeta(first) + `</tspan><tspan x="([^"]*)" y="[^"]*">` + regexp.QuoteMeta(second) + `</tspan>`)
+	m := re.FindStringSubmatch(svg)
+	if m == nil {
+		return false, fmt.Sprintf("no tspan %q followed by a tspan %q", first, second)
+	}
+	return m[1] == m[2], fmt.Sprintf("%q at x %s, %q at x %s", first, m[1], second, m[2])
+}
+
+// Every label breaks at "\n": testdata/multi-line-labels.json gives the
+// edge write the label "write\norder", drawn as two lines centered on each
+// other, and the group data the title "Data\nplane", drawn as two lines
+// from one column, the first on the frame's top side, and
+// testdata/multi-line-labels-sequence.json gives a message the label
+// "save\nretry", drawn as two lines centered on each other, in text art and
+// in SVG, and an alt's guard "valid\ntoken", drawn as "[valid" over
+// "token]" from one column, the first on the frame's top row; each subtest
+// is one field that breaks. The control is the node label "API\nGateway"
+// of the same spec.
+func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
+	flow := example(t, "multi-line-labels.json")
+	text, err := RenderWithOptions(context.Background(), flow, Options{Format: "text"})
+	require.NoError(t, err)
+	art := strings.Split(string(text), "\n")
+	raw, err := RenderWithOptions(context.Background(), flow, Options{Format: "svg"})
+	require.NoError(t, err)
+	svg := string(raw)
+	ok, detail := stackedArt(art, "API", "Gateway")
+	assert.True(t, ok, "the node label in text art: %s\n%s", detail, text)
+	ok, detail = stackedSVG(svg, "API", "Gateway")
+	assert.True(t, ok, "the node label in svg: %s", detail)
+
+	t.Run("edge label in text art", func(t *testing.T) {
+		ok, detail := stackedArt(art, "write", "order")
+		assert.True(t, ok, "%s\n%s", detail, text)
+	})
+	t.Run("edge label in svg", func(t *testing.T) {
+		ok, detail := stackedSVG(svg, "write", "order")
+		assert.True(t, ok, "%s", detail)
+	})
+	t.Run("group title in text art", func(t *testing.T) {
+		row := slices.IndexFunc(art, func(l string) bool { return strings.Contains(l, "┌─ Data ─") })
+		require.GreaterOrEqual(t, row, 0, "Data on the frame's top side:\n%s", text)
+		require.Less(t, row+1, len(art))
+		at := cells.Width(art[row][:strings.Index(art[row], "Data")])
+		next := strings.Index(art[row+1], "plane")
+		require.GreaterOrEqual(t, next, 0, "plane on the row below:\n%s", text)
+		assert.Equal(t, at, cells.Width(art[row+1][:next]), "from Data's column:\n%s", text)
+	})
+	t.Run("group title in svg", func(t *testing.T) {
+		ok, detail := stackedSVG(svg, "Data", "plane")
+		assert.True(t, ok, "%s", detail)
+	})
+	seq := example(t, "multi-line-labels-sequence.json")
+	t.Run("message in text art", func(t *testing.T) {
+		text, err := RenderWithOptions(context.Background(), seq, Options{Format: "text"})
+		require.NoError(t, err)
+		ok, detail := stackedArt(strings.Split(string(text), "\n"), "save", "retry")
+		assert.True(t, ok, "%s\n%s", detail, text)
+	})
+	t.Run("message in svg", func(t *testing.T) {
+		raw, err := RenderWithOptions(context.Background(), seq, Options{Format: "svg"})
+		require.NoError(t, err)
+		ok, detail := stackedSVG(string(raw), "save", "retry")
+		assert.True(t, ok, "%s", detail)
+	})
+	guarded := []byte(`{"type":"sequence","actors":[{"id":"client","label":"Client"},{"id":"api","label":"API"}],
+"interactions":[{"from":"client","to":"api","label":"login"},{"from":"api","to":"client","label":"200 OK"}],
+"fragments":[{"type":"alt","over":["client","api"],"sections":[{"label":"valid\ntoken","start":1,"end":1}]}]}`)
+	t.Run("guard in text art", func(t *testing.T) {
+		text, err := RenderWithOptions(context.Background(), guarded, Options{Format: "text"})
+		require.NoError(t, err)
+		art := strings.Split(string(text), "\n")
+		row := slices.IndexFunc(art, func(l string) bool { return strings.Contains(l, "╔══ alt [valid ══") })
+		require.GreaterOrEqual(t, row, 0, "valid on the frame's top row:\n%s", text)
+		require.Less(t, row+2, len(art))
+		at := cells.Width(art[row][:strings.Index(art[row], "valid")])
+		next := strings.Index(art[row+1], "token]")
+		require.GreaterOrEqual(t, next, 0, "token] on the row below:\n%s", text)
+		assert.Equal(t, at, cells.Width(art[row+1][:next]), "from valid's column:\n%s", text)
+		assert.Contains(t, art[row+2], "200 OK", "the section's message right below the guard:\n%s", text)
+	})
+	t.Run("guard in svg", func(t *testing.T) {
+		raw, err := RenderWithOptions(context.Background(), guarded, Options{Format: "svg"})
+		require.NoError(t, err)
+		ok, detail := stackedSVG(string(raw), "[valid", "token]")
+		assert.True(t, ok, "%s", detail)
+	})
 }
