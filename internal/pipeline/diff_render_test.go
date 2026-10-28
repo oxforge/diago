@@ -92,6 +92,13 @@ func TestRenderDiff_Errors(t *testing.T) {
 		{"mixed types", v1, seq, DiffOptions{}, "after.type", "must match"},
 		{"invalid after", v1, []byte(`{"type":"flow","nodes":[{"id":"","label":""}],"edges":[]}`), DiffOptions{}, "after.nodes[0].id", ""},
 		{"invalid before", []byte(`{"type":"flow","nodes":[{"id":"a","label":"A","shape":"octagon"}],"edges":[]}`), v1, DiffOptions{}, "before.nodes[0].shape", ""},
+		{"invalid JSON before", []byte(`{not json`), v1, DiffOptions{}, "before", "invalid JSON"},
+		{"invalid JSON after", v1, []byte(`{not json`), DiffOptions{}, "after", "invalid JSON"},
+		{"unknown type before", []byte(`{"type":"gantt"}`), v1, DiffOptions{}, "before.type", "unknown diagram type"},
+		{"unknown type after", v1, []byte(`{"type":"gantt"}`), DiffOptions{}, "after.type", "unknown diagram type"},
+		{"invalid class before", []byte(`{"type":"class","classes":[{"id":"a","label":"A"}],"relations":[{"from":"a","to":"zz"}]}`), []byte(`{"type":"class","classes":[{"id":"a","label":"A"}]}`), DiffOptions{}, "before.relations[0].to", "unknown"},
+		{"invalid class after", []byte(`{"type":"class","classes":[{"id":"a","label":"A"}]}`), []byte(`{"type":"class","classes":[{"id":"a","label":"A"}],"relations":[{"from":"a","to":"zz"}]}`), DiffOptions{}, "after.relations[0].to", "unknown"},
+		{"invalid before sequence", []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz"}]}`), seq, DiffOptions{}, "before.interactions[0].to", "unknown actor"},
 		{"invalid after sequence", seq, []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"from":"a","to":"zz"}]}`), DiffOptions{}, "after.interactions[0].to", "unknown actor"},
 	}
 	for _, tc := range cases {

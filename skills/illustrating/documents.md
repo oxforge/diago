@@ -144,8 +144,8 @@ spec with `architecture` v1→v2, `diff-run`, `data-model`).
    (it ends with diago's `added:` / `removed:` / `changed:` footer), each under a
    line naming its slug followed by `.diff`, then the file path, then the
    node-ids line. The new version's own art and unchanged diagrams are printed
-   only if asked. The diff art omits the diagram `title`; the slug line names
-   it.
+   only if asked. The diff art starts with the new version's `title`, so the
+   slug line need not name the diagram.
 
 ## Bump discipline
 
