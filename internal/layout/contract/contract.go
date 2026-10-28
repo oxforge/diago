@@ -13,12 +13,17 @@ import (
 	"github.com/oxforge/diago/internal/model"
 )
 
-// Violation is one breach of the output contract.
+// Violation is one breach of the output contract, or a clause the check
+// skipped for want of a direction (C8, C17.3).
 type Violation struct {
 	Rule    string // rule or clause id, e.g. "C5" or "C8.2"
-	Subject string // edge, node or group id; empty for the whole layout
+	Subject string // edge, node or group id; empty for the whole layout, "layout" for a skipped clause
 	Detail  string
 }
+
+// layoutSubject is the subject of a finding that reports a clause the
+// check skipped (C8, C17.3): it is about the whole layout, once.
+const layoutSubject = "layout"
 
 // RuleIDs lists every id Check can report, in document order.
 var RuleIDs = []string{
@@ -31,7 +36,7 @@ var RuleIDs = []string{
 
 // Limits are the contract's distances for one layout profile, in px.
 type Limits struct {
-	NodeClearance float64 // C5, C6.1, C12.3: wire to foreign node box and to group border; group box to foreign box
+	NodeClearance float64 // C5, C6.1, C12.3: wire to every node box, its own nodes' past its terminal segments, and to a group border; group box to foreign box
 	TrackGap      float64 // C6.2: wire to a group side along it; C9.2: distinct parallel wires (checked with 1 px tolerance)
 	PortGap       float64 // C9.2: side-by-side terminal segments of a same-face rake
 	StubMin       float64 // C7: first and last segment length
@@ -95,10 +100,14 @@ func TextLimits(dir model.Direction) Limits {
 type Options struct {
 	Limits Limits
 	// Direction is the resolved layout direction. It orients C8.2–C8.5 (the
-	// in-vertex and edge kinds); Auto skips those four clauses.
+	// in-vertex and edge kinds) and C17.3's tracks. Auto, the zero value,
+	// takes the direction the layout records (PositionedGraph.Direction);
+	// with none there either, the check skips those clauses and reports
+	// each one it skipped, once, when it had something to check.
 	Direction model.Direction
 	// EdgeIDs, when non-nil, lists every edge id of the spec; C2.1 reports
-	// the ids missing from the layout.
+	// the ids missing from the layout, and each layout edge id the spec
+	// lacks or two layout edges share, once.
 	EdgeIDs []string
 	// Text marks a text-profile layout, where every shape is a box: the
 	// check reads every node as a rect. With the Limits' cell set
@@ -114,7 +123,7 @@ type Options struct {
 // Tolerances absorb float error only. They are never loosened to make a
 // layout pass. Rule-specific ones live beside their rule.
 const (
-	orthoTol       = 0.01 // C3: axis alignment
+	orthoTol       = 0.01 // C3: axis alignment, a nonzero length and a perpendicular bend
 	attachTol      = 2.0  // C2.2, C8.1: endpoint to outline or vertex
 	penetrationTol = 0.01 // C4, C5, C6: length inside a box, or along a group side
 	slack          = 0.05 // C5, C6, C7, C11, C12, C16: distance floors
@@ -123,7 +132,9 @@ const (
 
 // Check validates pg against rules C2–C17 and returns every violation:
 // in RuleIDs order and, within one rule, in the order its check finds
-// them (sorted puts them so).
+// them (sorted puts them so). The direction is opts.Direction, else the
+// one pg records; with neither, each clause skipped for want of it is a
+// finding, subject "layout" (C8, C17.3).
 func Check(pg *model.PositionedGraph, opts Options) []Violation {
 	if pg == nil {
 		return nil
@@ -164,9 +175,12 @@ func boxed(pg *model.PositionedGraph) *model.PositionedGraph {
 }
 
 type checker struct {
-	pg    *model.PositionedGraph
-	opts  Options
-	lim   Limits
+	pg   *model.PositionedGraph
+	opts Options
+	lim  Limits
+	// dir orients the clauses that need the flow axis: opts.Direction, else
+	// the layout's recorded direction; Auto when neither gives one.
+	dir   model.Direction
 	nodes map[string]model.PositionedNode
 	// members[g] holds the ids of every node inside group g, through its
 	// child groups too.
@@ -179,8 +193,12 @@ func newChecker(pg *model.PositionedGraph, opts Options) *checker {
 		pg:      pg,
 		opts:    opts,
 		lim:     opts.Limits,
+		dir:     opts.Direction,
 		nodes:   make(map[string]model.PositionedNode, len(pg.Nodes)),
 		members: make(map[string]map[string]bool, len(pg.Groups)),
+	}
+	if c.dir == model.Auto {
+		c.dir = pg.Direction
 	}
 	for _, n := range pg.Nodes {
 		c.nodes[n.ID] = n

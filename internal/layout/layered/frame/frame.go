@@ -70,7 +70,8 @@ func ranked(g model.Graph) int {
 // that its geometry starts marginX and marginY from the canvas's left and
 // top, and the canvas is its extent plus the margins on every side. In the
 // text profile, in cells, that extent runs from and to whole cells, so the
-// move keeps every box on the cell grid (S7).
+// move keeps every box on the cell grid (S7). pg records dir as the
+// direction it lays out in (PositionedGraph.Direction).
 func Apply(ctx context.Context, pg *model.PositionedGraph, dir model.Direction, marginX, marginY float64, text bool) {
 	sideways := dir == model.Right || dir == model.Left
 	at := func(x, y float64) (float64, float64) {
@@ -148,6 +149,7 @@ func Apply(ctx context.Context, pg *model.PositionedGraph, dir model.Direction, 
 	}
 	pg.Width = b.right - b.left + 2*marginX
 	pg.Height = b.bottom - b.top + 2*marginY
+	pg.Direction = dir
 	layoutdbg.Decision(ctx, "framed",
 		"phase", "frame", "module", "diago", "spec_ref", "S11",
 		"direction", dir.String(), "width", pg.Width, "height", pg.Height)

@@ -74,23 +74,7 @@ func reportContract(ctx context.Context, pg *model.PositionedGraph, g model.Grap
 	if !layoutdbg.Armed(ctx) {
 		return
 	}
-	// AUTO resolves the same way the layered engine resolved it for the
-	// layout itself (frame.Resolve, S11), so C8.2-C8.5 orient correctly.
-	// ResolveQuiet is frame.Resolve without its own "direction_resolved"
-	// record: the layout run that produced pg already emitted that record,
-	// so this call must not add a second.
-	dir := frame.ResolveQuiet(g)
-	limits := contract.ScreenLimits()
-	if text {
-		limits = contract.TextLimits(dir)
-	}
-	opts := contract.Options{
-		Limits:    limits,
-		Direction: dir,
-		EdgeIDs:   edgeIDs(g),
-		Text:      text,
-	}
-	for _, v := range contract.Check(pg, opts) {
+	for _, v := range contract.Check(pg, contractOptions(g, text)) {
 		layoutdbg.Decision(ctx, "contract_violation",
 			"phase", "contract",
 			"module", "diago",
@@ -98,6 +82,28 @@ func reportContract(ctx context.Context, pg *model.PositionedGraph, g model.Grap
 			"subject", v.Subject,
 			"detail", v.Detail,
 		)
+	}
+}
+
+// contractOptions is reportContract's check of a layout of g: the text
+// profile's limits when text, else the screen ones, g's edge ids, and the
+// direction g lays out in. AUTO resolves the same way the layered engine
+// resolved it for the layout itself (frame.Resolve, S11), so the
+// direction is the one the layout records and C8.2-C8.5 and C17.3 orient
+// correctly. ResolveQuiet is frame.Resolve without its own
+// "direction_resolved" record: the layout run that produced the layout
+// already emitted that record, so this call must not add a second.
+func contractOptions(g model.Graph, text bool) contract.Options {
+	dir := frame.ResolveQuiet(g)
+	limits := contract.ScreenLimits()
+	if text {
+		limits = contract.TextLimits(dir)
+	}
+	return contract.Options{
+		Limits:    limits,
+		Direction: dir,
+		EdgeIDs:   edgeIDs(g),
+		Text:      text,
 	}
 }
 

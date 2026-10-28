@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -143,13 +144,19 @@ func TestC17_3_FanOut(t *testing.T) {
 	assert.Empty(t, c17(sides), "side exits spreading on one track")
 	sides.Edges[1] = wire("s", "m2", 240, 40, 250, 40, 250, 108, 240, 108, 240, 160)
 	assert.Equal(t, []string{"C17.3"}, c17(sides), "side exits spreading on two tracks")
-	assert.Empty(t, congruenceRules(Check(sides, Options{Limits: ScreenLimits(), Direction: model.Auto})), "no direction, no tracks")
+	noDir := filter(Check(sides, Options{Limits: ScreenLimits(), Direction: model.Auto}), "C17.3")
+	require.Len(t, noDir, 1, "no direction, no tracks, and the skip reported once: %v", noDir)
+	assert.Equal(t, "layout", noDir[0].Subject, "the skip is about the whole layout")
 
 	crossed := siblings()
 	crossed.Edges[0] = wire("s", "m1", 190, 60, 190, 110, 100, 110, 100, 160)
 	crossed.Edges[1] = wire("s", "m2", 210, 60, 210, 100, 180, 100, 180, 130, 240, 130, 240, 160)
 	vs := c17(crossed)
 	assert.Contains(t, vs, "C17.3", "the fan crosses itself")
+	crossedNoDir := filter(Check(crossed, Options{Limits: ScreenLimits()}), "C17.3")
+	assert.True(t, has(crossedNoDir, "C17.3", "s->m1#0"), "no direction: the crossings checked: %v", crossedNoDir)
+	assert.True(t, has(crossedNoDir, "C17.3", "layout"), "and the pairing's skip reported: %v", crossedNoDir)
+	assert.False(t, has(crossedNoDir, "C17.3", "s->m2#0"), "but no track compared: %v", crossedNoDir)
 }
 
 // transposed is pg mirrored across its diagonal, every x a y and every

@@ -359,6 +359,19 @@ func TestPositionedGraph_JSONRoundTrip(t *testing.T) {
 	assert.Equal(t, orig.Groups[0].Depth, got.Groups[0].Depth)
 }
 
+// TestPositionedGraph_DirectionIsInProcessOnly pins that the direction a
+// layout records (S11) never reaches the layout's JSON: its bytes are the
+// same with or without it.
+func TestPositionedGraph_DirectionIsInProcessOnly(t *testing.T) {
+	pg := model.PositionedGraph{Width: 100, Height: 80, Nodes: []model.PositionedNode{{ID: "a", Label: "A"}}}
+	without, err := json.Marshal(pg)
+	require.NoError(t, err)
+	pg.Direction = model.Right
+	with, err := json.Marshal(pg)
+	require.NoError(t, err)
+	assert.Equal(t, string(without), string(with))
+}
+
 func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	orig := model.PositionedSequence{
 		Actors: []model.PositionedActor{

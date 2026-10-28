@@ -3,6 +3,7 @@ package layered
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -456,6 +457,80 @@ func TestLayout_AnchoredPortsMeetInText(t *testing.T) {
 		}
 		assert.Empty(t, c3, "%s: no diagonal segment at the anchored-port join", dir)
 	}
+}
+
+// TestLayout_AJoinedRouteDropsAJogC3ReadsAsARepeatedPoint pins S9's join
+// on the random-graph probe's seed 397, a tenth of its edges flat: the back
+// edge n5->n0#0 leaves group g0 through its anchored port and rises on the
+// side column Reach outside circle n0's left vertex, beside n1->n0#0 on the
+// same column. The two levels compute the port's x and the column's along
+// different sums, 0.0033 px apart, and S8's stops keep that jog, however
+// short (S8, Stops); C3 reads it as a repeated point, so the join drops it
+// and the route rises on one column into the vertex.
+func TestLayout_AJoinedRouteDropsAJogC3ReadsAsARepeatedPoint(t *testing.T) {
+	nodes := []model.Node{
+		{ID: "n0", Label: "n0", Shape: model.ShapeCircle},
+		{ID: "n1", Label: "n1", Shape: model.ShapeRect},
+		{ID: "n2", Label: "n2", Shape: model.ShapeRect},
+		{ID: "n3", Label: "n3", Shape: model.ShapeCircle},
+		{ID: "n4", Label: "n4", Shape: model.ShapeRounded},
+		{ID: "n5", Label: "n5", Shape: model.ShapeCylinder},
+	}
+	var edges []model.Edge
+	for _, e := range []string{"n5->n4#0 flat", "n5->n4#1", "n0->n5#0", "n1->n3#0", "n5->n1#0", "n2->n1#0",
+		"n2->n0#0", "n0->n5#1 flat", "n3->n1#0", "n1->n0#0", "n5->n0#0", "n3->n2#0"} {
+		id, flat := strings.CutSuffix(e, " flat")
+		from, rest, _ := strings.Cut(id, "->")
+		to, _, _ := strings.Cut(rest, "#")
+		edges = append(edges, model.Edge{ID: id, From: from, To: to, Flat: flat})
+	}
+	g := model.Graph{Nodes: nodes, Edges: edges, Groups: []model.Group{{ID: "g0", Contains: []string{"n1", "n5"}}}}
+	for _, dir := range []model.Direction{model.Down, model.Up} {
+		g.Direction = dir
+		pg := lay(t, g, screen(), dir)
+		back := edge(t, pg, "n5->n0#0").Points
+		end := back[len(back)-1]
+		require.GreaterOrEqual(t, len(back), 3, "%s: %v", dir, back)
+		column := back[len(back)-2]
+		assert.Equal(t, column.Y, end.Y, "%s: into n0's side vertex across the flow: %v", dir, back)
+		rise := back[len(back)-3]
+		assert.Equal(t, rise.X, column.X, "%s: one column up to the vertex's row: %v", dir, back)
+		assert.Greater(t, math.Abs(rise.Y-column.Y), 60.0, "%s: the column rises from below g0's top: %v", dir, back)
+	}
+}
+
+// TestSimplify_DropsAJogC3ReadsAsARepeatedPoint pins S9's join on a route
+// built as seed 397's n5->n0#0 is (TestLayout_AJoinedRouteDropsAJogC3ReadsAsARepeatedPoint):
+// the child level's piece ends on the anchored port at g0's top, the
+// parent's starts there and jogs 0.0033 px onto the side column. A jog no
+// longer than C3's tolerance on either axis is dropped, the point after it
+// and the run it starts taking the coordinates of the point before it; a
+// longer one, a micro-jog (Q2), stays, and so does a corner after a short
+// piece that runs on the way the route was going.
+func TestSimplify_DropsAJogC3ReadsAsARepeatedPoint(t *testing.T) {
+	const port, column = 128.67327823699998, 128.66997245200002
+	p := func(x, y float64) model.Point { return model.Point{X: x, Y: y} }
+	t.Run("a 0.0033 px jog at the seam", func(t *testing.T) {
+		got := simplify([]model.Point{p(149.3, 253.1), p(169.3, 253.1), p(169.3, 200), p(port, 200), p(port, 164),
+			p(port, 164), p(port, 140), p(column, 140), p(column, 60), p(148.67, 60)})
+		assert.Equal(t, []model.Point{p(149.3, 253.1), p(169.3, 253.1), p(169.3, 200), p(port, 200), p(port, 60), p(148.67, 60)}, got)
+	})
+	t.Run("a jog of 0.01 px on both axes", func(t *testing.T) {
+		got := simplify([]model.Point{p(0, 0), p(0, 50), p(0.01, 50.01), p(0.01, 100), p(40, 100)})
+		assert.Equal(t, []model.Point{p(0, 0), p(0, 100), p(40, 100)}, got)
+	})
+	t.Run("a jog at the last point", func(t *testing.T) {
+		got := simplify([]model.Point{p(0, 0), p(0, 50), p(30, 50), p(30, 50.004)})
+		assert.Equal(t, []model.Point{p(0, 0), p(0, 50), p(30, 50)}, got)
+	})
+	t.Run("control: a 0.3 px micro-jog stays", func(t *testing.T) {
+		in := []model.Point{p(0, 0), p(0, 50), p(0.3, 50), p(0.3, 100), p(40, 100)}
+		assert.Equal(t, in, simplify(slices.Clone(in)))
+	})
+	t.Run("control: a short piece on the way the route goes keeps the corner after it", func(t *testing.T) {
+		got := simplify([]model.Point{p(0, 0), p(10, 0), p(10.005, 0), p(10.005, 50)})
+		assert.Equal(t, []model.Point{p(0, 0), p(10.005, 0), p(10.005, 50)}, got)
+	})
 }
 
 // TestLayout_AnEmptyGroupIsItsPadding pins S9's box for a group with no

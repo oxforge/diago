@@ -49,6 +49,7 @@ func TestC8_2_ForwardEdgesEnterTheInVertex(t *testing.T) {
 	assert.True(t, has(check(fan(model.ShapeDiamond, intoLeft)), "C8.2", "a->d#0"))
 	vs := Check(fan(model.ShapeDiamond, intoLeft), Options{Limits: ScreenLimits(), Direction: model.Auto})
 	assert.False(t, has(vs, "C8.2", "a->d#0"), "Auto skips the direction-dependent clauses")
+	assert.True(t, has(vs, "C8.2", "layout"), "and reports the skip: %v", vs)
 }
 
 func TestC8_3_NothingLeavesTheInVertex(t *testing.T) {
@@ -172,6 +173,7 @@ func TestC8_5_CountsOnlyForwardEdges(t *testing.T) {
 	t.Run("Auto knows no forward edge", func(t *testing.T) {
 		vs := Check(fan(model.ShapeDiamond, dBottomToB, dBottomToC), Options{Limits: ScreenLimits(), Direction: model.Auto})
 		assert.False(t, has(vs, "C8.5", "d->c#0"))
+		assert.True(t, has(vs, "C8.5", "layout"), "the skip reported: %v", vs)
 	})
 }
 

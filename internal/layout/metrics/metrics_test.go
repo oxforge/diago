@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -89,6 +91,14 @@ func TestMeasure_Fans(t *testing.T) {
 	assert.Equal(t, [2]int{2, 2}, fans(model.Down, nodes(201, 199), edges...), "within 1 px counts as centered")
 	assert.Equal(t, [2]int{0, 0}, fans(model.Up, nodes(200, 200), edges...), "under UP every edge runs upstream")
 	assert.Equal(t, [2]int{0, 0}, fans(model.Auto, nodes(200, 200), edges...), "no flow axis under Auto")
+	recorded := func(rec, given model.Direction, ns []model.PositionedNode) [2]int {
+		m := Measure(&model.PositionedGraph{Nodes: ns, Edges: edges, Direction: rec}, ScreenOptions(given, nil))
+		return [2]int{m.Centered, m.Fans}
+	}
+	assert.Equal(t, fans(model.Down, nodes(205, 200), edges...), recorded(model.Down, model.Auto, nodes(205, 200)),
+		"Auto options take the layout's recorded DOWN")
+	assert.Equal(t, fans(model.Down, nodes(205, 200), edges...), recorded(model.Up, model.Down, nodes(205, 200)),
+		"the options' DOWN overrides the recorded UP")
 	assert.Equal(t, [2]int{0, 0}, fans(model.Down, nodes(200, 200), wire("s", "a"), wire("s", "a")),
 		"two edges to one node are one neighbor")
 
@@ -178,6 +188,18 @@ func TestMeasure_FansReadTheContractsForwardEdges(t *testing.T) {
 		wire("d", "b", 200, 66, 200, 200, 100, 200, 100, 106-0.03),
 		wire("d", "c", 200, 66, 200, 210, 300, 210, 300, 106-0.03))
 	assert.Equal(t, 1, m.Fans)
+}
+
+// TestMeasure_NilLayoutHasNoMetrics: Measure of a nil layout returns the
+// zero metrics, as contract.Check, which it calls, returns no violations
+// for nil; an empty layout measures zero too.
+func TestMeasure_NilLayoutHasNoMetrics(t *testing.T) {
+	opts := ScreenOptions(model.Down, nil)
+	require.Nil(t, contract.Check(nil, opts.Contract), "contract.Check of nil")
+	assert.Equal(t, Metrics{}, Measure(&model.PositionedGraph{}, opts), "an empty layout")
+	var m Metrics
+	require.NotPanics(t, func() { m = Measure(nil, opts) })
+	assert.Equal(t, Metrics{}, m)
 }
 
 // TestMeasure_ARepeatedPointIsNoJog: a point repeated draws nothing; the

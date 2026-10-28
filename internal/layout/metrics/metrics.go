@@ -37,8 +37,11 @@ type Metrics struct {
 
 // Options configures one measurement.
 type Options struct {
-	Contract contract.Options // the contract check the defect counts come from
-	JogMin   float64          // Q2: an interior segment shorter than this, by more than jogTol, is a jog
+	// Contract is the contract check the defect counts come from. Its
+	// Direction, else the direction the layout records, also orients the
+	// fans (Q4), as it orients the check.
+	Contract contract.Options
+	JogMin   float64 // Q2: an interior segment shorter than this, by more than jogTol, is a jog
 }
 
 // ScreenOptions measures a screen-profile layout laid out in dir.
@@ -55,8 +58,12 @@ const (
 	jogTol    = 1e-6 // Q2: a segment this much under JogMin is JogMin long, up to float noise
 )
 
-// Measure computes pg's metrics.
+// Measure computes pg's metrics. A nil layout has none: the zero Metrics,
+// as contract.Check reports no violations for it.
 func Measure(pg *model.PositionedGraph, o Options) Metrics {
+	if pg == nil {
+		return Metrics{}
+	}
 	m := Metrics{Area: pg.Width * pg.Height}
 	for _, e := range pg.Edges {
 		pts := drawn(e.Points)
@@ -94,7 +101,11 @@ func Measure(pg *model.PositionedGraph, o Options) Metrics {
 			}
 		}
 	}
-	m.Fans, m.Centered = fans(pg, o.Contract.Direction)
+	dir := o.Contract.Direction
+	if dir == model.Auto {
+		dir = pg.Direction
+	}
+	m.Fans, m.Centered = fans(pg, dir)
 	vs := contract.Check(pg, o.Contract)
 	m.Violations = len(vs)
 	for _, v := range vs {
@@ -189,7 +200,8 @@ func overlap(a, b model.PositionedNode) bool {
 // of their neighbors' extreme cross-axis centers. A diamond's fan-out of
 // two whose main line runs straight counts as centered too (Q4, mainLine).
 // A forward edge's target box lies wholly downstream of its source's (C0).
-// Under Auto nothing counts.
+// Under Auto, a direction neither the options nor the layout gives,
+// nothing counts.
 func fans(pg *model.PositionedGraph, dir model.Direction) (fans, centered int) {
 	if dir == model.Auto {
 		return 0, 0

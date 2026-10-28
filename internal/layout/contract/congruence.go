@@ -22,12 +22,19 @@ func (c *checker) edgeAt(i int) (model.PositionedEdge, bool) {
 // checkCongruence verifies C17 for every congruence the layout reports:
 // member routes and labels are translations of the representative's (C17.1),
 // fan-out edges enter their members at one slot (C17.2), and paired fan-out
-// edges share a spread track without crossing each other (C17.3).
+// edges share a spread track without crossing each other (C17.3). A check
+// without a direction, which knows no spread run, checks only the
+// crossings, and reports the pairing skipped, once, when the layout has a
+// fan-out of two or more routed edges (a lone edge has nothing to pair).
 func (c *checker) checkCongruence() {
+	unchecked := false // a fan-out whose pairing was skipped
 	for ci, ac := range c.pg.AppliedCongruences {
 		c.checkTranslations(ci, ac)
 		c.checkSlots(ci, ac)
-		c.checkFanOut(ci, ac)
+		unchecked = c.checkFanOut(ci, ac) || unchecked
+	}
+	if unchecked {
+		c.add("C17.3", layoutSubject, "pairing skipped: no direction, from the caller or the layout, to find the spread runs; only the crossings checked")
 	}
 }
 
@@ -114,16 +121,24 @@ func (c *checker) checkSlots(ci int, ac model.AppliedCongruence) {
 	}
 }
 
-func (c *checker) checkFanOut(ci int, ac model.AppliedCongruence) {
+// checkFanOut verifies C17.3 for congruence ci, and reports whether it
+// skipped, for want of a direction, the pairing of a fan-out of two or
+// more routed edges.
+func (c *checker) checkFanOut(ci int, ac model.AppliedCongruence) bool {
 	n := len(ac.FanOut)
 	type run struct {
 		edge  string
 		track float64
 	}
 	byRank := map[int][]run{}
+	routedEdges := 0
 	for i, fi := range ac.FanOut {
 		e, ok := c.edgeAt(fi)
-		if !ok || c.opts.Direction == model.Auto {
+		if !ok {
+			continue
+		}
+		routedEdges++
+		if c.dir == model.Auto {
 			continue
 		}
 		if track, ok := c.spreadRun(e); ok {
@@ -155,6 +170,7 @@ func (c *checker) checkFanOut(ci int, ac model.AppliedCongruence) {
 			}
 		}
 	}
+	return c.dir == model.Auto && routedEdges >= 2
 }
 
 // spreadRun is the track of edge e's spread run (C17.3): its first segment
@@ -165,7 +181,7 @@ func (c *checker) spreadRun(e model.PositionedEdge) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	across := c.opts.Direction == model.Right || c.opts.Direction == model.Left
+	across := c.dir == model.Right || c.dir == model.Left
 	lo, hi := src.Y-src.Height/2, src.Y+src.Height/2
 	if across {
 		lo, hi = src.X-src.Width/2, src.X+src.Width/2

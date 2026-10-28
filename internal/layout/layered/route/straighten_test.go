@@ -598,3 +598,42 @@ func TestRoute_ASideColumnSlidesOntoTheStopBesideIt(t *testing.T) {
 	assert.GreaterOrEqual(t, ma[1].X-ma[0].X, screen.Reach, "the stub out of m's side: %v", ma)
 	assert.Equal(t, []int{0, 0, 1}, r.Lanes, "one jog: from the run onto a's in-port")
 }
+
+func TestSimplify_LeavesNoRepeatedPoint(t *testing.T) {
+	clean := func(t *testing.T, got []model.Point) {
+		t.Helper()
+		for i := 1; i < len(got); i++ {
+			assert.NotEqual(t, got[i-1], got[i], "repeated point at %d: %v", i, got)
+		}
+		for i := 1; i+1 < len(got); i++ {
+			a, b, c := got[i-1], got[i], got[i+1]
+			horiz := a.Y == b.Y && b.X == c.X
+			vert := a.X == b.X && b.Y == c.Y
+			assert.True(t, horiz || vert, "point %d is not a bend: %v", i, got)
+		}
+	}
+	t.Run("doubling back at the end", func(t *testing.T) {
+		got := Simplify([]model.Point{{X: 5, Y: 0}, {X: 0, Y: 0}, {X: 0, Y: 10}, {X: 0, Y: 0}})
+		assert.Equal(t, []model.Point{{X: 5, Y: 0}, {X: 0, Y: 0}}, got)
+		clean(t, got)
+	})
+	t.Run("doubling back in the middle", func(t *testing.T) {
+		got := Simplify([]model.Point{{X: 5, Y: 0}, {X: 0, Y: 0}, {X: 0, Y: 10}, {X: 0, Y: 0}, {X: 0, Y: -4}, {X: 6, Y: -4}})
+		assert.Equal(t, []model.Point{{X: 5, Y: 0}, {X: 0, Y: 0}, {X: 0, Y: -4}, {X: 6, Y: -4}}, got)
+		clean(t, got)
+	})
+	t.Run("a whole route doubling back to its start", func(t *testing.T) {
+		// degenerate: the one way Simplify returns a single point
+		got := Simplify([]model.Point{{X: 0, Y: 0}, {X: 0, Y: 10}, {X: 0, Y: 0}})
+		assert.Equal(t, []model.Point{{X: 0, Y: 0}}, got)
+	})
+	t.Run("control: an L is unchanged", func(t *testing.T) {
+		l := []model.Point{{X: 0, Y: 0}, {X: 0, Y: 10}, {X: 7, Y: 10}}
+		assert.Equal(t, l, Simplify(l))
+	})
+	t.Run("control: turning back short of the start", func(t *testing.T) {
+		got := Simplify([]model.Point{{X: 0, Y: 0}, {X: 0, Y: 10}, {X: 0, Y: 5}, {X: 5, Y: 5}})
+		assert.Equal(t, []model.Point{{X: 0, Y: 0}, {X: 0, Y: 5}, {X: 5, Y: 5}}, got)
+		clean(t, got)
+	})
+}

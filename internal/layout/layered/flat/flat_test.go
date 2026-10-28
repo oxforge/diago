@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 )
@@ -258,6 +259,45 @@ func TestRoute_LBetweenStackedNodes(t *testing.T) {
 
 	res = route(t, composed(nodes(box("a", rect, 0, 120, 80, 160), box("b", rect, 70, 0, 270, 40)), nil), "a", "b", screen)
 	assert.Equal(t, []model.Point{pt(80, 140), pt(170, 140), pt(170, 40)}, res.Points, "into b's bottom")
+}
+
+// TestRoute_AnLKeepsClearOfItsOwnNode pins C5 at the flat edge's own
+// nodes (S9, Flat edges, Checks): every segment but the terminal one at
+// its own end keeps the node clearance from A's box and B's. b is a tall
+// cylinder below a, whose cap arc dips 21.6 px into its box at the column
+// x 108, the first a stub beyond a: the L out of a's right face, at its
+// one side port 9 px above b's box, would end more than a stub down on
+// the arc, its first leg within the clearance of b's top, so it is
+// refused, and the L out of b's left face into a's bottom is kept. On a
+// short cylinder the arc dips 4.3 px there, and the stub is too short for
+// that L as well (C7).
+func TestRoute_AnLKeepsClearOfItsOwnNode(t *testing.T) {
+	a := box("a", rect, -200, 84, 86, 98) // its right face's one side port: y 91
+	for _, tt := range []struct {
+		name   string
+		bottom float64 // b's bottom; b spans x 0 to 120 from y 100
+	}{
+		{"a tall cylinder", 400},
+		{"control: a short cylinder", 160},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			b := box("b", model.ShapeCylinder, 0, 100, 120, tt.bottom)
+			res := route(t, composed(nodes(a, b), nil), "a", "b", screen)
+			assert.Equal(t, L, res.Kind)
+			mid := (100 + tt.bottom) / 2 // the middle of b's left side line
+			assert.Equal(t, []model.Point{pt(-57, 98), pt(-57, mid), pt(0, mid)}, res.Points, "out of b's left face into a's bottom")
+			assert.Equal(t, 1, res.Skipped, "the L out of a's right face")
+		})
+	}
+	t.Run("the L out of a's right face, beside the tall cylinder", func(t *testing.T) {
+		pg, e := composed(nodes(a, box("b", model.ShapeCylinder, 0, 100, 120, 400)), nil)("a", "b")
+		sc, why := newScene(pg, e, screen)
+		require.Empty(t, why)
+		arc := sc.facePoint(1, ports.FaceIn, 108)
+		assert.InDelta(t, 121.6, arc.Y, 1e-9, "b's top arc at the column, 21.6 px into its box")
+		l := candidate{pts: []model.Point{pt(86, 91), pt(108, 91), arc}, from: ports.FaceRight, to: ports.FaceIn}
+		assert.Equal(t, "C5 node b", sc.check(l))
+	})
 }
 
 // TestRoute_LBeforeZ pins the order by bends (Q2): two nodes disjoint on

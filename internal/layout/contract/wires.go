@@ -2,22 +2,47 @@ package contract
 
 import (
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/model"
 )
 
 // checkEdgesPresent verifies C2.1: every spec edge is in the layout with a
-// polyline of at least two points.
+// polyline of at least two points, and every layout edge is a spec edge,
+// once. The second half needs the spec's ids (Options.EdgeIDs): each
+// layout edge id the spec lacks, and each id two layout edges share, is
+// reported once, in the order the layout first lists it.
 func (c *checker) checkEdgesPresent() {
-	have := make(map[string]bool, len(c.pg.Edges))
+	count := make(map[string]int, len(c.pg.Edges))
+	var order []string // the layout's edge ids, each once
 	for _, e := range c.pg.Edges {
-		have[e.ID] = true
+		if count[e.ID] == 0 {
+			order = append(order, e.ID)
+		}
+		count[e.ID]++
 		if !routed(e) {
 			c.add("C2.1", e.ID, "edge has %d route points, want at least 2", len(e.Points))
 		}
 	}
+	if c.opts.EdgeIDs == nil {
+		return
+	}
+	spec := make(map[string]bool, len(c.opts.EdgeIDs))
 	for _, id := range c.opts.EdgeIDs {
-		if !have[id] {
+		spec[id] = true
+	}
+	for _, id := range order {
+		switch n := count[id]; {
+		case !spec[id] && n > 1:
+			c.add("C2.1", id, "%d layout edges under this id are not in the spec", n)
+		case !spec[id]:
+			c.add("C2.1", id, "layout edge is not in the spec")
+		case n > 1:
+			c.add("C2.1", id, "%d layout edges share this id, want 1", n)
+		}
+	}
+	for _, id := range c.opts.EdgeIDs {
+		if count[id] == 0 {
 			c.add("C2.1", id, "spec edge is missing from the layout")
 		}
 	}
@@ -47,33 +72,95 @@ func (c *checker) checkAttachment() {
 	}
 }
 
-// checkOrthogonal verifies C3: every segment is horizontal or vertical.
+// checkOrthogonal verifies C3: every segment is horizontal or vertical and
+// has nonzero length, and every interior point is a bend (C0 Routes): the
+// two segments that meet there are perpendicular, so the route neither
+// runs straight through it nor turns back on itself. A repeated point is
+// reported once, as its zero-length segment, and the bends are read on the
+// route without it; a point between a diagonal segment and another is
+// left to the diagonal's report.
 func (c *checker) checkOrthogonal() {
 	for _, e := range c.pg.Edges {
-		for i := 0; i+1 < len(e.Points); i++ {
-			p, q := e.Points[i], e.Points[i+1]
-			if !horizontal(p, q) && !vertical(p, q) {
-				c.add("C3", e.ID, "segment %d (%.2f,%.2f)->(%.2f,%.2f) is diagonal", i, p.X, p.Y, q.X, q.Y)
+		pts := e.Points
+		kept := make([]int, 0, len(pts)) // the indices of the distinct points
+		for i := range pts {
+			if i > 0 {
+				p, q := pts[i-1], pts[i]
+				switch {
+				case horizontal(p, q) && vertical(p, q):
+					c.add("C3", e.ID, "segment %d has zero length: point %d repeats (%.2f,%.2f)", i-1, i, p.X, p.Y)
+				case !horizontal(p, q) && !vertical(p, q):
+					c.add("C3", e.ID, "segment %d (%.2f,%.2f)->(%.2f,%.2f) is diagonal", i-1, p.X, p.Y, q.X, q.Y)
+				}
+			}
+			if n := len(kept); n > 0 && horizontal(pts[kept[n-1]], pts[i]) && vertical(pts[kept[n-1]], pts[i]) {
+				continue
+			}
+			kept = append(kept, i)
+		}
+		for k := 1; k+1 < len(kept); k++ {
+			a, b, d := pts[kept[k-1]], pts[kept[k]], pts[kept[k+1]]
+			switch collinear, onward := straightAt(a, b, d); {
+			case collinear && onward:
+				c.add("C3", e.ID, "point %d (%.2f,%.2f) lies in the middle of a straight run, not on a bend", kept[k], b.X, b.Y)
+			case collinear:
+				c.add("C3", e.ID, "the route turns back on itself at point %d (%.2f,%.2f), not on a bend", kept[k], b.X, b.Y)
 			}
 		}
 	}
 }
 
-// terminal reports whether segment i of e is the terminal segment at node
-// id: the first segment at the source, the last at the target.
-func terminal(e model.PositionedEdge, i int, id string) bool {
-	return (i == 0 && e.From == id) || (i == len(e.Points)-2 && e.To == id)
+// straightAt reports whether segments a-b and b-d, both of nonzero length,
+// lie on one horizontal or vertical line, so b is no bend (C3), and
+// whether d then goes on the way b was reached rather than back. A
+// diagonal segment (C3) is collinear with nothing.
+func straightAt(a, b, d model.Point) (collinear, onward bool) {
+	axial := func(p, q model.Point) bool { return horizontal(p, q) != vertical(p, q) }
+	if !axial(a, b) || !axial(b, d) || horizontal(a, b) != horizontal(b, d) {
+		return false, false
+	}
+	return true, (b.X-a.X)*(d.X-b.X)+(b.Y-a.Y)*(d.Y-b.Y) > 0
+}
+
+// terminals is where an edge's terminal segments lie (C4, C5, C7, C9):
+// the first segment at its source and the last at its target, each read,
+// on a route that breaks C3, as the straight run the route leaves its end
+// by (stubRun), so that a repeated point, or a point in the middle of that
+// run, is C3's alone. first and last count the segments each run takes,
+// segs the route's.
+type terminals struct{ first, last, segs int }
+
+// terminalsOf returns where e's terminal segments lie.
+func terminalsOf(e model.PositionedEdge) terminals {
+	if !routed(e) {
+		return terminals{}
+	}
+	first, last := stubRuns(e.Points)
+	return terminals{first.segs, last.segs, len(e.Points) - 1}
+}
+
+// atSource and atTarget report whether segment i lies in the terminal
+// segment at the edge's source or at its target.
+func (t terminals) atSource(i int) bool { return i < t.first }
+func (t terminals) atTarget(i int) bool { return i >= t.segs-t.last }
+
+// at reports whether segment i of e lies in its terminal segment at node
+// id.
+func (t terminals) at(e model.PositionedEdge, i int, id string) bool {
+	return (e.From == id && t.atSource(i)) || (e.To == id && t.atTarget(i))
 }
 
 // checkNodeInteriors verifies C4: no segment passes through a node box. The
-// terminal segment at an edge's own endpoint node is exempt: it starts on
-// the outline, which can lie inside the box, and C7 sends it outward.
+// terminal segment at an edge's own endpoint node (terminals) is exempt: it
+// starts on the outline, which can lie inside the box, and C7 sends it
+// outward.
 func (c *checker) checkNodeInteriors() {
 	for _, e := range c.pg.Edges {
+		t := terminalsOf(e)
 		for _, n := range c.pg.Nodes {
 			b := nodeBox(n).inflate(-penetrationTol)
 			for i := 0; i+1 < len(e.Points); i++ {
-				if terminal(e, i, n.ID) {
+				if t.at(e, i, n.ID) {
 					continue
 				}
 				if pen := penetration(e.Points[i], e.Points[i+1], b); pen > penetrationTol {
@@ -85,15 +172,19 @@ func (c *checker) checkNodeInteriors() {
 }
 
 // checkNodeClearance verifies C5: every segment keeps the node clearance from
-// every node box but the edge's own endpoints.
+// every node box, but the terminal segment at the edge's own endpoint node,
+// which starts on its outline (C4's exemption, read as C4 reads it:
+// terminals), so a route that breaks C3 near an end is not also read as a
+// wire beside its own node.
 func (c *checker) checkNodeClearance() {
 	for _, e := range c.pg.Edges {
+		t := terminalsOf(e)
 		for _, n := range c.pg.Nodes {
-			if n.ID == e.From || n.ID == e.To {
-				continue
-			}
 			b := nodeBox(n).inflate(c.lim.NodeClearance - slack)
 			for i := 0; i+1 < len(e.Points); i++ {
+				if t.at(e, i, n.ID) {
+					continue
+				}
 				if pen := penetration(e.Points[i], e.Points[i+1], b); pen > penetrationTol {
 					c.add("C5", e.ID, "segment %d comes within %.0f px of node %s", i, c.lim.NodeClearance, n.ID)
 				}
@@ -182,21 +273,23 @@ func (c *checker) nearSide(track, lo, hi, unit float64, loName, hiName string) (
 
 // checkStubs verifies C7: the first and last segments leave their node
 // perpendicular to the side the endpoint is on, outward, at least StubMin
-// long.
+// long. Each is read as the straight run it starts (stubRun), so a route
+// that breaks C3 near an end is not also read as a short stub.
 func (c *checker) checkStubs() {
 	for _, e := range c.pg.Edges {
 		if !routed(e) {
 			continue
 		}
 		last := len(e.Points) - 1
+		firstRun, lastRun := stubRuns(e.Points)
 		for _, end := range []struct {
 			node      string
 			at, next  model.Point
 			whichEnd  string
 			segLength float64
 		}{
-			{e.From, e.Points[0], e.Points[1], "first", dist(e.Points[0], e.Points[1])},
-			{e.To, e.Points[last], e.Points[last-1], "last", dist(e.Points[last], e.Points[last-1])},
+			{e.From, e.Points[0], firstRun.end, "first", firstRun.length},
+			{e.To, e.Points[last], lastRun.end, "last", lastRun.length},
 		} {
 			n, ok := c.nodes[end.node]
 			if !ok {
@@ -214,14 +307,53 @@ func (c *checker) checkStubs() {
 				}
 			}
 			if !perpendicular {
-				c.add("C7", e.ID, "%s segment at node %s does not leave its %v side perpendicularly outward", end.whichEnd, n.ID, ss)
+				c.add("C7", e.ID, "%s run at node %s does not leave its %v side perpendicularly outward", end.whichEnd, n.ID, ss)
 				continue
 			}
 			if end.segLength < c.lim.StubMin-slack {
-				c.add("C7", e.ID, "%s segment at node %s is %.2f px, under %.0f", end.whichEnd, n.ID, end.segLength, c.lim.StubMin)
+				c.add("C7", e.ID, "%s run at node %s is %.2f px, under %.0f", end.whichEnd, n.ID, end.segLength, c.lim.StubMin)
 			}
 		}
 	}
+}
+
+// straightRun is the straight run a route leaves an end by (stubRun):
+// where it ends, its length, and how many of the route's segments it takes
+// from that end.
+type straightRun struct {
+	end    model.Point
+	length float64
+	segs   int
+}
+
+// stubRuns returns the straight runs a route of at least one point leaves
+// its first point by and its last point by (stubRun), the second read
+// from the last point back.
+func stubRuns(pts []model.Point) (first, last straightRun) {
+	back := slices.Clone(pts)
+	slices.Reverse(back)
+	return stubRun(pts), stubRun(back)
+}
+
+// stubRun returns the straight run a route leaves pts[0] by (C7, C5): its
+// first segment of nonzero length, continued through every next segment
+// that goes on the same way. A repeated point and a point in the middle of
+// the run (both C3) neither turn nor shorten it, and a repeated point
+// before the run's first segment of nonzero length is part of it. A route
+// with no segment of nonzero length returns pts[0], 0 and no segment.
+func stubRun(pts []model.Point) straightRun {
+	r := straightRun{end: pts[0]}
+	for i, p := range pts[1:] {
+		if horizontal(r.end, p) && vertical(r.end, p) {
+			continue // a repeated point
+		}
+		if collinear, onward := straightAt(pts[0], r.end, p); r.length > 0 && (!collinear || !onward) {
+			break // the run's first bend, or where it turns back
+		}
+		r.length += dist(r.end, p)
+		r.end, r.segs = p, i+1
+	}
+	return r
 }
 
 // checkSelfRetrace verifies C10: an edge revisits no waypoint and no two of
