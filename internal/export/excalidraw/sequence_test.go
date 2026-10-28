@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/oxforge/diago/internal/diff"
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
@@ -331,4 +333,63 @@ func TestExportSequence_FollowsTheThemeStyle(t *testing.T) {
 			assert.Equal(t, 1, el.FontFamily, id)
 		}
 	}
+}
+
+// actorKindSpec is an actor-kind User beside a participant Server.
+const actorKindSpec = `{"type":"sequence","actors":[{"id":"u","label":"User","kind":"actor"},{"id":"s","label":"Server"}],
+	"interactions":[{"from":"u","to":"s","label":"request"}]}`
+
+// SQ4.1: an actor-kind header exports as the SVG's figure, an ellipse for
+// its head and four lines for its body, its arms and its legs, centered on
+// the lifeline, with its label free under it, centered on the lifeline
+// and ending where it starts; every part shares the group a:<id> with the
+// lifeline, so they move as one. The participant beside it keeps its box.
+// A diff paints every part in its actor's status, as it paints a box.
+func TestExportSequence_AStickFigureHeader(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, actorKindSpec, th)
+	els := sequenceElements(t, ps, th)
+	u := ps.Actors[0]
+	lh := font.LineHeight(th.Actor.Font.Size)
+	f := model.FigureAbove(u, lh)
+	assert.InDelta(t, u.LineTop-lh-model.FigureGap, f.Feet(), 1e-9, "the feet a gap above the label")
+
+	head, ok := els[actorID("u")]
+	require.True(t, ok, "the head")
+	assert.Equal(t, "ellipse", head.Type)
+	assert.Equal(t, at(f.HeadX-f.HeadR, f.HeadY-f.HeadR, 2*f.HeadR, 2*f.HeadR), rect(head))
+	assert.InDelta(t, u.LineX, f.HeadX, 1e-9, "the head on the lifeline")
+	parts := []testElement{head}
+	for i, id := range []string{figureBodyID("u"), figureArmsID("u"), figureLeftLegID("u"), figureRightLegID("u")} {
+		limb, ok := els[id]
+		require.True(t, ok, id)
+		assert.Equal(t, "line", limb.Type, id)
+		assert.Equal(t, []model.Point{pt(f.Limbs()[i][0].X, f.Limbs()[i][0].Y), pt(f.Limbs()[i][1].X, f.Limbs()[i][1].Y)}, absPoints(limb), id)
+		parts = append(parts, limb)
+	}
+	label, ok := els[actorTextID("u")]
+	require.True(t, ok, "the label")
+	assert.Nil(t, label.ContainerID, "a free label: the figure holds none")
+	assert.Equal(t, "User", label.Text)
+	assert.Equal(t, "center", label.TextAlign)
+	assert.InDelta(t, u.LineTop-lh/2, label.Y+label.Height/2, 0.5, "the label ends where the lifeline starts")
+	assert.InDelta(t, u.LineX, label.X+label.Width/2, 0.5, "the label centered on the lifeline")
+	parts = append(parts, label, els[lifelineID("u")])
+	for _, p := range parts {
+		assert.Equal(t, []string{actorID("u")}, p.GroupIDs, "%s moves with the figure", p.ID)
+	}
+	assert.Equal(t, "rectangle", els[actorID("s")].Type, "a participant keeps its box")
+	_, ok = els[figureBodyID("s")]
+	assert.False(t, ok, "and draws no figure")
+
+	data, err := ExportSequence(ps, th, &export.Diff{Actors: map[string]diff.Status{"u": diff.Removed}})
+	require.NoError(t, err)
+	removed := map[string]testElement{}
+	for _, el := range parseDoc(t, data).Elements {
+		removed[el.ID] = el
+	}
+	for _, id := range []string{actorID("u"), figureBodyID("u"), figureArmsID("u"), figureLeftLegID("u"), figureRightLegID("u")} {
+		assertShape(t, removed[id], diff.Removed, th)
+	}
+	assertText(t, removed[actorTextID("u")], diff.Removed, th)
 }

@@ -109,6 +109,7 @@ func TestJSONSchema_EnumsAreTheModels(t *testing.T) {
 		{"flow", "EdgeSpec", "style", model.EdgeStyleValues()},
 		{"flow", "EdgeSpec", "direction", model.EdgeDirectionValues()},
 		{"sequence", "SequenceSpec", "theme", themeNames},
+		{"sequence", "ActorSpec", "kind", model.ActorKindValues()},
 		{"sequence", "InteractionSpec", "style", model.InteractionStyleValues()},
 		{"sequence", "FragmentSpec", "type", model.FragmentTypeValues()},
 		{"class", "ClassSpec", "theme", themeNames},

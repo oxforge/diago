@@ -2,6 +2,8 @@ package mermaid
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,13 +35,38 @@ func TestSequence_Participants(t *testing.T) {
 	// participants, actor, as-labels, implicit declaration
 	spec, reports := parseSeq(t, "participant W as Web App\nactor U as User\nU->>W: hi\nW-->>X: seen")
 	assert.Equal(t, "sequence", spec.Type)
-	assert.Equal(t, []schema.ActorSpec{actor("W", "Web App"), actor("U", "User"), actor("X", "X")}, spec.Actors)
+	user := actor("U", "User")
+	user.Kind = "actor"
+	assert.Equal(t, []schema.ActorSpec{actor("W", "Web App"), user, actor("X", "X")}, spec.Actors)
 	assert.Equal(t, []schema.InteractionSpec{msg("U", "W", "hi", ""), msg("W", "X", "seen", "dashed")}, spec.Interactions)
-	assert.Equal(t, []Report{{3, `actor "U" rendered as participant`}}, reports)
+	assert.Empty(t, reports)
 	// duplicate explicit participant
 	pe := errOf(t, "sequenceDiagram\nparticipant A\nparticipant A")
 	assert.Equal(t, 3, pe.Line)
 	assert.Equal(t, `duplicate participant "A"`, pe.Message)
+}
+
+// SQ4: an `actor` declaration imports as an actor of the actor kind, its
+// label kept, and reports nothing: diago draws it as a stick figure. The
+// control: a `participant` imports with no kind and reports nothing too.
+func TestTranslate_ActorKindWithoutAReport(t *testing.T) {
+	res, err := Parse([]byte("sequenceDiagram\n    participant U as User\n    participant S\n    U->>S: request\n"))
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports, "a participant reports nothing")
+	assert.NotContains(t, string(res.JSON), `"kind"`, "a participant names no kind")
+
+	src, err := os.ReadFile(filepath.Join("testdata", "actor-kind.mmd"))
+	require.NoError(t, err)
+	res, err = Parse(src)
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports, "an actor reports nothing")
+	requireValid(t, res.Kind, res.JSON)
+	var spec schema.SequenceSpec
+	require.NoError(t, json.Unmarshal(res.JSON, &spec))
+	assert.Equal(t, []schema.ActorSpec{{ID: "U", Label: "User", Kind: "actor"}, {ID: "S", Label: "Server"}}, spec.Actors)
+	d, err := schema.ParseSequence(res.JSON)
+	require.NoError(t, err)
+	assert.Equal(t, "actor", d.Actors[0].Kind.String(), "the spec draws U as an actor")
 }
 
 func TestSequence_ArrowsAndActivations(t *testing.T) {

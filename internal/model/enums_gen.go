@@ -314,6 +314,57 @@ func (s *InteractionStyle) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// --- ActorKind ---
+
+// String returns the canonical string representation.
+func (k ActorKind) String() string {
+	switch k {
+	case ActorParticipant:
+		return "participant"
+	case ActorActor:
+		return "actor"
+	default:
+		return "unknown"
+	}
+}
+
+// ParseActorKind converts a string to a ActorKind.
+func ParseActorKind(s string) (ActorKind, error) {
+	switch s {
+	case "participant", "":
+		return ActorParticipant, nil
+	case "actor":
+		return ActorActor, nil
+	default:
+		return ActorParticipant, fmt.Errorf("unknown actor kind: %q", s)
+	}
+}
+
+// ActorKindValues returns every non-empty canonical string, in
+// declaration order: the values a spec may name.
+func ActorKindValues() []string {
+	return []string{"participant", "actor"}
+}
+
+// MarshalJSON encodes ActorKind as its canonical string representation.
+func (k ActorKind) MarshalJSON() ([]byte, error) {
+	return json.Marshal(k.String())
+}
+
+// UnmarshalJSON decodes ActorKind from its string representation.
+func (k *ActorKind) UnmarshalJSON(data []byte) error {
+	var str string
+	if err := json.Unmarshal(data, &str); err != nil {
+		return fmt.Errorf("actor kind: %w", err)
+	}
+	v, err := ParseActorKind(str)
+	if err != nil {
+		return fmt.Errorf("actor kind: %w", err)
+	}
+	*k = v
+	return nil
+}
+
 // --- FragmentType ---
 
 // String returns the canonical string representation.

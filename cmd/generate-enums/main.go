@@ -76,6 +76,13 @@ var enums = []enumDef{
 		},
 	},
 	{
+		TypeName: "ActorKind", Receiver: "k", ErrorLabel: "actor kind",
+		Values: []enumValue{
+			{Name: "ActorParticipant", Strings: []string{"participant"}, Default: true},
+			{Name: "ActorActor", Strings: []string{"actor"}},
+		},
+	},
+	{
 		TypeName: "FragmentType", Receiver: "f", ErrorLabel: "fragment type",
 		Values: []enumValue{
 			{Name: "FragmentAlt", Strings: []string{"alt"}},

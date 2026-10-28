@@ -12,12 +12,13 @@ import (
 // ExportSequence converts a PositionedSequence to a draw.io XML file,
 // ending in a newline. It draws what the SVG draws, where the layout put
 // it, back to front as the SVG does: the fragments, the lifelines, the
-// activation bars, the messages, then the actor header boxes, and the
-// title above. Every cell is a plain one (rectangles, free edges, text and
-// draw.io's umlFrame), so the geometry stays diago's. d is nil for a
-// plain export; a diff export paints each element in its status, as the
-// SVG does (an actor's lifeline and activation bars in the actor's, a same
-// section in its fragment's), and draws the change list below the diagram.
+// activation bars, the messages, then the actor headers, and the title
+// above. Every cell is a plain one (rectangles, free edges, text, and
+// draw.io's umlFrame and umlActor), so the geometry stays diago's. d is
+// nil for a plain export; a diff export paints each element in its
+// status, as the SVG does (an actor's lifeline and activation bars in the
+// actor's, a same section in its fragment's), and draws the change list
+// below the diagram.
 func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff) []byte {
 	cells := baseCells()
 	for i, f := range ps.Fragments {
@@ -41,10 +42,22 @@ func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff
 }
 
 // actorBox is an actor's header box, rounded as the SVG's (radius 4: the
-// arc size is its diameter), its label centered in it, in the actor font.
-// An accent sets its fill, stroke and text as on a node.
+// arc size is its diameter), its label centered in it, in the actor font;
+// an actor-kind header is draw.io's own umlActor shape where the SVG
+// draws the figure (model.FigureAbove), its label under it,
+// model.FigureGap down, unwrapped, as the SVG puts it. An accent sets its
+// fill, stroke and text as on a node.
 func actorBox(a model.PositionedActor, th theme.Theme, d *export.Diff) mxCell {
-	style := fmt.Sprintf("rounded=1;absoluteArcSize=1;arcSize=8;whiteSpace=wrap;html=1;fontSize=%g;%s", th.Actor.Font.Size, bold(th.Actor.Font))
+	af := th.Actor.Font
+	style := fmt.Sprintf("rounded=1;absoluteArcSize=1;arcSize=8;whiteSpace=wrap;html=1;fontSize=%g;%s", af.Size, bold(af))
+	geo := vertexGeometry(a.BoxX, a.BoxY, a.BoxW, a.BoxH)
+	if a.Kind == model.ActorActor {
+		_, labelH := font.MeasureText(a.Label, af.Size, af.Family)
+		f := model.FigureAbove(a, labelH)
+		style = fmt.Sprintf("shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;spacing=0;spacingTop=%g;html=1;fontSize=%g;%s",
+			model.FigureGap, af.Size, bold(af))
+		geo = vertexGeometry(f.HeadX-model.FigureWidth/2, f.Feet()-model.FigureHeight, model.FigureWidth, model.FigureHeight)
+	}
 	style = paintShape(style+accentStyle(a.Color, theme.ElementNode, th, d), d.Actor(a.ID), th)
 	return mxCell{
 		ID:       actorCell(a.ID),
@@ -52,7 +65,7 @@ func actorBox(a model.PositionedActor, th theme.Theme, d *export.Diff) mxCell {
 		Style:    style,
 		Vertex:   "1",
 		Parent:   layerCell,
-		Geometry: vertexGeometry(a.BoxX, a.BoxY, a.BoxW, a.BoxH),
+		Geometry: geo,
 	}
 }
 

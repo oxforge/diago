@@ -427,3 +427,34 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	require.Len(t, got.Activations, 1)
 	assert.Equal(t, orig.Activations[0].ActorID, got.Activations[0].ActorID)
 }
+
+// An actor kind is participant by default, its zero value, so an actor
+// that names no kind is a participant.
+func TestParseActorKind(t *testing.T) {
+	tests := []struct {
+		input   string
+		want    model.ActorKind
+		wantErr bool
+	}{
+		{"participant", model.ActorParticipant, false},
+		{"", model.ActorParticipant, false},
+		{"actor", model.ActorActor, false},
+		{"boundary", model.ActorParticipant, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got, err := model.ParseActorKind(tt.input)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+	var zero model.ActorKind
+	assert.Equal(t, model.ActorParticipant, zero)
+	assert.Equal(t, "participant", model.ActorParticipant.String())
+	assert.Equal(t, "actor", model.ActorActor.String())
+	assert.Equal(t, []string{"participant", "actor"}, model.ActorKindValues())
+}

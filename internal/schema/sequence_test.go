@@ -425,3 +425,20 @@ func TestParseSequence_ActorAndColorErrors(t *testing.T) {
 		})
 	}
 }
+
+// SQ4: an actor's kind is participant unless the spec says actor, and any
+// other value is a validation error on the actor's kind.
+func TestParseSequence_ActorKind(t *testing.T) {
+	d, err := schema.ParseSequence([]byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"u","label":"User","kind":"actor"},{"id":"p","label":"P","kind":"participant"}],"interactions":[]}`))
+	require.NoError(t, err)
+	assert.Equal(t, model.ActorParticipant, d.Actors[0].Kind, "no kind is a participant")
+	assert.Equal(t, model.ActorActor, d.Actors[1].Kind)
+	assert.Equal(t, model.ActorParticipant, d.Actors[2].Kind)
+
+	_, err = schema.ParseSequence([]byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"u","label":"User","kind":"boundary"}],"interactions":[]}`))
+	var ve schema.ValidationErrors
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve, 1, "%v", ve)
+	assert.Equal(t, "actors[1].kind", ve[0].Field)
+	assert.Equal(t, `unknown actor kind "boundary"`, ve[0].Message)
+}

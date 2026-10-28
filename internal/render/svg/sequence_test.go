@@ -3,6 +3,7 @@ package svg
 import (
 	"encoding/xml"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -392,4 +393,98 @@ func TestRenderSequence_AMultiLineGuardDrawsATspanPerLine(t *testing.T) {
 		q(110-lh/2), q(110-lh/2), q(110+lh/2))
 	assert.Regexp(t, want, out, "[valid over token], from the guard's left")
 	assert.Regexp(t, `<text x="38" y="162"[^>]* text-anchor="start"[^>]*>\[late\]</text>`, out, "a one-line guard, the control")
+}
+
+// SQ4.1: an actor-kind header draws no box but a stick figure, a head and
+// four lines (the body, the arms across it and the two legs), centered on
+// the lifeline, its feet model.FigureGap above its label block, which is
+// centered on the lifeline and ends where the lifeline starts: at the
+// bottom of a header taller than its own. The sketch style draws the same
+// figure. The participant beside it, the control, keeps its box.
+func TestRenderSVG_AStickFigureHeader(t *testing.T) {
+	for _, style := range []string{"clean", "sketch"} {
+		t.Run(style, func(t *testing.T) {
+			th := themetest.Default()
+			th.Style = style
+			seq := basicSequence()
+			for i := range seq.Actors {
+				seq.Actors[i].BoxH, seq.Actors[i].LineTop = 90, 110
+			}
+			seq.Actors[0].Kind = model.ActorActor
+			lh := font.LineHeight(th.Actor.Font.Size)
+			feet := 110 - lh - model.FigureGap
+			top := feet - model.FigureHeight
+			const x = 90.0
+			require.Greater(t, top, 20.0, "the figure sits low in a header taller than its own")
+
+			root := parseSVG(t, RenderSequence(seq, th))
+			fig, ok := root.findByID("actor-client")
+			require.True(t, ok)
+			kinds := map[string]int{}
+			var lines []svgNode
+			for _, c := range fig.Children {
+				kinds[c.XMLName.Local]++
+				if c.XMLName.Local == "line" {
+					lines = append(lines, c)
+				}
+			}
+			assert.Zero(t, kinds["rect"], "no box")
+			assert.Equal(t, 4, kinds["line"], "the body, the arms and the two legs")
+			num := func(n svgNode, attr string) float64 {
+				var v float64
+				_, err := fmt.Sscan(n.attr(attr), &v)
+				require.NoError(t, err, "%s=%q", attr, n.attr(attr))
+				return v
+			}
+			var neck float64
+			require.Equal(t, 1, kinds["circle"], "the head")
+			assert.Zero(t, kinds["path"])
+			for _, c := range fig.Children {
+				if c.XMLName.Local == "circle" {
+					r := num(c, "r")
+					assert.InDelta(t, x, num(c, "cx"), 1e-9, "the head on the lifeline")
+					assert.InDelta(t, top+r, num(c, "cy"), 1e-9, "the head at the figure's top")
+					assert.Equal(t, th.Actor.Fill, c.attr("fill"), "the head filled as a box is")
+					neck = top + 2*r
+				}
+			}
+			lo, hi := math.Inf(1), math.Inf(-1)
+			var body, arms, legs int
+			for _, l := range lines {
+				x1, y1, x2, y2 := num(l, "x1"), num(l, "y1"), num(l, "x2"), num(l, "y2")
+				for _, px := range []float64{x1, x2} {
+					assert.LessOrEqual(t, math.Abs(px-x), model.FigureWidth/2+1e-9, "within the figure's width")
+				}
+				lo, hi = min(lo, y1, y2), max(hi, y1, y2)
+				switch {
+				case x1 == x && x2 == x:
+					body++
+					assert.InDelta(t, neck, min(y1, y2), 1e-9, "the body hangs from the head")
+				case y1 == y2:
+					arms++
+					assert.InDelta(t, x, (x1+x2)/2, 1e-9, "the arms centered on the body")
+				default:
+					legs++
+					assert.InDelta(t, feet, max(y1, y2), 1e-9, "a leg ends at the feet")
+				}
+			}
+			assert.Equal(t, [3]int{1, 1, 2}, [3]int{body, arms, legs}, "a body, the arms and two legs")
+			assert.InDelta(t, feet, hi, 1e-9, "the feet are the figure's bottom")
+			assert.GreaterOrEqual(t, lo, neck-1e-9, "the lines start below the head")
+			assert.Regexp(t, fmt.Sprintf(`<g id="actor-client"[^>]*>.*<text x="90" y="%s"[^>]*>Client</text>`, regexp.QuoteMeta(ff(110-lh/2))), RenderSequence(seq, th),
+				"the label centered on the lifeline, just above where it starts")
+
+			server, ok := root.findByID("actor-server")
+			require.True(t, ok)
+			var shapes []string
+			for _, c := range server.Children {
+				shapes = append(shapes, c.XMLName.Local)
+			}
+			if style == "clean" {
+				assert.Equal(t, []string{"rect", "text"}, shapes, "a participant keeps its box")
+			} else {
+				assert.Equal(t, []string{"path", "text"}, shapes, "a participant keeps its sketched box")
+			}
+		})
+	}
 }

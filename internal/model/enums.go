@@ -65,6 +65,16 @@ const (
 	InteractionAsync                          // solid line, open arrowhead
 )
 
+// --- ActorKind ---
+
+// ActorKind enumerates how a sequence diagram actor's header is drawn.
+type ActorKind int
+
+const (
+	ActorParticipant ActorKind = iota // a header box with the label in it
+	ActorActor                        // a stick figure with the label under it
+)
+
 // --- FragmentType ---
 
 // FragmentType enumerates the types of sequence diagram fragments.

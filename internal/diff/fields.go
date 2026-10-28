@@ -110,6 +110,7 @@ func groupFields(o, n model.Group) []FieldChange {
 func actorFields(o, n model.Actor) []FieldChange {
 	var f fieldDiffer
 	f.add("label", quotedValue(o.Label), quotedValue(n.Label))
+	f.add("kind", o.Kind.String(), n.Kind.String())
 	f.add("color", wordValue(o.Color), wordValue(n.Color))
 	return f
 }

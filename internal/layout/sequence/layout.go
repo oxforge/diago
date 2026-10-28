@@ -79,7 +79,10 @@ type actorSize struct {
 
 // layoutActors computes the header box sizes and X-coordinates for each
 // actor: far enough apart for their boxes, the labels of their messages
-// (SQ2.2) and the fragment headers (plans).
+// (SQ2.2) and the fragment headers (plans). An actor-kind header is as
+// wide as a participant's box with its label, and its own height is its
+// figure's, the gap and its label block's (SQ4); every header takes the
+// tallest one's height (SQ2.1).
 func layoutActors(
 	diagram model.SequenceDiagram,
 	actorIndex map[string]int,
@@ -97,6 +100,9 @@ func layoutActors(
 		}
 		if h < p.ActorMinHeight {
 			h = p.ActorMinHeight
+		}
+		if a.Kind == model.ActorActor {
+			h = p.FigureHeight + p.FigureGap + th
 		}
 		// In text mode, the box is centered on the lifeline (BoxX = centerX -
 		// w/2), so w must be an even number of cells or the half-width would
@@ -203,6 +209,7 @@ func layoutActors(
 			BoxH:    bh,
 			LineX:   centerX[i],
 			LineTop: actorBoxY + bh,
+			Kind:    a.Kind,
 			Color:   a.Color,
 		}
 	}

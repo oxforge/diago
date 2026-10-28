@@ -13,7 +13,7 @@ const inkColor = "#1e1e1e"
 // ExportSequence converts a PositionedSequence to an Excalidraw v2 JSON
 // file, ending in a newline. It draws what the SVG draws, where the layout
 // put it, back to front as the SVG does: the fragments, the lifelines, the
-// activation bars, the messages, then the actor header boxes, and the title
+// activation bars, the messages, then the actor headers, and the title
 // above. The arrows are free: a sequence has no shape for them to bind to.
 // d is nil for a plain export; a diff export paints each element in its
 // status, as the SVG does (an actor's lifeline and activation bars in the
@@ -42,9 +42,14 @@ func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff
 }
 
 // addActor emits an actor's header box, its corners of radius 4 as the
-// SVG's, and its label bound to it, centered, in the actor font. The box,
-// its label and its lifeline share the group a:<id>, so they move as one.
+// SVG's, and its label bound to it, centered, in the actor font, or an
+// actor-kind header's figure (addFigure). The box, its label and its
+// lifeline share the group a:<id>, so they move as one.
 func (b *builder) addActor(a model.PositionedActor) {
+	if a.Kind == model.ActorActor {
+		b.addFigure(a)
+		return
+	}
 	stroke, fill, text := b.colors(a.Color, theme.ElementNode)
 	status := b.d.Actor(a.ID)
 	box, label := actorID(a.ID), actorTextID(a.ID)
@@ -74,6 +79,50 @@ func (b *builder) addActor(a model.PositionedActor) {
 	t.ContainerID = &box
 	b.paintText(&t, status)
 	b.elements = append(b.elements, rect, t)
+}
+
+// addFigure emits an actor-kind header as the SVG draws it
+// (model.FigureAbove): an ellipse for the head, filled as a box is, and
+// four lines for the body, the arms and the legs, then the label, free,
+// centered on the lifeline under the figure and ending where the lifeline
+// starts. Every part shares the group a:<id> with the lifeline, the head
+// taking the actor's own id.
+func (b *builder) addFigure(a model.PositionedActor) {
+	stroke, fill, text := b.colors(a.Color, theme.ElementNode)
+	status := b.d.Actor(a.ID)
+	gids := []string{actorID(a.ID)}
+	af := b.th.Actor.Font
+	_, labelH := font.MeasureText(a.Label, af.Size, af.Family)
+	f := model.FigureAbove(a, labelH)
+	_, rough := b.textStyle()
+	head := element{
+		Type:            "ellipse",
+		ID:              actorID(a.ID),
+		X:               round(f.HeadX - f.HeadR),
+		Y:               round(f.HeadY - f.HeadR),
+		Width:           round(2 * f.HeadR),
+		Height:          round(2 * f.HeadR),
+		StrokeColor:     stroke,
+		BackgroundColor: fill,
+		FillStyle:       "solid",
+		StrokeWidth:     2,
+		Roughness:       rough,
+		Opacity:         100,
+		Seed:            1,
+		Version:         1,
+		GroupIDs:        gids,
+	}
+	b.paintShape(&head, status)
+	b.elements = append(b.elements, head)
+	ids := [4]string{figureBodyID(a.ID), figureArmsID(a.ID), figureLeftLegID(a.ID), figureRightLegID(a.ID)}
+	for i, l := range f.Limbs() {
+		limb := b.linear("line", ids[i], l[:], stroke, "solid", gids)
+		b.paintShape(&limb, status)
+		b.elements = append(b.elements, limb)
+	}
+	t := b.centeredText(actorTextID(a.ID), a.Label, a.BoxX, a.LineTop-labelH/2, a.BoxW, af.Size, "center", text, gids)
+	b.paintText(&t, status)
+	b.elements = append(b.elements, t)
 }
 
 // addLifeline emits an actor's dashed lifeline from LineTop down to

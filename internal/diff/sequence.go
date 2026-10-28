@@ -31,7 +31,8 @@ func weakKey(it model.Interaction) string { return it.From + "|" + it.To }
 
 // alignActors takes after's order and splices each removed before actor
 // after its nearest surviving left neighbour (consecutive removed actors
-// keep before order; none puts it at the front).
+// keep before order; none puts it at the front). A surviving actor whose
+// label, kind or color differs is changed.
 func alignActors(before, after *model.SequenceDiagram) []ActorStatus {
 	afterByID := make(map[string]model.Actor, len(after.Actors))
 	for _, a := range after.Actors {
@@ -60,7 +61,7 @@ func alignActors(before, after *model.SequenceDiagram) []ActorStatus {
 		s := Added
 		if o, ok := beforeByID[a.ID]; ok {
 			s = Same
-			if o.Label != a.Label || o.Color != a.Color {
+			if o.Label != a.Label || o.Kind != a.Kind || o.Color != a.Color {
 				s = Changed
 			}
 		}

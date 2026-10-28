@@ -13,10 +13,13 @@ type SequenceDiagram struct {
 	Activations  bool // true by default
 }
 
-// Actor is a participant in a sequence diagram.
+// Actor is a participant in a sequence diagram. Kind sets how its header
+// is drawn: a box (ActorParticipant, the default) or a stick figure
+// (ActorActor).
 type Actor struct {
 	ID    string
 	Label string
+	Kind  ActorKind
 	Color string
 }
 
@@ -92,6 +95,55 @@ const (
 	SectionDividerDash = "4,3"
 )
 
+// The stick figure an actor-kind header draws on screen (SQ4.1), in the
+// proportions of draw.io's umlActor shape: FigureWidth wide and
+// FigureHeight tall from the top of its head to its feet, and FigureGap
+// above its label block.
+const (
+	FigureHeight = 36.0
+	FigureWidth  = FigureHeight / 2
+	FigureGap    = 4.0
+)
+
+// StickFigure is the figure of an actor-kind header on screen: its head,
+// a circle of radius HeadR centered on (HeadX, HeadY), and its four lines.
+type StickFigure struct {
+	HeadX, HeadY, HeadR float64
+	Body, Arms          [2]Point // the body down from the head; the arms across it
+	LeftLeg, RightLeg   [2]Point // from the hips down to the feet
+}
+
+// StickFigureAt is the figure centered on x whose head's top is top: the
+// head a quarter of its height across, the body from the head down to two
+// thirds of its height, the arms across its full width a third of the way
+// down, and the legs from the hips out to its bottom corners.
+func StickFigureAt(x, top float64) StickFigure {
+	h, w := FigureHeight, FigureWidth
+	hips := top + 2*h/3
+	return StickFigure{
+		HeadX: x, HeadY: top + h/8, HeadR: h / 8,
+		Body:     [2]Point{{X: x, Y: top + h/4}, {X: x, Y: hips}},
+		Arms:     [2]Point{{X: x - w/2, Y: top + h/3}, {X: x + w/2, Y: top + h/3}},
+		LeftLeg:  [2]Point{{X: x, Y: hips}, {X: x - w/2, Y: top + h}},
+		RightLeg: [2]Point{{X: x, Y: hips}, {X: x + w/2, Y: top + h}},
+	}
+}
+
+// FigureAbove is the figure of actor-kind actor a over a label block
+// labelH tall (SQ4.1): the block ends where a's lifeline starts, at the
+// bottom of its header, and the figure stands on the lifeline, its feet
+// FigureGap above the block.
+func FigureAbove(a PositionedActor, labelH float64) StickFigure {
+	return StickFigureAt(a.LineX, a.LineTop-labelH-FigureGap-FigureHeight)
+}
+
+// Feet is the figure's bottom, where its legs end.
+func (f StickFigure) Feet() float64 { return f.LeftLeg[1].Y }
+
+// Limbs is the figure's four lines: its body, its arms, its left leg and
+// its right leg.
+func (f StickFigure) Limbs() [4][2]Point { return [4][2]Point{f.Body, f.Arms, f.LeftLeg, f.RightLeg} }
+
 // --- Sequence diagram positioned model ---
 
 // PositionedSequence is the output of the sequence diagram layout engine.
@@ -116,7 +168,11 @@ type PositionedActor struct {
 	LineX      float64 `json:"lineX"`      // lifeline X (center of box)
 	LineTop    float64 `json:"lineTop"`    // where lifeline starts (bottom of box)
 	LineBottom float64 `json:"lineBottom"` // where lifeline ends
-	Color      string  `json:"color,omitempty"`
+	// Kind is how the header is drawn: a box at BoxX, BoxY, BoxW by BoxH,
+	// or, for ActorActor, a stick figure and its label at the bottom of
+	// that box (FigureAbove), with no box.
+	Kind  ActorKind `json:"kind,omitempty"`
+	Color string    `json:"color,omitempty"`
 }
 
 // PositionedInteraction is an interaction with computed arrow coordinates.

@@ -166,3 +166,24 @@ func TestBuildUnionSequence_AFragmentKeepsItsMessagesThroughAGap(t *testing.T) {
 	}
 	assert.Equal(t, []string{"first new", "second new"}, inside)
 }
+
+// SQ4: an actor's kind is one of its fields: an actor whose kind changes,
+// and nothing else, is changed, its kind listed with the two values, and
+// the union carries after's kind; an unchanged kind, the control, keeps
+// the actor the same.
+func TestDiff_ActorKindChange(t *testing.T) {
+	spec := func(kind string) string {
+		return `{"type":"sequence","actors":[{"id":"u","label":"User","kind":"` + kind + `"},{"id":"w","label":"Web"}],
+ "interactions":[{"from":"u","to":"w","label":"login"}]}`
+	}
+	u := BuildUnionSequence(parseSeq(t, spec("participant")), parseSeq(t, spec("actor")))
+	assert.Equal(t, map[string]Status{"u": Changed, "w": Same}, u.Actors)
+	assert.Equal(t, []string{"u"}, u.Diff.ChangedActors)
+	assert.Equal(t, []FieldChange{{"kind", "participant", "actor"}}, u.Diff.ActorFields["u"])
+	assert.Equal(t, model.ActorActor, u.Diagram.Actors[0].Kind, "the union carries after's kind")
+	assert.Equal(t, []string{"changed: actor User: kind participant → actor"}, SequenceLegend(u))
+
+	same := BuildUnionSequence(parseSeq(t, spec("actor")), parseSeq(t, spec("actor")))
+	assert.Equal(t, map[string]Status{"u": Same, "w": Same}, same.Actors)
+	assert.Empty(t, SequenceLegend(same))
+}

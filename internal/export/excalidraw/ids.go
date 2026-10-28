@@ -71,3 +71,11 @@ func fragmentTabID(i int) string      { return fragmentID(i) + "/tab" }
 func fragmentOperatorID(i int) string { return fragmentID(i) + "/op" }
 func dividerID(i, k int) string       { return fmt.Sprintf("f#%ds#%d", i, k) }
 func guardID(i, k int) string         { return dividerID(i, k) + "/guard" }
+
+// An actor-kind header's figure: its head is the actor's element, a:<id>,
+// and each of its four lines names its part before the ":", as a record
+// box's parts do.
+func figureBodyID(actor string) string     { return "a/body:" + actor }
+func figureArmsID(actor string) string     { return "a/arms:" + actor }
+func figureLeftLegID(actor string) string  { return "a/left-leg:" + actor }
+func figureRightLegID(actor string) string { return "a/right-leg:" + actor }

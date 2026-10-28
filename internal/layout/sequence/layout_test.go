@@ -1248,3 +1248,59 @@ func TestLayout_ALongMessageReservesItsLabelInOneGap(t *testing.T) {
 		}
 	})
 }
+
+// --- Actor kind (SQ4) ---
+
+// actorKindSpec is a participant Client, an actor labelled User of the
+// given kind and a participant labelled gateway, a message between each
+// pair of neighbors.
+func actorKindSpec(kind, gateway string) string {
+	return fmt.Sprintf(`{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"u","label":"User","kind":%q},{"id":"g","label":%q}],
+"interactions":[{"from":"u","to":"c","label":"open"},{"from":"c","to":"g","label":"call"}]}`, kind, gateway)
+}
+
+// SQ4, SQ4.1, SQ4.2 and SQ2.1: an actor-kind header is as wide as a
+// participant's box with the same label, so the actors are spaced as for
+// participants, and its own height is the figure's, the gap and its label
+// block's: three rows and one per label line in text. Every header takes
+// the tallest header's height, the figure's beside one-line participants
+// and a taller participant's beside the figure, so every lifeline starts
+// level, under the headers.
+func TestLayout_ActorKindSharesTheHeaderHeight(t *testing.T) {
+	for _, np := range screenAndText() {
+		t.Run(np.name, func(t *testing.T) {
+			p := np.p
+			block := func(label string) float64 {
+				_, h := p.MeasureText(label, p.Fonts.HeaderSize, p.Fonts.Family)
+				return h
+			}
+			box := func(label string) float64 { return max(block(label)+2*p.ActorPaddingY, p.ActorMinHeight) }
+			figure := p.FigureHeight + p.FigureGap + block("User")
+			if p.TextMode() {
+				assert.InDelta(t, 4*p.CellH, figure, 1e-9, "a figure of three rows over a one-line label")
+			}
+			require.Greater(t, figure, box("Gateway"), "the figure is taller than a one-line box")
+
+			ps := layOut(t, actorKindSpec("actor", "Gateway"), p)
+			plain := layOut(t, actorKindSpec("participant", "Gateway"), p)
+			assert.Equal(t, []model.ActorKind{model.ActorParticipant, model.ActorActor, model.ActorParticipant},
+				[]model.ActorKind{ps.Actors[0].Kind, ps.Actors[1].Kind, ps.Actors[2].Kind})
+			for i, a := range ps.Actors {
+				assert.InDelta(t, figure, a.BoxH, 1e-9, "%s's header takes the figure's height", a.ID)
+				assert.InDelta(t, a.BoxY+a.BoxH, a.LineTop, 1e-9, "%s's lifeline starts under its header", a.ID)
+				assert.InDelta(t, ps.Actors[0].LineTop, a.LineTop, 1e-9, "%s's lifeline starts level", a.ID)
+				assert.InDelta(t, plain.Actors[i].BoxW, a.BoxW, 1e-9, "%s's header is as wide as a participant's", a.ID)
+				assert.InDelta(t, plain.Actors[i].LineX, a.LineX, 1e-9, "%s's lifeline is where a participant's is", a.ID)
+			}
+			assert.InDelta(t, plain.Actors[0].BoxH, box("Client"), 1e-9, "the control: participants alone keep their boxes' height")
+
+			tall := layOut(t, actorKindSpec("actor", "API\nGateway\nService"), p)
+			want := box("API\nGateway\nService")
+			require.Greater(t, want, figure, "the three-line box is taller than the figure")
+			for _, a := range tall.Actors {
+				assert.InDelta(t, want, a.BoxH, 1e-9, "%s's header takes the three-line box's height", a.ID)
+				assert.InDelta(t, tall.Actors[0].LineTop, a.LineTop, 1e-9, "%s's lifeline starts level", a.ID)
+			}
+		})
+	}
+}

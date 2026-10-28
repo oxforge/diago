@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/oxforge/diago/internal/diff"
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
@@ -298,4 +300,36 @@ func TestExportSequence_Colors(t *testing.T) {
 	assert.NotContains(t, cells["a:b"].Style, "fillColor=", "an actor without a color keeps the page's")
 	msg := theme.DeriveColors(th.Accent("red"), th.Background, theme.ElementEdge)
 	assert.Contains(t, cells["m#0"].Style, fmt.Sprintf("strokeColor=%s;fontColor=%s;", msg.Stroke, msg.Text))
+}
+
+// actorKindSpec is an actor-kind User beside a participant Server.
+const actorKindSpec = `{"type":"sequence","actors":[{"id":"u","label":"User","kind":"actor"},{"id":"s","label":"Server"}],
+	"interactions":[{"from":"u","to":"s","label":"request"}]}`
+
+// SQ4.1: an actor-kind header exports as draw.io's own umlActor shape
+// where the SVG draws the figure, centered on the lifeline, with its label
+// below it, model.FigureGap down, in the actor font; the participant
+// beside it keeps its rounded box. A diff paints the figure in its
+// actor's status, as it paints a box.
+func TestExportSequence_AStickFigureHeader(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, actorKindSpec, th)
+	cells := cellMap(t, ExportSequence(ps, th, nil))
+	u := ps.Actors[0]
+	fig, ok := cells[actorCell("u")]
+	require.True(t, ok, "the figure")
+	feet := u.LineTop - font.LineHeight(th.Actor.Font.Size) - model.FigureGap
+	assert.Equal(t, [4]float64{round(u.LineX - model.FigureWidth/2), round(feet - model.FigureHeight), round(model.FigureWidth), round(model.FigureHeight)}, box(fig))
+	assert.Equal(t, "User", fig.Value)
+	for _, s := range []string{"shape=umlActor;", "verticalLabelPosition=bottom;", "verticalAlign=top;", "spacing=0;",
+		fmt.Sprintf("spacingTop=%g;", model.FigureGap), "html=1;", fmt.Sprintf("fontSize=%g;", th.Actor.Font.Size)} {
+		assert.Contains(t, fig.Style, s)
+	}
+	assert.NotContains(t, fig.Style, "rounded=1;", "no box")
+	assert.NotContains(t, fig.Style, "whiteSpace=wrap;", "the label does not wrap to the figure's width")
+	assert.Contains(t, cells[actorCell("s")].Style, "rounded=1;", "a participant keeps its box")
+	assert.NotContains(t, cells[actorCell("s")].Style, "umlActor")
+
+	d := &export.Diff{Actors: map[string]diff.Status{"u": diff.Removed}}
+	assertPaint(t, cellMap(t, ExportSequence(ps, th, d))[actorCell("u")].Style, diff.Removed, th)
 }

@@ -12,6 +12,14 @@
           "type": "string",
           "description": "Text shown in the actor's header box. A \\n starts a new line."
         },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "participant",
+            "actor"
+          ],
+          "description": "How the header is drawn: participant (the default) a box with the label in it; actor a stick figure with the label under it."
+        },
         "color": {
           "type": "string"
         }

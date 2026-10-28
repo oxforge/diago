@@ -16,6 +16,11 @@ type Profile struct {
 	ActorPaddingX, ActorPaddingY  float64
 	ActorMinWidth, ActorMinHeight float64
 	ActorSpacing                  float64 // minimum center-to-center distance
+	// FigureHeight is the height of the stick figure an actor-kind header
+	// draws above its label, and FigureGap the gap between them (SQ4):
+	// model.FigureHeight and model.FigureGap on screen, three rows and none
+	// in text art.
+	FigureHeight, FigureGap       float64
 	ActorBoxGap                   float64
 	InteractionSpacingY           float64
 	SelfLoopWidth, SelfLoopHeight float64
@@ -59,6 +64,8 @@ func ScreenProfile(fonts LayoutFonts) Profile {
 		ActorMinWidth:        80,
 		ActorMinHeight:       40,
 		ActorSpacing:         120,
+		FigureHeight:         model.FigureHeight,
+		FigureGap:            model.FigureGap,
 		ActorBoxGap:          20,
 		InteractionSpacingY:  50,
 		SelfLoopWidth:        40,
@@ -94,6 +101,7 @@ func TextProfile() Profile {
 		ActorMinWidth:         56,
 		ActorMinHeight:        48,
 		ActorSpacing:          96,
+		FigureHeight:          3 * model.TextCellH,
 		ActorBoxGap:           16,
 		InteractionSpacingY:   32,
 		SelfLoopWidth:         32,

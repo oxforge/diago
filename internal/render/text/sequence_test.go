@@ -1,6 +1,7 @@
 package text
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -575,6 +576,119 @@ func TestRenderText_AWriteAroundLineLosesNoLetter(t *testing.T) {
 				cols = append(cols, c)
 			}
 			assert.Contains(t, without(row, cols...), tc.text, "every letter is drawn, in order, around the glyphs\n%s", r.Art)
+		})
+	}
+}
+
+// figureArt lays out the sequence spec under the text profile, as the
+// pipeline does, and renders it with opts: the layout and the art's lines
+// by grid row (Result.TopRow), the rows above the art blank.
+func figureArt(t *testing.T, spec string, opts *Options) (*model.PositionedSequence, []string) {
+	t.Helper()
+	d, err := schema.ParseSequence([]byte(spec))
+	require.NoError(t, err)
+	p := seqlayout.TextProfile()
+	ps := seqlayout.LayoutWithProfile(*d, p)
+	seqlayout.NormalizeSequenceWithProfile(ps, p)
+	r := RenderSequenceWithOptions(ps, d.Activations, opts)
+	return ps, append(make([]string, r.TopRow), strings.Split(strings.TrimRight(r.Art, "\n"), "\n")...)
+}
+
+// cellsAt is the w cells of line from column col, blanks past its end.
+func cellsAt(line string, col, w int) string {
+	rs := []rune(line + strings.Repeat(" ", col+w))
+	return string(rs[col : col+w])
+}
+
+// figureRow is a row a figure header or footer draws: a figure row on
+// the lifeline's column, a label line centered in the header's width, or
+// a spare row, blank across the header's width.
+type figureRow struct {
+	row          int
+	figure, line string
+}
+
+// SQ4.2 and SQ4.3: an actor-kind header is a figure of three rows, " o ",
+// "/|\" and "/ \", their middle column the lifeline's, the label's rows
+// right under them, each line centered in the header's width as a
+// participant's label is in its box, and no box: at the bottom of a
+// shared header taller than its own, so the lifeline starts on the row
+// under the label. The footer mirrors it: from the lifeline's end, the
+// label's rows, then the figure upright, then the spare rows. A removed
+// figure has no border to dash: it draws as in a plain render, its
+// lifeline dashed. The participant beside it, the control, keeps its box.
+func TestRenderText_AStickFigureHeaderAndFooter(t *testing.T) {
+	figure := []string{" o ", `/|\`, `/ \`}
+	for _, tc := range []struct {
+		name, label, server string
+		lines               []string
+		spare               bool // the shared header is taller than the figure's own
+	}{
+		{"own height", "User", "Server", []string{"User"}, false},
+		{"taller header", "Web\nUser", "API\nGateway\nService\nv2", []string{"Web", "User"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := fmt.Sprintf(`{"type":"sequence","actors":[{"id":"u","label":%q,"kind":"actor"},{"id":"s","label":%q}],
+"interactions":[{"from":"u","to":"s","label":"request"},{"from":"s","to":"u","label":"reply","style":"dashed"}],"activations":false}`, tc.label, tc.server)
+			ps, lines := figureArt(t, spec, nil)
+			art := strings.Join(lines, "\n")
+			u, s := ps.Actors[0], ps.Actors[1]
+			col := px2col(u.LineX)
+			top, h := px2row(u.BoxY), px2row(u.BoxY+u.BoxH)-px2row(u.BoxY)
+			w := px2col(u.BoxX+u.BoxW) - px2col(u.BoxX)
+			left := col - w/2
+			own := len(figure) + len(tc.lines)
+			require.Equal(t, tc.spare, h > own, "header %d rows, the figure's own %d", h, own)
+			lifeTop, footer := px2row(u.LineTop), px2row(u.LineBottom)
+			require.Equal(t, top+h, lifeTop, "the lifeline starts under the header")
+
+			var head, foot []figureRow
+			for r := top; r < top+h-own; r++ {
+				head = append(head, figureRow{row: r})
+			}
+			for i, f := range figure {
+				head = append(head, figureRow{row: top + h - own + i, figure: f})
+			}
+			for i, l := range tc.lines {
+				head = append(head, figureRow{row: top + h - len(tc.lines) + i, line: l})
+				foot = append(foot, figureRow{row: footer + i, line: l})
+			}
+			for i, f := range figure {
+				foot = append(foot, figureRow{row: footer + len(tc.lines) + i, figure: f})
+			}
+			for r := footer + own; r < footer+h; r++ {
+				foot = append(foot, figureRow{row: r})
+			}
+			for _, part := range []struct {
+				name string
+				rows []figureRow
+			}{{"header", head}, {"footer", foot}} {
+				for _, fr := range part.rows {
+					switch {
+					case fr.figure != "":
+						assert.Equal(t, fr.figure, cellsAt(lines[fr.row], col-1, 3), "%s row %d: the figure on the lifeline's column\n%s", part.name, fr.row, art)
+					case fr.line != "":
+						at := left + max(1, (w-cells.Width(fr.line))/2)
+						assert.Equal(t, at, lineAt(lines, fr.row, fr.line), "%s row %d: %q centered in the header's width\n%s", part.name, fr.row, fr.line, art)
+					default:
+						assert.Equal(t, strings.Repeat(" ", w), cellsAt(lines[fr.row], left, w), "%s row %d is spare\n%s", part.name, fr.row, art)
+					}
+					assert.False(t, strings.ContainsAny(cellsAt(lines[fr.row], left, w), "┌┐└┘─│╌╎"), "%s row %d draws no box\n%s", part.name, fr.row, art)
+				}
+			}
+			assert.Equal(t, "│", cellsAt(lines[lifeTop], col, 1), "the lifeline's first row\n%s", art)
+			assert.Equal(t, "│", cellsAt(lines[footer-1], col, 1), "the lifeline's last row\n%s", art)
+
+			sc, sw := px2col(s.BoxX), px2col(s.BoxX+s.BoxW)-px2col(s.BoxX)
+			border := "┌" + strings.Repeat("─", sw-2) + "┐"
+			assert.Equal(t, border, cellsAt(lines[top], sc, sw), "the participant's header box\n%s", art)
+			assert.Equal(t, border, cellsAt(lines[footer], sc, sw), "the participant's footer box\n%s", art)
+
+			_, removed := figureArt(t, spec, &Options{RemovedActors: map[string]bool{"u": true}})
+			for _, fr := range append(head, foot...) {
+				assert.Equal(t, cellsAt(lines[fr.row], left, w), cellsAt(removed[fr.row], left, w), "a removed figure draws as a plain one, row %d", fr.row)
+			}
+			assert.Equal(t, "╎", cellsAt(removed[lifeTop], col, 1), "a removed figure's lifeline is dashed\n%s", strings.Join(removed, "\n"))
 		})
 	}
 }

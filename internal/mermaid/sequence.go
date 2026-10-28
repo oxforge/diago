@@ -172,7 +172,7 @@ func (p *seqParser) statement(ln line) error {
 			p.actors[p.actorIdx[id]].Label = label
 		}
 		if kind == "actor" {
-			p.report(ln.n, "actor %q rendered as participant", id)
+			p.actors[p.actorIdx[id]].Kind = "actor"
 		}
 		return nil
 	}

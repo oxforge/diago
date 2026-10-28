@@ -24,6 +24,7 @@ type SequenceSpec struct {
 type ActorSpec struct {
 	ID    string `json:"id"`
 	Label string `json:"label" jsonschema:"description=Text shown in the actor's header box. A \\n starts a new line."`
+	Kind  string `json:"kind,omitempty" jsonschema:"enum=participant,enum=actor,description=How the header is drawn: participant (the default) a box with the label in it; actor a stick figure with the label under it."`
 	Color string `json:"color,omitempty"`
 }
 
@@ -163,6 +164,14 @@ func validateActors(specs []ActorSpec) ([]model.Actor, map[string]bool, Validati
 			})
 		}
 
+		kind, kindErr := model.ParseActorKind(a.Kind)
+		if kindErr != nil {
+			errs = append(errs, ValidationError{
+				Field:   field + ".kind",
+				Message: fmt.Sprintf("unknown actor kind %q", a.Kind),
+			})
+		}
+
 		if err := validateColor(field+".color", a.Color); err != nil {
 			errs = append(errs, *err)
 		}
@@ -170,6 +179,7 @@ func validateActors(specs []ActorSpec) ([]model.Actor, map[string]bool, Validati
 		actors = append(actors, model.Actor{
 			ID:    a.ID,
 			Label: multiLine(a.Label),
+			Kind:  kind,
 			Color: a.Color,
 		})
 	}

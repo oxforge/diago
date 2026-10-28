@@ -76,12 +76,19 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 	}
 
 	// 5. Actor headers top and bottom, last so they win, each label's
-	// lines broken at "\n" (SQ2.1).
+	// lines broken at "\n" (SQ2.1): a box, or an actor-kind header's
+	// figure (SQ4.2, SQ4.3), which has no border for a removed actor to
+	// dash.
 	for _, a := range ps.Actors {
 		w := px2col(a.BoxX+a.BoxW) - px2col(a.BoxX)
 		h := px2row(a.BoxY+a.BoxH) - px2row(a.BoxY)
 		left := colOf[a.ID] - w/2
 		lines := strings.Split(a.Label, "\n")
+		if a.Kind == model.ActorActor {
+			drawFigure(g, colOf[a.ID], left, w, px2row(a.BoxY)+h-len(stickFigure)-len(lines), lines, false)
+			drawFigure(g, colOf[a.ID], left, w, px2row(a.LineBottom), lines, true)
+			continue
+		}
 		st := styleOf(opts.RemovedActors, a.ID, styleSolid)
 		g.box(left, px2row(a.BoxY), w, h, lines, boxFrame{}, st)
 		g.box(left, px2row(a.LineBottom), w, h, lines, boxFrame{}, st)
@@ -90,6 +97,30 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 	art, top := g.render()
 	titledArt, titleLines := withTitle(art, ps.Title)
 	return Result{Art: titledArt, TopRow: top - titleLines}
+}
+
+// stickFigure is an actor-kind header's figure in text art, row by row,
+// its middle column on the lifeline (SQ4.2).
+var stickFigure = [...]string{" o ", `/|\`, `/ \`}
+
+// drawFigure paints an actor-kind header or footer from row top: the
+// figure's three rows on column col, then the label's lines, or for a
+// footer the lines first and the figure, upright, under them (SQ4.3).
+// Each line is centered in the header's w columns from left as a
+// participant's label is in its box. The header's spare rows, above a
+// header's figure and below a footer's, stay as they are.
+func drawFigure(g *charGrid, col, left, w, top int, lines []string, footer bool) {
+	figTop, labelTop := top, top+len(stickFigure)
+	if footer {
+		figTop, labelTop = top+len(lines), top
+	}
+	for i, row := range stickFigure {
+		g.writeText(col-1, figTop+i, row)
+	}
+	for i, line := range lines {
+		line = fit(line, max(0, w-2))
+		g.writeText(left+max(1, (w-cells.Width(line))/2), labelTop+i, line)
+	}
 }
 
 // drawFragment paints the double-line frame, ╪ at every lifeline on frame

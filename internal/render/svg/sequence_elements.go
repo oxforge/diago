@@ -9,8 +9,12 @@ import (
 )
 
 // renderActorBox renders an actor header box with its label's block
-// centered in it (SQ2.1).
+// centered in it (SQ2.1), or an actor-kind header's stick figure
+// (renderActorFigure).
 func renderActorBox(a model.PositionedActor, style theme.ActorStyle, sketch bool) SVGGroup {
+	if a.Kind == model.ActorActor {
+		return renderActorFigure(a, style)
+	}
 	var shapeEl Element
 	if sketch {
 		shapeEl = Path{
@@ -35,6 +39,32 @@ func renderActorBox(a model.PositionedActor, style theme.ActorStyle, sketch bool
 		shapeEl,
 		blockText(a.BoxX+a.BoxW/2, a.BoxY+a.BoxH/2, a.Label, style.Font),
 	}
+	return SVGGroup{
+		ID:       "actor-" + a.ID,
+		Children: children,
+	}
+}
+
+// renderActorFigure renders an actor-kind header (SQ4.1): no box, but a
+// stick figure on the lifeline, its head a circle filled as a box is, and
+// its label's block centered on the lifeline under it, ending where the
+// lifeline starts (model.FigureAbove). The sketch style draws the same
+// figure: a sketched line too short to bend is straight, and the wobble
+// of a sketched circle would blot a head this small.
+func renderActorFigure(a model.PositionedActor, style theme.ActorStyle) SVGGroup {
+	_, labelH := font.MeasureText(a.Label, style.Font.Size, style.Font.Family)
+	f := model.FigureAbove(a, labelH)
+	children := []Element{Circle{
+		CX: f.HeadX, CY: f.HeadY, R: f.HeadR,
+		Fill: style.Fill, Stroke: style.Stroke, StrokeWidth: style.StrokeWidth,
+	}}
+	for _, l := range f.Limbs() {
+		children = append(children, Line{
+			X1: l[0].X, Y1: l[0].Y, X2: l[1].X, Y2: l[1].Y,
+			Stroke: style.Stroke, StrokeWidth: style.StrokeWidth,
+		})
+	}
+	children = append(children, blockText(a.LineX, a.LineTop-labelH/2, a.Label, style.Font))
 	return SVGGroup{
 		ID:       "actor-" + a.ID,
 		Children: children,
