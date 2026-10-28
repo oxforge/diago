@@ -380,3 +380,30 @@ func TestRender_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
 	}
 	assert.Regexp(t, `<text x="112" y="160"[^>]*>1</text>`, out, "a one-line cardinality, the control")
 }
+
+// A group title broken at "\n" draws its first line where a one-line
+// title sits, 16 px below the group's top side, and its second one line
+// height below it, both from the title's left end; its backing spans the
+// whole block, from half a line above the first line's middle, as wide as
+// the widest line drawn plus its pads.
+func TestRender_AMultiLineGroupTitle(t *testing.T) {
+	th := themetest.Default()
+	lf := th.Group.LabelFont
+	lh := font.LineHeight(lf.Size)
+	drawn, h := font.MeasureText("Backend\nservices", lf.Size, lf.Family)
+	g := &model.PositionedGraph{
+		Width: 400, Height: 300,
+		Groups: []model.PositionedGroup{
+			{ID: "g1", Label: "Backend\nservices", X: 60, Y: 50, Width: 180, Height: 130, Depth: 1, LabelWidth: drawn, LabelHeight: h, LabelOffset: 20},
+		},
+	}
+	out := Render(g, th)
+	want := fmt.Sprintf(`<text x="80" y="66"[^>]*><tspan x="80">Backend</tspan><tspan x="80" dy="%s">services</tspan></text>`,
+		regexp.QuoteMeta(ff(lh)))
+	assert.Regexp(t, want, out, "the first line 16 px below the top side, the second a line height below it")
+	backing := fmt.Sprintf(`<rect class="backing" x="76" y="%s" width="%s" height="%s"`, ff(66-lh/2), ff(drawn+8), ff(h))
+	assert.Contains(t, out, backing, "the backing over the block")
+
+	g.Groups[0].Label, g.Groups[0].LabelHeight = "Backend", lh
+	assert.Regexp(t, `<text x="80" y="66"[^>]*>Backend</text>`, Render(g, th), "a one-line title, the control")
+}

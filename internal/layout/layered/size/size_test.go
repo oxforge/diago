@@ -92,6 +92,23 @@ func TestTitle(t *testing.T) {
 	assert.Equal(t, [2]float64{10, 1}, [2]float64{w, h}, "its display width in cells, one row")
 }
 
+// A group title broken at "\n" is a block of lines, never wrapped (S1,
+// S9): in cells, its widest line's display width by one row per line; on
+// screen, its widest line's advance by one line height per line.
+func TestTitle_MeasuresLines(t *testing.T) {
+	w, h := Title("Data\nplane", inCells)
+	assert.Equal(t, [2]float64{5, 2}, [2]float64{w, h}, "five cells by two rows")
+	w, h = Title("数据\n平面层", inCells)
+	assert.Equal(t, [2]float64{6, 2}, [2]float64{w, h}, "the widest line's display width")
+
+	o := screen
+	o.GroupFont = Font{Family: "Pangolin", Size: 13}
+	pw, _ := font.MeasureText("plane", 13, "Pangolin")
+	w, h = Title("Data\nplane", o)
+	assert.InDelta(t, pw, w, 1e-9, "the wider line's advance")
+	assert.InDelta(t, 2*font.LineHeight(13), h, 1e-9, "two line heights")
+}
+
 func TestMeasure_ScreenBox(t *testing.T) {
 	got := one(screen, model.Node{ID: "n", Label: "Start"})
 	assert.Nil(t, got.Lines)

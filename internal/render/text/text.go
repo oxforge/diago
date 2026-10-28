@@ -128,9 +128,10 @@ func Render(pg *model.PositionedGraph) (Result, error) {
 }
 
 // drawGroup paints a group frame (sides as flags, corners and title as
-// glyphs). The title's first rune sits LabelOffset from the frame's left
+// glyphs). Each line of the title starts LabelOffset from the frame's left
 // side, or three columns in when the layout left the title to the
-// renderer.
+// renderer: the first on the frame's top side, the others on the rows
+// below it (C13).
 func drawGroup(g *charGrid, grp model.PositionedGroup) {
 	left, top := px2col(grp.X), px2row(grp.Y)
 	right, bottom := px2col(grp.X+grp.Width)-1, px2row(grp.Y+grp.Height)-1

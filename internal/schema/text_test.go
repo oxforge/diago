@@ -39,9 +39,9 @@ const controlSuffix = `\u0007\t\n`
 
 // TestParse_NoControlCharacterReachesTheModel gives every text field of each
 // diagram type a bell, a tab and a newline, then walks the parsed model: a
-// flow node's label, a flow edge's label, and a class relation's label and
-// cardinalities keep their "\n"; every other field, a class member's text
-// among them, escapes it.
+// flow node's, edge's and group's label, and a class relation's label and
+// cardinalities and a package's label keep their "\n"; every other field,
+// a class member's text among them, escapes it.
 func TestParse_NoControlCharacterReachesTheModel(t *testing.T) {
 	const x = controlSuffix
 	flow := `{"type":"flow","title":"T` + x + `","nodes":[{"id":"a","label":"A` + x + `"},{"id":"b","label":"B"}],` +
@@ -61,17 +61,23 @@ func TestParse_NoControlCharacterReachesTheModel(t *testing.T) {
 	g, err := ParseFlow([]byte(flow))
 	require.NoError(t, err)
 	assertNoControls(t, reflect.ValueOf(g), "flow", func(path string) bool {
-		return (strings.HasPrefix(path, "flow.Nodes[") || strings.HasPrefix(path, "flow.Edges[")) && strings.HasSuffix(path, ".Label")
+		return (strings.HasPrefix(path, "flow.Nodes[") || strings.HasPrefix(path, "flow.Edges[") || strings.HasPrefix(path, "flow.Groups[")) &&
+			strings.HasSuffix(path, ".Label")
 	})
 	assert.Equal(t, "E"+kept, g.Edges[0].Label, "an edge label keeps its \\n")
+	assert.Equal(t, "G"+kept, g.Groups[0].Label, "a group label keeps its \\n")
 	c, err := ParseClass([]byte(class))
 	require.NoError(t, err)
 	assertNoControls(t, reflect.ValueOf(c), "class", func(path string) bool {
+		if strings.HasPrefix(path, "class.Groups[") {
+			return strings.HasSuffix(path, ".Label")
+		}
 		if !strings.HasPrefix(path, "class.Edges[") {
 			return false
 		}
 		return strings.HasSuffix(path, ".Label") || strings.HasSuffix(path, ".FromCard") || strings.HasSuffix(path, ".ToCard")
 	})
+	assert.Equal(t, "P"+kept, c.Groups[0].Label, "a package label keeps its \\n")
 	// inheritance stores the relation with its ends exchanged, its
 	// cardinalities with them
 	assert.Equal(t, [3]string{"R" + kept, "2" + kept, "1" + kept}, [3]string{c.Edges[0].Label, c.Edges[0].FromCard, c.Edges[0].ToCard},

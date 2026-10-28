@@ -3,6 +3,8 @@ package text
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestCharGrid_JunctionTable(t *testing.T) {
@@ -123,6 +125,30 @@ func TestCharGrid_FrameEmbedsTitleAndLetsWiresThrough(t *testing.T) {
 	if lines[2] != "│     │ │" {
 		t.Fatalf("mid = %q", lines[2])
 	}
+}
+
+// TestGrid_AMultiLineFrameTitle: a title broken at "\n" writes its first
+// line on the frame's top side, as a one-line title is, and each further
+// line on the row below the one before, inside the frame, from the same
+// column, with a blank cell on each side (C13, S10 Text cells). A mark
+// that opens a line is dropped, as on the top side; a line that would
+// reach the bottom side is not written.
+func TestGrid_AMultiLineFrameTitle(t *testing.T) {
+	g := newCharGrid(14, 5)
+	g.frame(0, 0, 14, 5, "Back\nend", 3)
+	lines := strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
+	assert.Equal(t, "┌─ Back ─────┐", lines[0], "the first line on the top side")
+	assert.Equal(t, "│  end       │", lines[1], "the second on the row below")
+	assert.False(t, g.isEmpty(2, 1), "the blank before it is written")
+	assert.False(t, g.isEmpty(6, 1), "the blank after it is written")
+	assert.True(t, g.isEmpty(7, 1), "the cell past the blank stays empty")
+	assert.Equal(t, "│            │", lines[2], "nothing more")
+
+	g = newCharGrid(14, 4)
+	g.frame(0, 0, 14, 4, "Back\ńend\nmore\nlost", 3)
+	lines = strings.Split(strings.TrimRight(g.String(), "\n"), "\n")
+	assert.Equal(t, []string{"┌─ Back ─────┐", "│  end       │", "│  more      │", "└────────────┘"}, lines,
+		"a line-initial mark dropped; the fourth line would lie on the bottom side")
 }
 
 func TestCharGrid_FrameTruncatesTitleToRoomRightOfColumn(t *testing.T) {

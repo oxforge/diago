@@ -7,5 +7,8 @@
   ],
   "edges": [
     {"id": "write", "from": "api", "to": "db", "label": "write\norder"}
+  ],
+  "groups": [
+    {"id": "data", "label": "Data\nplane", "contains": ["db"]}
   ]
 }

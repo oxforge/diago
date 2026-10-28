@@ -207,11 +207,13 @@ func Label(text string, o Options) (w, h float64) {
 	return o.Measure(text, o.LabelFont.Size, o.LabelFont.Family)
 }
 
-// Title measures a group title as one line in the group font (S9); in
-// cells, its display width by one row.
+// Title measures a group title as the block of lines its "\n" break it
+// into, never wrapped (S1, S9): on screen in the group font, the widest
+// line by one line height per line (Measure's block); in cells, the
+// widest line's display width by one row per line.
 func Title(text string, o Options) (w, h float64) {
 	if o.Cells {
-		return cellWidth(text), 1
+		return cellBlock(text)
 	}
 	return o.Measure(text, o.GroupFont.Size, o.GroupFont.Family)
 }

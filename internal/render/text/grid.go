@@ -335,14 +335,16 @@ func (g *charGrid) box(x, y, w, h int, lines []string, frame boxFrame) {
 
 // frame draws a group frame: sides as solid line flags (so wires can punch
 // through and resolve to junctions), corners and the embedded title as
-// glyphs (which always win), its first rune in column at, a blank on
-// either side, and a zero-width rune that opens it dropped (cells.TrimMarks)
-// rather than put on the blank. The title is truncated to the room right
-// of its column, in
-// cells and never splitting a wide rune (fit), so it stops two columns
-// short of the right border regardless of at; for the default column
-// (three columns in) that is the frame's own width minus six. The
-// interior is untouched.
+// glyphs (which always win). The title's lines, broken at "\n", start in
+// column at, the first on the top side and each further one on the row
+// below the one before, inside the frame (C13), each with a blank on
+// either side and a zero-width rune that opens it dropped (cells.TrimMarks)
+// rather than put on the blank; a blank line writes nothing, and a line
+// that would reach the bottom side is not written. Each line is truncated
+// to the room right of its column, in cells and never splitting a wide
+// rune (fit), so it stops two columns short of the right border
+// regardless of at; for the default column (three columns in) that is the
+// frame's own width minus six. The rest of the interior is untouched.
 func (g *charGrid) frame(x, y, w, h int, title string, at int) {
 	right, bottom := x+w-1, y+h-1
 	g.hline(x, right, y, styleSolid)
@@ -353,8 +355,17 @@ func (g *charGrid) frame(x, y, w, h int, title string, at int) {
 	g.setGlyph(right, y, '┐')
 	g.setGlyph(x, bottom, '└')
 	g.setGlyph(right, bottom, '┘')
-	if title = cells.TrimMarks(title); title != "" {
-		g.writeText(at-1, y, " "+fit(title, max(0, x+w-3-at))+" ")
+	if title == "" {
+		return
+	}
+	for i, line := range strings.Split(title, "\n") {
+		row := y + i
+		if i > 0 && row >= bottom {
+			break
+		}
+		if line = cells.TrimMarks(line); line != "" {
+			g.writeText(at-1, row, " "+fit(line, max(0, x+w-3-at))+" ")
+		}
 	}
 }
 

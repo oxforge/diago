@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/oxforge/diago/internal/layout/layered/frame"
 	"github.com/oxforge/diago/internal/layout/layered/labels"
@@ -102,7 +103,8 @@ func placeTitles(ctx context.Context, dir model.Direction, cfg Config, pg *model
 		if sideways(dir) {
 			width = gr.Height
 		}
-		top, bottom := cfg.TitleMid-gr.LabelHeight/2, cfg.TitleMid+gr.LabelHeight/2
+		above, below := titleReach(gr.Label, gr.LabelHeight)
+		top, bottom := cfg.TitleMid-above, cfg.TitleMid+below
 		var blocked []labels.Span
 		block := func(x0, y0, x1, y1 float64) {
 			u0, v0 := uv(x0, y0)
@@ -278,25 +280,36 @@ func copyClasses(n int, acs []model.AppliedCongruence) map[int][]int {
 }
 
 // titleBox is group gr's title box in the engine's frame, where gr's box
-// already is: LabelOffset from its left side and centered TitleMid below
-// its top side in the output frame (S10, C13), grown by TitlePad at both
-// ends along the band, turned back by the direction; false for an
-// untitled group.
+// already is: LabelOffset from its left side, its first line centered
+// TitleMid below its top side and its other lines below it in the output
+// frame (S10, C13), grown by TitlePad at both ends along the band, turned
+// back by the direction; false for an untitled group.
 func titleBox(gr model.PositionedGroup, dir model.Direction, cfg Config) (labels.Rect, bool) {
 	if gr.LabelWidth <= 0 {
 		return labels.Rect{}, false
 	}
 	w, h, at := gr.LabelWidth+2*cfg.TitlePad, gr.LabelHeight, gr.LabelOffset-cfg.TitlePad
+	above, below := titleReach(gr.Label, h)
 	left, top, bottom := gr.X, gr.Y, gr.Y+gr.Height
 	switch dir {
 	case model.Up:
-		return labels.Rect{X: left + at, Y: bottom - cfg.TitleMid - h/2, W: w, H: h}, true
+		return labels.Rect{X: left + at, Y: bottom - cfg.TitleMid - below, W: w, H: h}, true
 	case model.Right:
-		return labels.Rect{X: left + cfg.TitleMid - h/2, Y: top + at, W: h, H: w}, true
+		return labels.Rect{X: left + cfg.TitleMid - above, Y: top + at, W: h, H: w}, true
 	case model.Left:
-		return labels.Rect{X: left + cfg.TitleMid - h/2, Y: bottom - at - w, W: h, H: w}, true
+		return labels.Rect{X: left + cfg.TitleMid - above, Y: bottom - at - w, W: h, H: w}, true
 	}
-	return labels.Rect{X: left + at, Y: top + cfg.TitleMid - h/2, W: w, H: h}, true
+	return labels.Rect{X: left + at, Y: top + cfg.TitleMid - above, W: w, H: h}, true
+}
+
+// titleReach is how far the box of a group title, label, h tall, reaches
+// above and below TitleMid in the output frame (S9, S10, C13): its first
+// line is centered on TitleMid, so the box reaches half a line, h/(2n)
+// for a title of n lines, above it and the rest of h below it; half of h
+// each way for one line.
+func titleReach(label string, h float64) (above, below float64) {
+	above = h / float64(strings.Count(label, "\n")+1) / 2
+	return above, h - above
 }
 
 // scale is the text adapter (S14): it turns a layout in cells into px, sx

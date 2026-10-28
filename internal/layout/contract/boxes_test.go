@@ -112,6 +112,40 @@ func TestC13_TheTitleSitsAtItsOffset(t *testing.T) {
 	assert.True(t, has(scene(wire("p", "q", 160, 10, 160, 100)), "C13", "p->q#0"), "a wire through the placed title")
 }
 
+// TestContract_AMultiLineTitleBoxStartsAtItsFirstLine pins C13's box for a
+// title of n lines, n the group label's "\n" count plus one: its top
+// TitleMid − LabelHeight/(2n) below the group's top side, so that its
+// first line is centered TitleMid below it, and its further lines below
+// that. g's two-line title box spans (28,29)-(68,57) on screen: a wire
+// through its second line breaks C13, and one through the row above its
+// top, where a box centered on TitleMid would lie, does not. In text the
+// box's first row is the frame's top side, 32..48, and its second the row
+// below, 48..64.
+func TestContract_AMultiLineTitleBoxStartsAtItsFirstLine(t *testing.T) {
+	t.Run("screen", func(t *testing.T) {
+		scene := func(y float64) []Violation {
+			pg := layout(300, 200, nil, wire("p", "q", 10, y, 100, y))
+			pg.Groups = []model.PositionedGroup{{ID: "g", Label: "G\nH", X: 20, Y: 20, Width: 200, Height: 120, Depth: 1,
+				LabelWidth: 40, LabelHeight: 28}}
+			return filter(check(pg), "C13")
+		}
+		assert.NotEmpty(t, scene(50), "a wire through the second line")
+		assert.Empty(t, scene(24), "a wire above the box")
+	})
+	t.Run("text", func(t *testing.T) {
+		text := Options{Limits: TextLimits(model.Down), Direction: model.Down, Text: true}
+		scene := func(y float64) []Violation {
+			pg := layout(240, 160, nil, wire("p", "q", 0, y, 120, y))
+			pg.Groups = []model.PositionedGroup{{ID: "g", Label: "G\nH", X: 16, Y: 32, Width: 160, Height: 96, Depth: 1,
+				LabelWidth: 8, LabelHeight: 32, LabelOffset: 40}}
+			return filter(Check(pg, text), "C13")
+		}
+		assert.NotEmpty(t, scene(56), "a wire along the second line's row")
+		assert.Empty(t, scene(24), "a wire along the row above the frame")
+		assert.Empty(t, scene(72), "a wire along the row below the title")
+	})
+}
+
 // TestC13_GroupBoxesAndTitleExtents pins the rest of C13: a group box
 // other than the group's own and its ancestors' crosses no title, and a
 // titled group carries its title's extents.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -814,8 +815,10 @@ func stackedSVG(svg, first, second string) (bool, string) {
 
 // Every label breaks at "\n": testdata/multi-line-labels.json gives the
 // edge write the label "write\norder", drawn as two lines centered on each
-// other, in text art and in SVG; each subtest is one field that breaks.
-// The control is the node label "API\nGateway" of the same spec.
+// other, and the group data the title "Data\nplane", drawn as two lines
+// from one column, the first on the frame's top side, in text art and in
+// SVG; each subtest is one field that breaks. The control is the node
+// label "API\nGateway" of the same spec.
 func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 	flow := example(t, "multi-line-labels.json")
 	text, err := RenderWithOptions(context.Background(), flow, Options{Format: "text"})
@@ -835,6 +838,19 @@ func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 	})
 	t.Run("edge label in svg", func(t *testing.T) {
 		ok, detail := stackedSVG(svg, "write", "order")
+		assert.True(t, ok, "%s", detail)
+	})
+	t.Run("group title in text art", func(t *testing.T) {
+		row := slices.IndexFunc(art, func(l string) bool { return strings.Contains(l, "┌─ Data ─") })
+		require.GreaterOrEqual(t, row, 0, "Data on the frame's top side:\n%s", text)
+		require.Less(t, row+1, len(art))
+		at := cells.Width(art[row][:strings.Index(art[row], "Data")])
+		next := strings.Index(art[row+1], "plane")
+		require.GreaterOrEqual(t, next, 0, "plane on the row below:\n%s", text)
+		assert.Equal(t, at, cells.Width(art[row+1][:next]), "from Data's column:\n%s", text)
+	})
+	t.Run("group title in svg", func(t *testing.T) {
+		ok, detail := stackedSVG(svg, "Data", "plane")
 		assert.True(t, ok, "%s", detail)
 	})
 }

@@ -41,7 +41,7 @@ type Limits struct {
 	EnvelopeDepth float64 // C14: adornment envelope depth along the first segment
 	EnvelopeHalf  float64 // C14: adornment envelope half-width across it
 	TitleInsetX   float64 // C13: title box left edge, from the group's left edge
-	TitleCenterY  float64 // C13: title box vertical center, from the group's top edge
+	TitleCenterY  float64 // C13: the title's first line's vertical center, from the group's top edge
 	TitlePad      float64 // C13: the blank the text renderer writes on each side of a title; zero on screen
 	CellW, CellH  float64 // C6.2, C14.2, C14.5, C16, C17.1: the text profile's cell, in which a point is drawn; zero on screen
 }

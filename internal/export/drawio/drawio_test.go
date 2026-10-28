@@ -482,6 +482,31 @@ func TestExport_GroupTitleAtItsOffset(t *testing.T) {
 	assert.Contains(t, export(0), `<mxGeometry x="58" y="38.5" width="60" height="15" as="geometry">`, "the renderer's default slot")
 }
 
+// TestExport_ATwoLineGroupTitle: a group title broken at "\n" reaches its
+// text cell's value with the "\n", and its geometry spans both lines from
+// half a line above the middle of the first, which stays 16 px below the
+// group's top, as a one-line title's does.
+func TestExport_ATwoLineGroupTitle(t *testing.T) {
+	pg := &model.PositionedGraph{
+		Groups: []model.PositionedGroup{
+			{ID: "g", Label: "My\nGroup", X: 50, Y: 30, Width: 200, Height: 150, Depth: 1,
+				LabelWidth: 60, LabelHeight: 30, LabelOffset: 40},
+		},
+	}
+	data := Export(pg, themetest.Default())
+	var file mxFile
+	require.NoError(t, xml.Unmarshal(data, &file))
+	var title *mxCell
+	for i, c := range file.Diagram.GraphModel.Root.Cells {
+		if c.ID == titleCell("g") {
+			title = &file.Diagram.GraphModel.Root.Cells[i]
+		}
+	}
+	require.NotNil(t, title, "the title's cell")
+	assert.Equal(t, "My\nGroup", title.Value, "the title keeps its \\n")
+	assert.Contains(t, string(data), `<mxGeometry x="90" y="38.5" width="60" height="30" as="geometry">`, "from 16 − 7.5 below the top, two lines tall")
+}
+
 // TestExport_GroupTitleInFront pins the title layer (C13): a group's title
 // is a text cell on the page after every edge, left-aligned, on a
 // background in its group's fill that gaps an edge under it, and the
