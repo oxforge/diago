@@ -45,6 +45,27 @@ const (
 	ClassMinWidth = 60.0
 )
 
+// The lists drawn under a diagram, a class legend and a diff's change
+// list, as the SVG draws them and the exporters place them: ListPad above
+// the first row and below the last, ListRow per row, and ListInset from
+// the diagram's left side to where a row starts (its sample, or a caption,
+// which has none).
+const (
+	ListPad   = 10.0
+	ListRow   = 22.0
+	ListInset = 20.0
+)
+
+// ListHeight is the height of a list of rows: the rows and a pad above and
+// below them.
+func ListHeight(rows int) float64 { return ListPad + float64(rows)*ListRow + ListPad }
+
+// ListRowMiddle is the y of the middle of row i of a list whose top is at
+// top.
+func ListRowMiddle(top float64, i int) float64 {
+	return top + ListPad + float64(i)*ListRow + ListRow/2
+}
+
 // Adorned reports whether the relation is drawn with a UML adornment at
 // its source end (hollow triangle or diamond) instead of an arrowhead.
 func (r Relation) Adorned() bool {

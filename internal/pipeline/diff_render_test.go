@@ -108,8 +108,8 @@ func TestRenderDiff_Errors(t *testing.T) {
 		})
 	}
 
-	_, err := RenderDiff(context.Background(), v1, v1, DiffOptions{Format: "drawio"})
-	require.ErrorContains(t, err, "not supported for diff")
+	_, err := RenderDiff(context.Background(), v1, v1, DiffOptions{Format: "bogus"})
+	require.ErrorContains(t, err, `unsupported format "bogus": want svg, png, text, drawio, or excalidraw`)
 	var ve schema.ValidationErrors
 	assert.False(t, errors.As(err, &ve), "an unsupported format is a usage error, not the spec's")
 }

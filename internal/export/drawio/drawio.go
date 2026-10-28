@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
@@ -76,19 +77,22 @@ type mxPoint struct {
 }
 
 // Export converts a PositionedGraph to a draw.io XML file, ending in a
-// newline.
-func Export(pg *model.PositionedGraph, th theme.Theme) []byte {
+// newline. d is nil for a plain export; a diff export paints each element
+// in its status, as the SVG does, its own color setting only its fill, and
+// draws the change list below the diagram.
+func Export(pg *model.PositionedGraph, th theme.Theme, d *export.Diff) []byte {
 	cells := baseCells()
 
 	nodeMembership, groupMembership, groupByID := buildMembershipMaps(pg)
 
-	cells = buildGroupCells(cells, pg, th, groupMembership, groupByID)
-	cells = buildNodeCells(cells, pg, th, nodeMembership, groupByID)
-	cells = buildEdgeCells(cells, pg, th)
-	cells = buildTitleCells(cells, pg, th)
-	cells = buildCardinalityCells(cells, pg, th)
+	cells = buildGroupCells(cells, pg, th, d, groupMembership, groupByID)
+	cells = buildNodeCells(cells, pg, th, d, nodeMembership, groupByID)
+	cells = buildEdgeCells(cells, pg, th, d)
+	cells = buildTitleCells(cells, pg, th, d)
+	cells = buildCardinalityCells(cells, pg, th, d)
 	cells = appendLegend(cells, pg, th)
 	cells = appendDiagramTitle(cells, pg.Title, pg.Width, th.Node.Font)
+	cells = appendChangeRows(cells, d.Rows(pg.Height, pg.Legend, th), th)
 	return marshal(cells)
 }
 
@@ -141,7 +145,7 @@ func buildMembershipMaps(pg *model.PositionedGraph) (map[string]string, map[stri
 
 // buildGroupCells appends a swimlane cell per group, shallowest first so
 // that a parent precedes its children, each placed relative to its parent.
-func buildGroupCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, groupMembership map[string]string, groupByID map[string]*model.PositionedGroup) []mxCell {
+func buildGroupCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, d *export.Diff, groupMembership map[string]string, groupByID map[string]*model.PositionedGroup) []mxCell {
 	byDepth := slices.Clone(pg.Groups)
 	slices.SortStableFunc(byDepth, func(a, b model.PositionedGroup) int { return a.Depth - b.Depth })
 	for _, g := range byDepth {
@@ -162,11 +166,8 @@ func buildGroupCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, 
 
 		// The title is its own cell, in front of the edges
 		// (buildTitleCells): the swimlane keeps only its box.
-		groupStyle := "swimlane;startSize=23;collapsible=0;rounded=1;"
-		if accent := th.Accent(g.Color); accent != "" {
-			dc := theme.DeriveColors(accent, th.Background, theme.ElementGroup)
-			groupStyle += fmt.Sprintf("fillColor=%s;strokeColor=%s;fontColor=%s;", dc.Fill, dc.Stroke, dc.Text)
-		}
+		groupStyle := "swimlane;startSize=23;collapsible=0;rounded=1;" + accentStyle(g.Color, theme.ElementGroup, th, d)
+		groupStyle = paintShape(groupStyle, d.Group(g.ID), th)
 
 		cells = append(cells, mxCell{
 			ID:     groupCell(g.ID),
@@ -191,9 +192,10 @@ func buildGroupCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, 
 // the layout left it to the renderer, its first line centered 16 px below
 // the group's top side and its other lines, kept in the value with its
 // "\n", below it, on a background in the swimlane header's fill that gaps
-// an edge under it. The cell sits on the page, not in the swimlane, so
-// dragging the group by hand leaves its title behind.
-func buildTitleCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) []mxCell {
+// an edge under it, in the group's status in a diff. The cell sits on the
+// page, not in the swimlane, so dragging the group by hand leaves its
+// title behind.
+func buildTitleCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, d *export.Diff) []mxCell {
 	const titleMid = 16.0
 	for _, g := range pg.Groups {
 		if g.Label == "" {
@@ -210,10 +212,13 @@ func buildTitleCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) 
 		background := "default" // the swimlane header's own fill
 		if accent := th.Accent(g.Color); accent != "" {
 			dc := theme.DeriveColors(accent, th.Background, theme.ElementGroup)
-			style += fmt.Sprintf("fontColor=%s;", dc.Text)
+			if d == nil { // a diff letters the title in its status
+				style += fmt.Sprintf("fontColor=%s;", dc.Text)
+			}
 			background = dc.Fill
 		}
 		style += fmt.Sprintf("labelBackgroundColor=%s;", background)
+		style = paintText(style, d.Group(g.ID), th)
 		cells = append(cells, mxCell{
 			ID:     titleCell(g.ID),
 			Value:  g.Label,
@@ -232,7 +237,7 @@ func buildTitleCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) 
 	return cells
 }
 
-func buildNodeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, nodeMembership map[string]string, groupByID map[string]*model.PositionedGroup) []mxCell {
+func buildNodeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, d *export.Diff, nodeMembership map[string]string, groupByID map[string]*model.PositionedGroup) []mxCell {
 	for _, n := range pg.Nodes {
 		parentID := "" // the enclosing group's id, "" on the page
 		if gid, ok := nodeMembership[n.ID]; ok {
@@ -249,15 +254,11 @@ func buildNodeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, n
 			parent = groupCell(parentID)
 		}
 		if n.Members != nil {
-			cells = appendClassCells(cells, n, th, parent, nx, ny)
+			cells = appendClassCells(cells, n, th, d, parent, nx, ny)
 			continue
 		}
 
-		nStyle := nodeStyle(n.Shape)
-		if accent := th.Accent(n.Color); accent != "" {
-			dc := theme.DeriveColors(accent, th.Background, theme.ElementNode)
-			nStyle += fmt.Sprintf("fillColor=%s;strokeColor=%s;fontColor=%s;", dc.Fill, dc.Stroke, dc.Text)
-		}
+		nStyle := paintShape(nodeStyle(n.Shape)+accentStyle(n.Color, theme.ElementNode, th, d), d.Node(n.ID), th)
 
 		cells = append(cells, mxCell{
 			ID:     nodeCell(n.ID),
@@ -277,7 +278,10 @@ func buildNodeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, n
 	return cells
 }
 
-func buildEdgeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) []mxCell {
+// buildEdgeCells appends an edge cell per edge, bound to its nodes, in its
+// accent; a diff paints it in its status instead, as the SVG ignores an
+// edge's own color there.
+func buildEdgeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, d *export.Diff) []mxCell {
 	nodeByID := make(map[string]model.PositionedNode, len(pg.Nodes))
 	for _, n := range pg.Nodes {
 		nodeByID[n.ID] = n
@@ -289,7 +293,7 @@ func buildEdgeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) [
 			style = relationStyle(e)
 		}
 
-		if accent := th.Accent(e.Color); accent != "" {
+		if accent := th.Accent(e.Color); accent != "" && d == nil {
 			dc := theme.DeriveColors(accent, th.Background, theme.ElementEdge)
 			style += fmt.Sprintf("strokeColor=%s;fontColor=%s;", dc.Stroke, dc.Text)
 		}
@@ -303,6 +307,7 @@ func buildEdgeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) [
 				style += fmt.Sprintf("exitX=%.2f;exitY=%.2f;exitDx=0;exitDy=0;entryX=%.2f;entryY=%.2f;entryDx=0;entryDy=0;", exitX, exitY, entryX, entryY)
 			}
 		}
+		style = paintShape(style, d.Edge(e.ID), th)
 
 		cell := mxCell{
 			ID:     edgeCell(i, e),

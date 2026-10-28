@@ -20,7 +20,7 @@ func TestExport_SingleNode(t *testing.T) {
 			{ID: "a", Label: "Node A", Shape: model.ShapeRect, X: 100, Y: 50, Width: 120, Height: 60},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	if !strings.Contains(s, `<?xml version="1.0" encoding="UTF-8"?>`) {
@@ -58,7 +58,7 @@ func TestExport_TwoNodesWithEdge(t *testing.T) {
 				Points: []model.Point{{X: 100, Y: 70}, {X: 100, Y: 130}}},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	if !strings.Contains(s, `source="n:a"`) {
@@ -100,7 +100,7 @@ func TestExport_AllShapeTypes(t *testing.T) {
 					{ID: "n", Label: "N", Shape: tt.shape, X: 50, Y: 50, Width: 80, Height: 40},
 				},
 			}
-			data := Export(pg, themetest.Default())
+			data := Export(pg, themetest.Default(), nil)
 			if !strings.Contains(string(data), tt.want) {
 				t.Errorf("shape %s: expected style %q in output", tt.shape, tt.want)
 			}
@@ -124,7 +124,7 @@ func TestExport_EdgeWithWaypoints(t *testing.T) {
 				}},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	if !strings.Contains(s, "<Array") {
@@ -151,7 +151,7 @@ func TestExport_GroupsWithChildren(t *testing.T) {
 				Contains: []string{"api", "db"}, Depth: 1},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	// Group should be a container.
@@ -183,7 +183,7 @@ func TestExport_GroupsShallowestFirst(t *testing.T) {
 		{ID: "d1", X: 10, Y: 10, Width: 80, Height: 80, Children: []string{"d2"}, Depth: 1},
 	}}
 	var file mxFile
-	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &file))
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default(), nil), &file))
 	var order []string
 	for _, c := range file.Diagram.GraphModel.Root.Cells {
 		if strings.HasPrefix(c.ID, "g:") {
@@ -205,7 +205,7 @@ func TestExport_NestedGroups(t *testing.T) {
 				Contains: []string{"n1"}, Depth: 2},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	// inner group should have parent=outer.
@@ -283,7 +283,7 @@ func TestExport_EdgeStyles(t *testing.T) {
 						Points: []model.Point{{X: 90, Y: 50}, {X: 160, Y: 50}}},
 				},
 			}
-			data := Export(pg, themetest.Default())
+			data := Export(pg, themetest.Default(), nil)
 			if !strings.Contains(string(data), tt.want) {
 				t.Errorf("edge style %s: expected %q in output", tt.style, tt.want)
 			}
@@ -313,7 +313,7 @@ func TestExport_EdgeDirections(t *testing.T) {
 						Points: []model.Point{{X: 90, Y: 50}, {X: 160, Y: 50}}},
 				},
 			}
-			data := Export(pg, themetest.Default())
+			data := Export(pg, themetest.Default(), nil)
 			if !strings.Contains(string(data), tt.want) {
 				t.Errorf("edge direction %s: expected %q in output", tt.dir, tt.want)
 			}
@@ -327,7 +327,7 @@ func TestExport_MultiLineLabel(t *testing.T) {
 			{ID: "n", Label: "Line 1\nLine 2", Shape: model.ShapeRect, X: 50, Y: 50, Width: 80, Height: 40},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 
 	// The cell is html=1, so lines join with <br>.
 	var file mxFile
@@ -360,7 +360,7 @@ func TestExport_OnePageOfCells(t *testing.T) {
 				Contains: []string{"a", "b"}, Depth: 1},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 
 	// Strip XML header for unmarshal.
 	var file mxFile
@@ -381,13 +381,13 @@ func TestExport_OnePageOfCells(t *testing.T) {
 // TestExport_EndsInOneNewline: the file ends in a newline, as a text file
 // does.
 func TestExport_EndsInOneNewline(t *testing.T) {
-	data := string(Export(&model.PositionedGraph{}, themetest.Default()))
+	data := string(Export(&model.PositionedGraph{}, themetest.Default(), nil))
 	assert.True(t, strings.HasSuffix(data, "</mxfile>\n"), "%q", data[max(0, len(data)-16):])
 }
 
 func TestExport_EmptyGraph(t *testing.T) {
 	pg := &model.PositionedGraph{}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 
 	// Should produce valid XML with just the 2 root cells.
 	var file mxFile
@@ -413,7 +413,7 @@ func TestExport_EdgeExitEntryPoints(t *testing.T) {
 				Points: []model.Point{{X: 100, Y: 70}, {X: 100, Y: 180}}},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	// exitX=0.50 (center), exitY=1.00 (bottom)
@@ -437,7 +437,7 @@ func TestExport_OrthogonalEdges(t *testing.T) {
 				Points: []model.Point{{X: 50, Y: 70}, {X: 50, Y: 150}, {X: 160, Y: 150}}},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	if !strings.Contains(s, "edgeStyle=orthogonalEdgeStyle;") {
@@ -455,7 +455,7 @@ func TestExport_GroupsVisibleAsSwimlane(t *testing.T) {
 				Contains: []string{"a"}, Depth: 1},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	s := string(data)
 
 	if !strings.Contains(s, "swimlane;") {
@@ -478,7 +478,7 @@ func TestExport_GroupTitleAtItsOffset(t *testing.T) {
 					LabelWidth: 60, LabelHeight: 15, LabelOffset: offset},
 			},
 		}
-		return string(Export(pg, themetest.Default()))
+		return string(Export(pg, themetest.Default(), nil))
 	}
 	assert.Contains(t, export(40), `<mxGeometry x="90" y="38.5" width="60" height="15" as="geometry">`, "the placed title")
 	assert.Contains(t, export(0), `<mxGeometry x="58" y="38.5" width="60" height="15" as="geometry">`, "the renderer's default slot")
@@ -495,7 +495,7 @@ func TestExport_ATwoLineGroupTitle(t *testing.T) {
 				LabelWidth: 60, LabelHeight: 30, LabelOffset: 40},
 		},
 	}
-	data := Export(pg, themetest.Default())
+	data := Export(pg, themetest.Default(), nil)
 	var file mxFile
 	require.NoError(t, xml.Unmarshal(data, &file))
 	var title *mxCell
@@ -525,7 +525,7 @@ func TestExport_GroupTitleInFront(t *testing.T) {
 				LabelWidth: 60, LabelHeight: 15, LabelOffset: 40, LabelBlocked: true},
 		},
 	}
-	s := string(Export(pg, themetest.Default()))
+	s := string(Export(pg, themetest.Default(), nil))
 	title := strings.Index(s, `<mxCell id="t:g" value="My Group" style="text;`)
 	edge := strings.Index(s, `id="e:a-&gt;b#0"`)
 	require.GreaterOrEqual(t, edge, 0, "the edge's cell")
@@ -541,7 +541,7 @@ func TestExport_GroupTitleInFront(t *testing.T) {
 
 	pg.Groups[0].Color = "blue"
 	dc := theme.DeriveColors(themetest.Default().Colors["blue"], themetest.Default().Background, theme.ElementGroup)
-	assert.Contains(t, string(Export(pg, themetest.Default())), "fontColor="+dc.Text+";labelBackgroundColor="+dc.Fill+";", "an accent group's colors")
+	assert.Contains(t, string(Export(pg, themetest.Default(), nil)), "fontColor="+dc.Text+";labelBackgroundColor="+dc.Fill+";", "an accent group's colors")
 }
 
 // TestExport_ALabelWithMarkupKeepsTheFileWellFormed: a label holding XML
@@ -554,7 +554,7 @@ func TestExport_ALabelWithMarkupKeepsTheFileWellFormed(t *testing.T) {
 		},
 	}
 	var file mxFile
-	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &file))
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default(), nil), &file))
 	ids := map[string]bool{}
 	for _, c := range file.Diagram.GraphModel.Root.Cells {
 		ids[c.ID] = true
@@ -597,7 +597,7 @@ func collidingGraph() *model.PositionedGraph {
 
 func TestExport_EveryCellIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	var file mxFile
-	require.NoError(t, xml.Unmarshal(Export(collidingGraph(), themetest.Default()), &file))
+	require.NoError(t, xml.Unmarshal(Export(collidingGraph(), themetest.Default(), nil), &file))
 	cells := file.Diagram.GraphModel.Root.Cells
 	ids := map[string]bool{}
 	for _, c := range cells {
@@ -633,7 +633,7 @@ func TestExport_ATwoLineEdgeLabelKeepsItsNewline(t *testing.T) {
 				Points: []model.Point{{X: 100, Y: 70}, {X: 100, Y: 130}}},
 		},
 	}
-	s := string(Export(pg, themetest.Default()))
+	s := string(Export(pg, themetest.Default(), nil))
 	if !strings.Contains(s, `value="first&#xA;second"`) {
 		t.Errorf("edge label lost its newline:\n%s", s)
 	}
@@ -646,7 +646,7 @@ func TestExport_ANodeLabelIsEscaped(t *testing.T) {
 		},
 	}
 	var file mxFile
-	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &file))
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default(), nil), &file))
 	for _, c := range file.Diagram.GraphModel.Root.Cells {
 		if c.ID == nodeCell("g") {
 			assert.Equal(t, "Map&lt;K,V&gt;", c.Value)
@@ -661,7 +661,7 @@ func TestExport_ANodeLabelIsEscaped(t *testing.T) {
 func titleOf(t *testing.T, pg *model.PositionedGraph) (mxCell, bool) {
 	t.Helper()
 	var doc mxFile
-	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &doc))
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default(), nil), &doc))
 	for _, c := range doc.Diagram.GraphModel.Root.Cells {
 		if c.ID == "title" {
 			return c, true

@@ -53,7 +53,7 @@ func TestRenderWithOptions_TextArtChecksTheTheme(t *testing.T) {
 }
 
 func TestRenderDiff_AnUnsupportedFormatIsAUsageError(t *testing.T) {
-	for _, f := range []string{"drawio", "bogus"} {
+	for _, f := range []string{"bogus", "SVG"} {
 		_, err := RenderDiff(context.Background(), []byte(okFlow), []byte(okFlow), DiffOptions{Format: f})
 		require.Error(t, err, f)
 		var ve schema.ValidationErrors

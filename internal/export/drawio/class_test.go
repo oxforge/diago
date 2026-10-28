@@ -44,7 +44,7 @@ func cellMap(t *testing.T, data []byte) map[string]mxCell {
 
 func TestExportClass_ARecordBox(t *testing.T) {
 	th := themetest.Default()
-	cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{recordBox()}}, th))
+	cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{recordBox()}}, th, nil))
 
 	box, ok := cells["n:order"]
 	require.True(t, ok, "the record box")
@@ -109,7 +109,7 @@ func TestExportClass_RelationEnds(t *testing.T) {
 				Edges: []model.PositionedEdge{{ID: "r", From: "a", To: "b", Direction: model.EdgeForward,
 					Relation: tc.kind, Directed: tc.directed, Points: []model.Point{{X: 100, Y: 55}, {X: 100, Y: 185}}}},
 			}
-			style := cellMap(t, Export(pg, themetest.Default()))["e:r"].Style
+			style := cellMap(t, Export(pg, themetest.Default(), nil))["e:r"].Style
 			assert.Contains(t, style, tc.start)
 			if tc.dashed {
 				assert.Contains(t, style, "dashed=1;")
@@ -144,7 +144,7 @@ func cardGraph() *model.PositionedGraph {
 
 func TestExportClass_Cardinalities(t *testing.T) {
 	th := themetest.Default()
-	cells := cellMap(t, Export(cardGraph(), th))
+	cells := cellMap(t, Export(cardGraph(), th, nil))
 	for _, tc := range []struct {
 		id, text string
 		at       model.Point
@@ -174,7 +174,7 @@ func TestExportClass_HeaderAndMembersAreEscaped(t *testing.T) {
 	n.Height = 57
 	n.Members.Header = []model.PositionedLine{{Text: "«a&b»", Stereotype: true}, {Text: "Repo<T>"}}
 	n.Members.Attributes = []model.PositionedLine{{Text: "+ a & b: <i>"}}
-	cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{n}}, themetest.Default()))
+	cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{n}}, themetest.Default(), nil))
 	assert.Equal(t, `<font style="font-size:12px">«a&amp;b»</font><br>Repo&lt;T&gt;`, cells["n:repo"].Value)
 	assert.Equal(t, "+ a &amp; b: &lt;i&gt;", cells["n/attrs:repo"].Value)
 }
@@ -183,7 +183,7 @@ func TestExportClass_AMemberlessClassHasNoCompartments(t *testing.T) {
 	methodsOnly := plainClass("b", 200, 60)
 	methodsOnly.Members.Methods = []model.PositionedLine{{Text: "+ run()"}}
 	pg := &model.PositionedGraph{Nodes: []model.PositionedNode{plainClass("a", 60, 60), methodsOnly}}
-	cells := cellMap(t, Export(pg, themetest.Default()))
+	cells := cellMap(t, Export(pg, themetest.Default(), nil))
 	require.Contains(t, cells, "n:a")
 	assert.Equal(t, "a", cells["n:a"].Value)
 	assert.Contains(t, cells["n:a"].Style, "startSize=30;", "the header is the whole box")
@@ -198,7 +198,7 @@ func TestExportClass_Legend(t *testing.T) {
 	th := themetest.Default()
 	pg := &model.PositionedGraph{Width: 300, Height: 200, Nodes: []model.PositionedNode{plainClass("a", 60, 60)},
 		Legend: []model.LegendEntry{{Kind: "inheritance", Label: "is-a"}, {Kind: "composition", Label: ""}, {Kind: "dependency", Label: "dependency"}}}
-	c, ok := cellMap(t, Export(pg, th))["legend"]
+	c, ok := cellMap(t, Export(pg, th, nil))["legend"]
 	require.True(t, ok)
 	text := "inheritance: is-a\ndependency: dependency"
 	assert.Equal(t, text, c.Value, "a hidden entry is left out")
@@ -211,7 +211,7 @@ func TestExportClass_Legend(t *testing.T) {
 	assert.InDelta(t, h, c.Geometry.Height, 0.06)
 
 	pg.Legend = nil
-	assert.NotContains(t, cellMap(t, Export(pg, th)), "legend", "no legend, no cell")
+	assert.NotContains(t, cellMap(t, Export(pg, th, nil)), "legend", "no legend, no cell")
 }
 
 // A class's parts and a relation's cardinalities have ids of their own
@@ -226,7 +226,7 @@ func TestExportClass_EveryCellIDIsUnique(t *testing.T) {
 		Points:   []model.Point{{X: 90, Y: 55}, {X: 90, Y: 185}},
 		FromCard: &model.EndLabel{Text: "1", Pos: &model.Point{X: 80, Y: 66}, Width: 8, Height: 16}})
 	var file mxFile
-	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &file))
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default(), nil), &file))
 	ids := map[string]bool{}
 	for _, c := range file.Diagram.GraphModel.Root.Cells {
 		assert.False(t, ids[c.ID], "duplicate id %q", c.ID)

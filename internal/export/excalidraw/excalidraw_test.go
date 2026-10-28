@@ -18,7 +18,7 @@ import (
 // TestExport_EndsInOneNewline: the file ends in a newline, as a text file
 // does.
 func TestExport_EndsInOneNewline(t *testing.T) {
-	data, err := Export(&model.PositionedGraph{}, themetest.Default())
+	data, err := Export(&model.PositionedGraph{}, themetest.Default(), nil)
 	require.NoError(t, err)
 	assert.True(t, strings.HasSuffix(string(data), "]\n}\n"), "%q", data[max(0, len(data)-16):])
 }
@@ -30,7 +30,7 @@ func TestSingleNode(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestTwoNodesWithEdge(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestDiamondShape(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestCircleShape(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestLossyShapes(t *testing.T) {
 				{ID: "n", Label: "N", Shape: s, X: 50, Y: 50, Width: 80, Height: 40},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -230,7 +230,7 @@ func TestRoundedShape(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestEdgeWithLabel(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestGroups(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestGroupTitleAtItsOffset(t *testing.T) {
 					LabelWidth: 50, LabelHeight: 15, LabelOffset: offset},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -364,7 +364,7 @@ func TestGroupTitle_ATwoLineTitle(t *testing.T) {
 					LabelWidth: 50, LabelHeight: 30, LabelOffset: offset},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		require.NoError(t, err)
 		els := parseDoc(t, data).Elements
 		return findElement(els, groupBackingID("g1")), findElement(els, groupLabelID("g1"))
@@ -397,7 +397,7 @@ func TestGroupTitleInFront(t *testing.T) {
 				LabelWidth: 50, LabelHeight: 15, LabelOffset: 80, LabelBlocked: true},
 		},
 	}
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestGroupTitleInFront(t *testing.T) {
 	}
 
 	pg.Groups[0].LabelWidth = 0
-	data, err = Export(pg, themetest.Default())
+	data, err = Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestNestedGroups(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +483,7 @@ func TestEdgeDirectionBackward(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +510,7 @@ func TestEdgeDirectionBoth(t *testing.T) {
 		},
 	}
 
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +547,7 @@ func TestEdgeStyles(t *testing.T) {
 					Points: []model.Point{{X: 80, Y: 50}, {X: 120, Y: 50}}},
 			},
 		}
-		data, err := Export(pg, themetest.Default())
+		data, err := Export(pg, themetest.Default(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -596,6 +596,7 @@ type testElement struct {
 	Roughness       int         `json:"roughness"`
 	BackgroundColor string      `json:"backgroundColor"`
 	StrokeColor     string      `json:"strokeColor"`
+	Opacity         int         `json:"opacity"`
 }
 
 func parseDoc(t *testing.T, data []byte) testDoc {
@@ -647,7 +648,7 @@ func TestExport_EveryElementIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	pg := collidingGraph()
 	pg.Edges = append(pg.Edges, model.PositionedEdge{ID: "loop", From: "0", To: "0",
 		Points: []model.Point{{X: 100, Y: 30}, {X: 120, Y: 30}, {X: 120, Y: 50}, {X: 100, Y: 50}}})
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	doc := parseDoc(t, data)
 	ids := map[string]bool{}
@@ -701,7 +702,7 @@ func TestEdgeLabel_ATwoLineLabelKeepsItsNewline(t *testing.T) {
 			LabelPos: &lp, LabelWidth: 60, LabelHeight: 34,
 		}},
 	}
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	l := findElement(parseDoc(t, data).Elements, "le#0")
 	require.NotNil(t, l)
@@ -713,7 +714,7 @@ func TestExport_DrawsTheTitle(t *testing.T) {
 	f := themetest.Default().Node.Font
 	for _, tc := range []struct{ title string }{{"Pipeline"}, {"A\nB"}} {
 		t.Run(tc.title, func(t *testing.T) {
-			data, err := Export(&model.PositionedGraph{Title: tc.title, Width: 400, Height: 200}, themetest.Default())
+			data, err := Export(&model.PositionedGraph{Title: tc.title, Width: 400, Height: 200}, themetest.Default(), nil)
 			require.NoError(t, err)
 			el := findElement(parseDoc(t, data).Elements, "title")
 			require.NotNil(t, el, "a titled graph has a title element")
@@ -729,7 +730,7 @@ func TestExport_DrawsTheTitle(t *testing.T) {
 			assert.Contains(t, string(data), `"textAlign": "center"`)
 		})
 	}
-	data, err := Export(&model.PositionedGraph{Width: 400}, themetest.Default())
+	data, err := Export(&model.PositionedGraph{Width: 400}, themetest.Default(), nil)
 	require.NoError(t, err)
 	assert.Nil(t, findElement(parseDoc(t, data).Elements, "title"), "an untitled graph has none")
 }
@@ -786,7 +787,7 @@ func TestExport_TextFollowsTheThemeStyle(t *testing.T) {
 		{"sketch", sketch, 1, 1, map[string]int{"nt:a": 14, "le:x": 12, "gt:g": 12}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data, err := Export(styledGraph(), tc.th)
+			data, err := Export(styledGraph(), tc.th, nil)
 			require.NoError(t, err)
 			els := textElements(t, data)
 			for id, size := range tc.sizes {
@@ -805,7 +806,7 @@ func TestExport_TextFollowsTheThemeStyle(t *testing.T) {
 func TestExport_TextHeightIsLinesTimesLineHeight(t *testing.T) {
 	pg := &model.PositionedGraph{Nodes: []model.PositionedNode{
 		{ID: "a", Label: "one\ntwo", Shape: model.ShapeRect, X: 100, Y: 50, Width: 80, Height: 60}}}
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	assert.InDelta(t, 35, textElements(t, data)["nt:a"].Height, 0.01, "two lines at size 14, 1.25 each")
 }
@@ -813,7 +814,7 @@ func TestExport_TextHeightIsLinesTimesLineHeight(t *testing.T) {
 func TestExport_AFilledHeadIsATriangle(t *testing.T) {
 	pg := styledGraph()
 	pg.Edges[0].Direction = model.EdgeBoth
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	a := findElement(parseDoc(t, data).Elements, "e:x")
 	require.NotNil(t, a)
@@ -827,7 +828,7 @@ func TestExport_AGroupHasAFrame(t *testing.T) {
 	pg := styledGraph()
 	pg.Groups[0].Color = "blue"
 	pg.Groups = append(pg.Groups, model.PositionedGroup{ID: "h", X: 300, Y: 10, Width: 50, Height: 50, Depth: 1})
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	els := parseDoc(t, data).Elements
 	idx := func(id string) int {

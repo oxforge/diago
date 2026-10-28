@@ -74,7 +74,7 @@ func TestChangeList_GrowsCanvas(t *testing.T) {
 	long := "changed: edge API Gateway -> Postgres: label none → \"a very long label that runs well past the diagram's width\""
 	lines = append(lines, ChangeLine{Color: th.Diff.Changed, Wire: true, Text: long})
 	w, h := svgSize(t, RenderWithOptions(g, th, &RenderOptions{Changes: lines}))
-	assert.InDelta(t, plainH+2*legendPad+4*legendRow, h, 1e-6, "one row per line plus padding")
+	assert.InDelta(t, plainH+2*model.ListPad+4*model.ListRow, h, 1e-6, "one row per line plus padding")
 	tw, _ := font.MeasureText(long, th.Edge.LabelFont.Size, th.Edge.LabelFont.Family)
 	assert.GreaterOrEqual(t, w, legendLabelX+tw, "the canvas fits the longest line")
 	assert.Greater(t, w, plainW)
@@ -98,7 +98,7 @@ func TestChangeList_UnderClassLegend(t *testing.T) {
 	out := RenderWithOptions(g, th, &RenderOptions{Changes: sampleLines(th)})
 	require.Less(t, strings.Index(out, `<g id="legend">`), strings.Index(out, `<g id="changes">`))
 	_, legendH := legendSize(g.Legend, th)
-	firstY := g.Height + legendH + legendPad + legendRow/2
+	firstY := g.Height + legendH + model.ListPad + model.ListRow/2
 	assert.Contains(t, changesGroup(t, out), `y="`+ff(firstY)+`"`, "the first row starts below the legend")
 }
 
@@ -115,7 +115,7 @@ func TestChangeList_Sequence(t *testing.T) {
 	_, plainH := svgSize(t, RenderSequenceWithOptions(s, th, &RenderOptions{}))
 	out := RenderSequenceWithOptions(s, th, &RenderOptions{Changes: sampleLines(th)})
 	_, h := svgSize(t, out)
-	assert.InDelta(t, plainH+2*legendPad+3*legendRow, h, 1e-6)
+	assert.InDelta(t, plainH+2*model.ListPad+3*model.ListRow, h, 1e-6)
 	assert.Contains(t, changesGroup(t, out), "added: node B")
 }
 
@@ -143,14 +143,14 @@ func TestChangeList_CaptionFirst(t *testing.T) {
 	_, plainH := svgSize(t, RenderWithOptions(g, th, &RenderOptions{}))
 	out := RenderWithOptions(g, th, &RenderOptions{Caption: "v1.json → v2.json", Changes: sampleLines(th)})
 	list := changesGroup(t, out)
-	caption := `<text x="` + ff(legendSampleX1) + `" y="` + ff(g.Height+legendPad+legendRow/2) + `"`
+	caption := `<text x="` + ff(legendSampleX1) + `" y="` + ff(g.Height+model.ListPad+model.ListRow/2) + `"`
 	require.Contains(t, list, caption, "the caption is the first row, at the samples' left edge")
 	assert.Less(t, strings.Index(list, "v1.json → v2.json"), strings.Index(list, "added: node B"))
 	assert.Contains(t, list, `fill="`+th.Edge.LabelFont.Color+`"`, "in the label color, not a status color")
 	assert.Equal(t, 1, strings.Count(list, "<rect"), "the caption has no sample")
 	assert.Equal(t, 2, strings.Count(list, "<line"))
 	_, h := svgSize(t, out)
-	assert.InDelta(t, plainH+2*legendPad+4*legendRow, h, 1e-6, "one row for the caption, one per line")
+	assert.InDelta(t, plainH+2*model.ListPad+4*model.ListRow, h, 1e-6, "one row for the caption, one per line")
 }
 
 func TestChangeList_CaptionAlone(t *testing.T) {
@@ -162,7 +162,7 @@ func TestChangeList_CaptionAlone(t *testing.T) {
 	assert.NotContains(t, list, "<rect")
 	assert.NotContains(t, list, "<line")
 	_, h := svgSize(t, out)
-	assert.InDelta(t, g.Height+2*legendPad+legendRow, h, 1e-6)
+	assert.InDelta(t, g.Height+2*model.ListPad+model.ListRow, h, 1e-6)
 }
 
 func TestChangeList_CaptionWidensTheCanvas(t *testing.T) {
@@ -181,6 +181,6 @@ func TestChangeList_SequenceCaption(t *testing.T) {
 	_, plainH := svgSize(t, RenderSequenceWithOptions(s, th, &RenderOptions{}))
 	out := RenderSequenceWithOptions(s, th, &RenderOptions{Caption: "a.json → b.json", Changes: sampleLines(th)})
 	_, h := svgSize(t, out)
-	assert.InDelta(t, plainH+2*legendPad+4*legendRow, h, 1e-6)
+	assert.InDelta(t, plainH+2*model.ListPad+4*model.ListRow, h, 1e-6)
 	assert.Contains(t, changesGroup(t, out), "a.json → b.json")
 }

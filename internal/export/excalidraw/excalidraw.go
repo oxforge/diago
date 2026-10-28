@@ -6,15 +6,19 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
 
 // Export converts a PositionedGraph to an Excalidraw v2 JSON file, ending in
-// a newline.
-func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
+// a newline. d is nil for a plain export; a diff export paints each
+// element in its status, as the SVG does, its own color setting only its
+// fill, and draws the change list below the diagram.
+func Export(pg *model.PositionedGraph, th theme.Theme, d *export.Diff) ([]byte, error) {
 	b := builder{
 		th:           th,
+		d:            d,
 		elements:     make([]element, 0, len(pg.Nodes)*2+len(pg.Edges)*2),
 		nodeGroupIDs: make(map[string][]string),
 	}
@@ -99,6 +103,7 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 
 	b.addLegend(pg.Legend, pg.Height)
 	b.addDiagramTitle(pg.Title, pg.Width, th.Node.Font)
+	b.addChangeRows(d.Rows(pg.Height, pg.Legend, th))
 
 	// Patch shapes with arrow boundElements.
 	for idx := range b.elements {

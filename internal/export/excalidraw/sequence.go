@@ -15,9 +15,12 @@ const inkColor = "#1e1e1e"
 // put it, back to front as the SVG does: the fragments, the lifelines, the
 // activation bars, the messages, then the actor header boxes, and the title
 // above. The arrows are free: a sequence has no shape for them to bind to.
-// d is nil for a plain export.
+// d is nil for a plain export; a diff export paints each element in its
+// status, as the SVG does (an actor's lifeline and activation bars in the
+// actor's, a same section in its fragment's), and draws the change list
+// below the diagram.
 func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff) ([]byte, error) {
-	b := builder{th: th}
+	b := builder{th: th, d: d}
 	for i, f := range ps.Fragments {
 		b.addFragment(i, f)
 	}
@@ -34,28 +37,20 @@ func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff
 		b.addActor(a)
 	}
 	b.addDiagramTitle(ps.Title, ps.Width, th.Actor.Font)
+	b.addChangeRows(d.Rows(ps.Height, nil, th))
 	return marshal(b.elements)
-}
-
-// actorColors is an actor's stroke, fill and text color: its accent's, as
-// on a node, else ink on the page.
-func (b *builder) actorColors(a model.PositionedActor) (stroke, fill, text string) {
-	if accent := b.th.Accent(a.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementNode)
-		return dc.Stroke, dc.Fill, dc.Text
-	}
-	return inkColor, "transparent", inkColor
 }
 
 // addActor emits an actor's header box, its corners of radius 4 as the
 // SVG's, and its label bound to it, centered, in the actor font. The box,
 // its label and its lifeline share the group a:<id>, so they move as one.
 func (b *builder) addActor(a model.PositionedActor) {
-	stroke, fill, text := b.actorColors(a)
+	stroke, fill, text := b.colors(a.Color, theme.ElementNode)
+	status := b.d.Actor(a.ID)
 	box, label := actorID(a.ID), actorTextID(a.ID)
 	gids := []string{box}
 	_, rough := b.textStyle()
-	b.elements = append(b.elements, element{
+	rect := element{
 		Type:            "rectangle",
 		ID:              box,
 		X:               round(a.BoxX),
@@ -73,25 +68,31 @@ func (b *builder) addActor(a model.PositionedActor) {
 		GroupIDs:        gids,
 		BoundElements:   []boundRef{{ID: label, Type: "text"}},
 		Roundness:       &roundness{Type: 3, Value: 4},
-	})
+	}
+	b.paintShape(&rect, status)
 	t := b.centeredText(label, a.Label, a.BoxX, a.BoxY+a.BoxH/2, a.BoxW, b.th.Actor.Font.Size, "center", text, gids)
 	t.ContainerID = &box
-	b.elements = append(b.elements, t)
+	b.paintText(&t, status)
+	b.elements = append(b.elements, rect, t)
 }
 
 // addLifeline emits an actor's dashed lifeline from LineTop down to
-// LineBottom, in its accent's stroke when it has one, as the SVG's.
+// LineBottom, in its accent's stroke when it has one, as the SVG's, or in
+// a diff its actor's status.
 func (b *builder) addLifeline(a model.PositionedActor) {
-	stroke, _, _ := b.actorColors(a)
+	stroke, _, _ := b.colors(a.Color, theme.ElementNode)
 	pts := []model.Point{{X: a.LineX, Y: a.LineTop}, {X: a.LineX, Y: a.LineBottom}}
-	b.elements = append(b.elements, b.linear("line", lifelineID(a.ID), pts, stroke, "dashed", []string{actorID(a.ID)}))
+	line := b.linear("line", lifelineID(a.ID), pts, stroke, "dashed", []string{actorID(a.ID)})
+	b.paintShape(&line, b.d.Actor(a.ID))
+	b.elements = append(b.elements, line)
 }
 
 // addActivation emits an activation bar: a rectangle at its box, filled in
-// the canvas color so the lifeline does not show through it.
+// the canvas color so the lifeline does not show through it, in a diff in
+// its actor's status.
 func (b *builder) addActivation(i int, act model.PositionedActivation) {
 	_, rough := b.textStyle()
-	b.elements = append(b.elements, element{
+	bar := element{
 		Type:            "rectangle",
 		ID:              activationID(i),
 		X:               round(act.X),
@@ -106,7 +107,9 @@ func (b *builder) addActivation(i int, act model.PositionedActivation) {
 		Opacity:         100,
 		Seed:            1,
 		Version:         1,
-	})
+	}
+	b.paintShape(&bar, b.d.Actor(act.ActorID))
+	b.elements = append(b.elements, bar)
 }
 
 // addMessage emits a message: an arrow from (FromX, Y) to (ToX, Y), or
@@ -115,16 +118,14 @@ func (b *builder) addActivation(i int, act model.PositionedActivation) {
 // straight message's label is bound to its arrow, centered on its middle;
 // a self-message's is free, model.SelfMessageLabelGap right of the loop
 // and centered on its middle, as the SVG draws it. A self-message without
-// its four points draws nothing, as in the SVG.
+// its four points draws nothing, as in the SVG. A diff paints the message
+// and its label in its status and drops its accent, as the SVG does.
 func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 	if it.IsSelf && len(it.SelfPoints) < 4 {
 		return
 	}
-	stroke, text := inkColor, inkColor
-	if accent := b.th.Accent(it.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementEdge)
-		stroke, text = dc.Stroke, dc.Text
-	}
+	stroke, _, text := b.colors(it.Color, theme.ElementEdge)
+	status := b.d.Interaction(i)
 	style, head := "solid", "triangle"
 	switch it.Style {
 	case model.InteractionDashed:
@@ -139,6 +140,7 @@ func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 	arrowKey, labelKey := messageID(i), messageLabelID(i)
 	arrow := b.linear("arrow", arrowKey, pts, stroke, style, nil)
 	arrow.EndArrowhead = &head
+	b.paintShape(&arrow, status)
 
 	if it.Label == "" {
 		b.elements = append(b.elements, arrow)
@@ -148,13 +150,15 @@ func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 	w, _ := font.MeasureText(it.Label, lf.Size, lf.Family)
 	if it.IsSelf {
 		sp := it.SelfPoints
-		b.elements = append(b.elements, arrow,
-			b.centeredText(labelKey, it.Label, sp[1].X+model.SelfMessageLabelGap, (sp[0].Y+sp[2].Y)/2, w, lf.Size, "left", text, nil))
+		label := b.centeredText(labelKey, it.Label, sp[1].X+model.SelfMessageLabelGap, (sp[0].Y+sp[2].Y)/2, w, lf.Size, "left", text, nil)
+		b.paintText(&label, status)
+		b.elements = append(b.elements, arrow, label)
 		return
 	}
 	arrow.BoundElements = []boundRef{{ID: labelKey, Type: "text"}}
 	label := b.centeredText(labelKey, it.Label, (it.FromX+it.ToX)/2-w/2, it.Y, w, lf.Size, "center", text, nil)
 	label.ContainerID = &arrowKey
+	b.paintText(&label, status)
 	b.elements = append(b.elements, arrow, label)
 }
 
@@ -165,13 +169,16 @@ func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 // its line when it is not the first (whose line is the frame's top), and
 // its guard "[label]", its lines kept, from LabelX and centered on LabelY,
 // in the fragment label font. The parts share the group f#<i>, so they
-// move as one.
+// move as one. A diff paints the frame, its tab and its operator in the
+// fragment's status, and a section's divider and guard in the section's
+// (export.Diff.SectionInFrame).
 func (b *builder) addFragment(i int, f model.PositionedFragment) {
 	frame := fragmentID(i)
 	gids := []string{frame}
+	status := b.d.Fragment(i)
 	_, rough := b.textStyle()
 	rectangle := func(id string, x, y, w, h float64, strokeStyle string, rnd *roundness) element {
-		return element{
+		el := element{
 			Type:            "rectangle",
 			ID:              id,
 			X:               round(x),
@@ -190,6 +197,8 @@ func (b *builder) addFragment(i int, f model.PositionedFragment) {
 			Roundness:       rnd,
 			StrokeStyle:     strokeStyle,
 		}
+		b.paintShape(&el, status)
+		return el
 	}
 	frameStyle := "solid"
 	if b.th.Fragment.StrokeDash != "" {
@@ -200,19 +209,23 @@ func (b *builder) addFragment(i int, f model.PositionedFragment) {
 	ff := b.th.Fragment.LabelFont
 	if f.TabWidth > 0 && f.TabHeight > 0 {
 		cut := min(f.TabCut, f.TabWidth/2, f.TabHeight/2)
-		b.elements = append(b.elements,
-			rectangle(fragmentTabID(i), f.X, f.Y, f.TabWidth, f.TabHeight, "solid", nil),
-			b.centeredText(fragmentOperatorID(i), f.Type.String(), f.X, f.Y+f.TabHeight/2, f.TabWidth-cut, ff.Size, "center", inkColor, gids))
+		op := b.centeredText(fragmentOperatorID(i), f.Type.String(), f.X, f.Y+f.TabHeight/2, f.TabWidth-cut, ff.Size, "center", inkColor, gids)
+		b.paintText(&op, status)
+		b.elements = append(b.elements, rectangle(fragmentTabID(i), f.X, f.Y, f.TabWidth, f.TabHeight, "solid", nil), op)
 	}
 
 	for k, sec := range f.Sections {
+		section := b.d.SectionInFrame(i, k)
 		if k > 0 {
 			pts := []model.Point{{X: f.X, Y: sec.Y}, {X: f.X + f.Width, Y: sec.Y}}
-			b.elements = append(b.elements, b.linear("line", dividerID(i, k), pts, inkColor, "dashed", gids))
+			divider := b.linear("line", dividerID(i, k), pts, inkColor, "dashed", gids)
+			b.paintShape(&divider, section)
+			b.elements = append(b.elements, divider)
 		}
 		if sec.Label != "" {
-			b.elements = append(b.elements,
-				b.centeredText(guardID(i, k), "["+sec.Label+"]", sec.LabelX, sec.LabelY, sec.LabelWidth, ff.Size, "left", inkColor, gids))
+			guard := b.centeredText(guardID(i, k), "["+sec.Label+"]", sec.LabelX, sec.LabelY, sec.LabelWidth, ff.Size, "left", inkColor, gids)
+			b.paintText(&guard, section)
+			b.elements = append(b.elements, guard)
 		}
 	}
 }

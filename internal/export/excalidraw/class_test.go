@@ -31,7 +31,7 @@ func plainClass(id string, x, y float64) model.PositionedNode {
 
 func elementMap(t *testing.T, pg *model.PositionedGraph) map[string]testElement {
 	t.Helper()
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	m := map[string]testElement{}
 	for _, el := range parseDoc(t, data).Elements {
@@ -248,7 +248,7 @@ func TestExportClass_EveryElementIDIsUnique(t *testing.T) {
 	pg.Edges = append(pg.Edges, model.PositionedEdge{ID: "r/from", From: "a", To: "b", Relation: model.RelationAssociation,
 		Points:   []model.Point{{X: 90, Y: 55}, {X: 90, Y: 185}},
 		FromCard: &model.EndLabel{Text: "1", Pos: &model.Point{X: 80, Y: 66}, Width: 8, Height: 16}})
-	data, err := Export(pg, themetest.Default())
+	data, err := Export(pg, themetest.Default(), nil)
 	require.NoError(t, err)
 	doc := parseDoc(t, data)
 	ids := map[string]bool{}

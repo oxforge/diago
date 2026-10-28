@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/oxforge/diago/internal/diff"
 	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
@@ -19,9 +20,16 @@ const separatorHeight = 8.0
 // for each non-empty compartment a separator line on its top and a text
 // cell of its member lines, both children of the swimlane. nx and ny are
 // the box's top left in its parent's frame.
-func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, parent string, nx, ny float64) []mxCell {
+//
+// In a diff the box and its header take the class's status, as in the
+// SVG; the separators and the compartments fade with it, and each member
+// line is marked with its own status (markLine): an unchanged member of a
+// changed class stays plain.
+func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, d *export.Diff, parent string, nx, ny float64) []mxCell {
 	m := n.Members
 	headerH := float64(len(m.Header))*m.HeaderLineHeight + 2*model.ClassPadY
+	status := d.Node(n.ID)
+	fade := export.StatusPaint(status, th).Opacity
 
 	// swimlaneLine=0: the separator cells draw every line, so the
 	// swimlane draws none under its header.
@@ -29,10 +37,13 @@ func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, pa
 	fill, stroke, text := "default", "", ""
 	if accent := th.Accent(n.Color); accent != "" {
 		dc := theme.DeriveColors(accent, th.Background, theme.ElementNode)
-		fill, stroke, text = dc.Fill, dc.Stroke, dc.Text
-		style += fmt.Sprintf("fillColor=%s;strokeColor=%s;fontColor=%s;", dc.Fill, dc.Stroke, dc.Text)
+		fill = dc.Fill
+		if d == nil { // a diff strokes and letters the box in its status
+			stroke, text = dc.Stroke, dc.Text
+		}
 	}
-	style += fmt.Sprintf("swimlaneFillColor=%s;", fill)
+	style += accentStyle(n.Color, theme.ElementNode, th, d)
+	style = paintShape(style+fmt.Sprintf("swimlaneFillColor=%s;", fill), status, th)
 
 	box := nodeCell(n.ID)
 	cells = append(cells, mxCell{
@@ -52,11 +63,12 @@ func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, pa
 
 	top := headerH // in the swimlane's frame
 	for _, comp := range []struct {
+		name       string
 		lines      []model.PositionedLine
 		cell, line string
 	}{
-		{m.Attributes, attributesCell(n.ID), attributesSeparatorCell(n.ID)},
-		{m.Methods, methodsCell(n.ID), methodsSeparatorCell(n.ID)},
+		{"attributes", m.Attributes, attributesCell(n.ID), attributesSeparatorCell(n.ID)},
+		{"methods", m.Methods, methodsCell(n.ID), methodsSeparatorCell(n.ID)},
 	} {
 		if len(comp.lines) == 0 {
 			continue
@@ -66,6 +78,9 @@ func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, pa
 		sepStyle := fmt.Sprintf("line;strokeWidth=%g;fillColor=none;", th.Class.SeparatorWidth)
 		if stroke != "" {
 			sepStyle += fmt.Sprintf("strokeColor=%s;", stroke)
+		}
+		if fade < 100 {
+			sepStyle += fmt.Sprintf("opacity=%d;", fade)
 		}
 		cells = append(cells, mxCell{
 			ID:     comp.line,
@@ -86,9 +101,12 @@ func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, pa
 		if text != "" {
 			compStyle += fmt.Sprintf("fontColor=%s;", text)
 		}
+		if fade < 100 {
+			compStyle += fmt.Sprintf("textOpacity=%d;", fade)
+		}
 		cells = append(cells, mxCell{
 			ID:     comp.cell,
-			Value:  membersValue(comp.lines),
+			Value:  membersValue(comp.lines, func(i int) diff.Status { return d.Member(n.ID, comp.name, i) }, th),
 			Style:  compStyle,
 			Vertex: "1",
 			Parent: box,
@@ -124,8 +142,9 @@ func headerValue(lines []model.PositionedLine, size float64) string {
 
 // membersValue is a compartment's member lines as the value of an html=1
 // cell: each line escaped, a static member underlined and an abstract one
-// in italics, the lines joined with <br>.
-func membersValue(lines []model.PositionedLine) string {
+// in italics, marked with its status (markLine), the lines joined with
+// <br>.
+func membersValue(lines []model.PositionedLine, status func(i int) diff.Status, th theme.Theme) string {
 	out := make([]string, len(lines))
 	for i, l := range lines {
 		s := htmlValue(l.Text)
@@ -135,7 +154,7 @@ func membersValue(lines []model.PositionedLine) string {
 		if l.Italic {
 			s = "<i>" + s + "</i>"
 		}
-		out[i] = s
+		out[i] = markLine(s, status(i), th)
 	}
 	return strings.Join(out, "<br>")
 }
@@ -172,8 +191,9 @@ func relationStyle(e model.PositionedEdge) string {
 // buildCardinalityCells appends each relation's cardinalities, the from
 // end's first, as plain text cells on the page centered where the layout
 // placed them, in the edge label font and the edge's accent. A
-// cardinality the layout left without a spot has none.
-func buildCardinalityCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme) []mxCell {
+// cardinality the layout left without a spot has none. A diff letters
+// them in their relation's status.
+func buildCardinalityCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, d *export.Diff) []mxCell {
 	for i, e := range pg.Edges {
 		for _, card := range []struct {
 			side string
@@ -183,10 +203,11 @@ func buildCardinalityCells(cells []mxCell, pg *model.PositionedGraph, th theme.T
 				continue
 			}
 			style := fmt.Sprintf("text;align=center;verticalAlign=middle;spacing=0;fontSize=%g;", th.Edge.LabelFont.Size)
-			if accent := th.Accent(e.Color); accent != "" {
+			if accent := th.Accent(e.Color); accent != "" && d == nil {
 				dc := theme.DeriveColors(accent, th.Background, theme.ElementEdge)
 				style += fmt.Sprintf("fontColor=%s;", dc.Text)
 			}
+			style = paintText(style, d.Edge(e.ID), th)
 			cells = append(cells, mxCell{
 				ID:     cardinalityCell(i, e, card.side),
 				Value:  card.lbl.Text,

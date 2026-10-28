@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
@@ -11,6 +12,7 @@ import (
 
 type builder struct {
 	th           theme.Theme
+	d            *export.Diff // nil for a plain export
 	elements     []element
 	nodeGroupIDs map[string][]string
 }
@@ -42,14 +44,12 @@ func (b *builder) textStyle() (family, roughness int) {
 }
 
 // addGroupFrame emits a group's frame: a rounded rectangle at its box with
-// no fill, stroked in the group's accent as the draw.io swimlane is.
+// no fill, stroked in the group's accent as the draw.io swimlane is, or in
+// a diff in the group's status.
 func (b *builder) addGroupFrame(g model.PositionedGroup, gids []string) {
-	stroke := "#1e1e1e"
-	if accent := b.th.Accent(g.Color); accent != "" {
-		stroke = theme.DeriveColors(accent, b.th.Background, theme.ElementGroup).Stroke
-	}
+	stroke, _, _ := b.colors(g.Color, theme.ElementGroup)
 	_, rough := b.textStyle()
-	b.elements = append(b.elements, element{
+	frame := element{
 		Type:            "rectangle",
 		ID:              groupFrameID(g.ID),
 		X:               round(g.X),
@@ -66,7 +66,9 @@ func (b *builder) addGroupFrame(g model.PositionedGroup, gids []string) {
 		Version:         1,
 		GroupIDs:        gids,
 		Roundness:       &roundness{Type: 3},
-	})
+	}
+	b.paintShape(&frame, b.d.Group(g.ID))
+	b.elements = append(b.elements, frame)
 }
 
 // addGroupLabel emits a text element for a group label, as tall as its
@@ -79,11 +81,7 @@ func (b *builder) addGroupFrame(g model.PositionedGroup, gids []string) {
 // only approximates the title as Excalidraw draws it, in its own font at
 // 14. A title without its measured extents gets no backing.
 func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
-	strokeColor := "#1e1e1e"
-	if accent := b.th.Accent(g.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementGroup)
-		strokeColor = dc.Text
-	}
+	_, _, strokeColor := b.colors(g.Color, theme.ElementGroup)
 	size := fontSize(b.th.Group.LabelFont.Size)
 	family, rough := b.textStyle()
 	h := textHeight(g.Label, size)
@@ -116,7 +114,7 @@ func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
 			GroupIDs:        gids,
 		})
 	}
-	b.elements = append(b.elements, element{
+	label := element{
 		Type:            "text",
 		ID:              groupLabelID(g.ID),
 		X:               round(x),
@@ -140,10 +138,13 @@ func (b *builder) addGroupLabel(g model.PositionedGroup, gids []string) {
 		IsDeleted:       false,
 		GroupIDs:        gids,
 		BoundElements:   nil,
-	})
+	}
+	b.paintText(&label, b.d.Group(g.ID))
+	b.elements = append(b.elements, label)
 }
 
-// addNode emits a shape element and a bound text element for a node.
+// addNode emits a shape element and a bound text element for a node, in a
+// diff in its status.
 func (b *builder) addNode(n model.PositionedNode, gids []string) {
 	shapeKey := shapeID(n.ID)
 	textKey := nodeTextID(n.ID)
@@ -154,15 +155,8 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 
 	shapeType, rnd := mapShape(n.Shape)
 
-	shapeStroke := "#1e1e1e"
-	shapeBg := "transparent"
-	textColor := "#1e1e1e"
-	if accent := b.th.Accent(n.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementNode)
-		shapeStroke = dc.Stroke
-		shapeBg = dc.Fill
-		textColor = dc.Text
-	}
+	shapeStroke, shapeBg, textColor := b.colors(n.Color, theme.ElementNode)
+	status := b.d.Node(n.ID)
 
 	_, rough := b.textStyle()
 	shape := element{
@@ -188,6 +182,7 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 		},
 		Roundness: rnd,
 	}
+	b.paintShape(&shape, status)
 	b.elements = append(b.elements, shape)
 
 	// The text is as tall as its lines, centered in the shape.
@@ -219,11 +214,13 @@ func (b *builder) addNode(n model.PositionedNode, gids []string) {
 		ContainerID:     &shapeKey,
 		GroupIDs:        gids,
 	}
+	b.paintText(&text, status)
 	b.elements = append(b.elements, text)
 }
 
 // addEdge emits an arrow element and an optional bound label text element
-// for an edge, then a relation's cardinalities.
+// for an edge, then a relation's cardinalities, in its accent, or in a
+// diff in its status, as the SVG ignores an edge's own color there.
 func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 	startBinding, endBinding := arrowBindings(e)
 
@@ -240,13 +237,8 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 
 	strokeStyle, strokeWidth := mapEdgeStyle(e.Style)
 
-	edgeStroke := "#1e1e1e"
-	edgeTextColor := "#1e1e1e"
-	if accent := b.th.Accent(e.Color); accent != "" {
-		dc := theme.DeriveColors(accent, b.th.Background, theme.ElementEdge)
-		edgeStroke = dc.Stroke
-		edgeTextColor = dc.Text
-	}
+	edgeStroke, _, edgeTextColor := b.colors(e.Color, theme.ElementEdge)
+	status := b.d.Edge(e.ID)
 
 	_, rough := b.textStyle()
 	arrow := element{
@@ -281,6 +273,7 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 			arrow.StrokeStyle = "dashed"
 		}
 	}
+	b.paintShape(&arrow, status)
 
 	// If edge has a label, create a bound text element.
 	if e.Label != "" {
@@ -315,6 +308,7 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 			IsDeleted:       false,
 			ContainerID:     &arrowID,
 		}
+		b.paintText(&labelText, status)
 		b.elements = append(b.elements, labelText)
 	}
 

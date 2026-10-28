@@ -16,37 +16,37 @@ import (
 // activation bars, the messages, then the actor header boxes, and the
 // title above. Every cell is a plain one (rectangles, free edges, text and
 // draw.io's umlFrame), so the geometry stays diago's. d is nil for a
-// plain export.
+// plain export; a diff export paints each element in its status, as the
+// SVG does (an actor's lifeline and activation bars in the actor's, a same
+// section in its fragment's), and draws the change list below the diagram.
 func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff) []byte {
 	cells := baseCells()
 	for i, f := range ps.Fragments {
-		cells = appendFragment(cells, i, f, th)
+		cells = appendFragment(cells, i, f, th, d)
 	}
 	for _, a := range ps.Actors {
-		cells = append(cells, lifeline(a, th))
+		cells = append(cells, lifeline(a, th, d))
 	}
 	for i, act := range ps.Activations {
-		cells = append(cells, activation(i, act))
+		cells = append(cells, activation(i, act, th, d))
 	}
 	for i, it := range ps.Interactions {
-		cells = appendMessage(cells, i, it, th)
+		cells = appendMessage(cells, i, it, th, d)
 	}
 	for _, a := range ps.Actors {
-		cells = append(cells, actorBox(a, th))
+		cells = append(cells, actorBox(a, th, d))
 	}
 	cells = appendDiagramTitle(cells, ps.Title, ps.Width, th.Actor.Font)
+	cells = appendChangeRows(cells, d.Rows(ps.Height, nil, th), th)
 	return marshal(cells)
 }
 
 // actorBox is an actor's header box, rounded as the SVG's (radius 4: the
 // arc size is its diameter), its label centered in it, in the actor font.
 // An accent sets its fill, stroke and text as on a node.
-func actorBox(a model.PositionedActor, th theme.Theme) mxCell {
+func actorBox(a model.PositionedActor, th theme.Theme, d *export.Diff) mxCell {
 	style := fmt.Sprintf("rounded=1;absoluteArcSize=1;arcSize=8;whiteSpace=wrap;html=1;fontSize=%g;%s", th.Actor.Font.Size, bold(th.Actor.Font))
-	if accent := th.Accent(a.Color); accent != "" {
-		dc := theme.DeriveColors(accent, th.Background, theme.ElementNode)
-		style += fmt.Sprintf("fillColor=%s;strokeColor=%s;fontColor=%s;", dc.Fill, dc.Stroke, dc.Text)
-	}
+	style = paintShape(style+accentStyle(a.Color, theme.ElementNode, th, d), d.Actor(a.ID), th)
 	return mxCell{
 		ID:       actorCell(a.ID),
 		Value:    htmlValue(a.Label),
@@ -58,21 +58,23 @@ func actorBox(a model.PositionedActor, th theme.Theme) mxCell {
 }
 
 // lifeline is an actor's dashed lifeline, a free edge from LineTop down to
-// LineBottom, in its accent's stroke when it has one, as the SVG's.
-func lifeline(a model.PositionedActor, th theme.Theme) mxCell {
+// LineBottom, in its accent's stroke when it has one, as the SVG's, or in
+// a diff its actor's status.
+func lifeline(a model.PositionedActor, th theme.Theme, d *export.Diff) mxCell {
 	style := "startArrow=none;endArrow=none;" + dashed(model.LifelineDash)
-	if accent := th.Accent(a.Color); accent != "" {
+	if accent := th.Accent(a.Color); accent != "" && d == nil {
 		style += fmt.Sprintf("strokeColor=%s;", theme.DeriveColors(accent, th.Background, theme.ElementNode).Stroke)
 	}
+	style = paintShape(style, d.Actor(a.ID), th)
 	return freeEdge(lifelineCell(a.ID), "", style, []model.Point{{X: a.LineX, Y: a.LineTop}, {X: a.LineX, Y: a.LineBottom}})
 }
 
 // activation is an activation bar: a filled rectangle at its box, over the
-// lifeline.
-func activation(i int, act model.PositionedActivation) mxCell {
+// lifeline, in a diff in its actor's status.
+func activation(i int, act model.PositionedActivation, th theme.Theme, d *export.Diff) mxCell {
 	return mxCell{
 		ID:       activationCell(i),
-		Style:    "rounded=0;",
+		Style:    paintShape("rounded=0;", d.Actor(act.ActorID), th),
 		Vertex:   "1",
 		Parent:   layerCell,
 		Geometry: vertexGeometry(act.X, act.Y, act.Width, act.Height),
@@ -86,8 +88,9 @@ func activation(i int, act model.PositionedActivation) mxCell {
 // which draw.io centers on it over the page's color, as the SVG does; a
 // self-message's is a text cell of its own, model.SelfMessageLabelGap
 // right of the loop and centered on its middle. A self-message without its
-// four points draws nothing, as in the SVG.
-func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th theme.Theme) []mxCell {
+// four points draws nothing, as in the SVG. A diff paints the message and
+// its label in its status and drops its accent, as the SVG does.
+func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th theme.Theme, d *export.Diff) []mxCell {
 	if it.IsSelf && len(it.SelfPoints) < 4 {
 		return cells
 	}
@@ -101,11 +104,13 @@ func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th the
 	lf := th.Edge.LabelFont
 	style += fmt.Sprintf("labelBackgroundColor=default;fontSize=%g;", lf.Size)
 	fontColor := ""
-	if accent := th.Accent(it.Color); accent != "" {
+	if accent := th.Accent(it.Color); accent != "" && d == nil {
 		dc := theme.DeriveColors(accent, th.Background, theme.ElementEdge)
 		style += fmt.Sprintf("strokeColor=%s;fontColor=%s;", dc.Stroke, dc.Text)
 		fontColor = fmt.Sprintf("fontColor=%s;", dc.Text)
 	}
+	status := d.Interaction(i)
+	style = paintShape(style, status, th)
 
 	if !it.IsSelf {
 		pts := []model.Point{{X: it.FromX, Y: it.Y}, {X: it.ToX, Y: it.Y}}
@@ -120,7 +125,7 @@ func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th the
 	return append(cells, mxCell{
 		ID:       messageLabelCell(i),
 		Value:    it.Label,
-		Style:    fmt.Sprintf("text;align=left;verticalAlign=middle;spacing=0;fontSize=%g;%s", lf.Size, fontColor),
+		Style:    paintText(fmt.Sprintf("text;align=left;verticalAlign=middle;spacing=0;fontSize=%g;%s", lf.Size, fontColor), status, th),
 		Vertex:   "1",
 		Parent:   layerCell,
 		Geometry: vertexGeometry(sp[1].X+model.SelfMessageLabelGap, (sp[0].Y+sp[2].Y)/2-h/2, w, h),
@@ -132,13 +137,16 @@ func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th the
 // dashes the SVG's frame; then, for every section, a dashed divider
 // across the frame at its line when it is not the first (whose line is the
 // frame's top), and its guard "[label]", its lines kept, from LabelX and
-// centered on LabelY, in the fragment label font.
-func appendFragment(cells []mxCell, i int, f model.PositionedFragment, th theme.Theme) []mxCell {
+// centered on LabelY, in the fragment label font. A diff paints the frame
+// in the fragment's status, and a section's divider and guard in the
+// section's (export.Diff.SectionInFrame).
+func appendFragment(cells []mxCell, i int, f model.PositionedFragment, th theme.Theme, d *export.Diff) []mxCell {
 	ff := th.Fragment.LabelFont
 	style := fmt.Sprintf("shape=umlFrame;width=%g;height=%g;fontSize=%g;%s", round(f.TabWidth), round(f.TabHeight), ff.Size, bold(ff))
 	if dash := th.Fragment.StrokeDash; dash != "" {
 		style += dashed(dash)
 	}
+	style = paintShape(style, d.Fragment(i), th)
 	cells = append(cells, mxCell{
 		ID:       fragmentCell(i),
 		Value:    f.Type.String(),
@@ -150,7 +158,8 @@ func appendFragment(cells []mxCell, i int, f model.PositionedFragment, th theme.
 	for k, sec := range f.Sections {
 		if k > 0 {
 			pts := []model.Point{{X: f.X, Y: sec.Y}, {X: f.X + f.Width, Y: sec.Y}}
-			cells = append(cells, freeEdge(dividerCell(i, k), "", "startArrow=none;endArrow=none;"+dashed(model.SectionDividerDash), pts))
+			style := paintShape("startArrow=none;endArrow=none;"+dashed(model.SectionDividerDash), d.SectionInFrame(i, k), th)
+			cells = append(cells, freeEdge(dividerCell(i, k), "", style, pts))
 		}
 		if sec.Label == "" {
 			continue
@@ -160,7 +169,7 @@ func appendFragment(cells []mxCell, i int, f model.PositionedFragment, th theme.
 		cells = append(cells, mxCell{
 			ID:       guardCell(i, k),
 			Value:    guard,
-			Style:    fmt.Sprintf("text;align=left;verticalAlign=middle;spacing=0;fontSize=%g;%s", ff.Size, bold(ff)),
+			Style:    paintText(fmt.Sprintf("text;align=left;verticalAlign=middle;spacing=0;fontSize=%g;%s", ff.Size, bold(ff)), d.SectionInFrame(i, k), th),
 			Vertex:   "1",
 			Parent:   layerCell,
 			Geometry: vertexGeometry(sec.LabelX, sec.LabelY-h/2, sec.LabelWidth, h),

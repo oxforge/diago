@@ -10,6 +10,9 @@ import (
 
 	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/diff"
+	"github.com/oxforge/diago/internal/export"
+	"github.com/oxforge/diago/internal/export/drawio"
+	"github.com/oxforge/diago/internal/export/excalidraw"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
 	pngrender "github.com/oxforge/diago/internal/render/png"
@@ -21,7 +24,7 @@ import (
 
 // DiffOptions parameterizes RenderDiff.
 type DiffOptions struct {
-	Format     string // "svg" (default) | "png" | "text" ("txt" alias)
+	Format     string // "svg" (default) | "png" | "text" ("txt" alias) | "drawio" | "excalidraw"
 	Theme      string // theme name override (empty = use the after spec's theme field)
 	PNG        pngrender.Options
 	Caption    string             // names the two sides, the change list's first line ("" for none); see DiffCaption
@@ -158,46 +161,72 @@ func layoutFlowDiff(ctx context.Context, u diff.UnionGraph, before, after *model
 	return pg, basePG.LayoutHints, nil
 }
 
-// statusClass maps union statuses to CSS classes for the SVG renderer. A
-// member line of a class node without a member union follows its box; with
-// one it carries its own per-member status, or no class at all when that
-// member is unchanged.
-func statusClass(u diff.UnionGraph) func(kind, id string) string {
+// graphStatuses is a flow or class union's statuses for a diff render, the
+// SVG's (statusClass) and the exports', with its change list and caption.
+// A member line of a class node without a member union follows its box;
+// with one it carries its own per-member status, and none when that member
+// is unchanged.
+func graphStatuses(u diff.UnionGraph, caption string) *export.Diff {
+	d := &export.Diff{Nodes: u.Nodes, Edges: u.Edges, Groups: u.Groups, Members: map[string]diff.Status{},
+		Changes: diff.FlowChanges(u), Caption: caption}
+	for _, n := range u.Graph.Nodes {
+		if n.Members == nil {
+			continue
+		}
+		mu, union := u.Members[n.ID]
+		for _, comp := range []struct {
+			name     string
+			count    int
+			statuses []diff.Status
+		}{
+			{"attributes", len(n.Members.Attributes), mu.AttrStatus},
+			{"methods", len(n.Members.Methods), mu.MethodStatus},
+		} {
+			for i := range comp.count {
+				s := d.Node(n.ID) // no member union: follow the box
+				if union {
+					s = ""
+					if i < len(comp.statuses) && comp.statuses[i] != diff.Same {
+						s = comp.statuses[i]
+					}
+				}
+				if s != "" {
+					d.Members[export.MemberKey(n.ID, comp.name, i)] = s
+				}
+			}
+		}
+	}
+	return d
+}
+
+// statusClass maps a flow or class diff's statuses to CSS classes for the
+// SVG renderer: an unchanged element is dimmed, and a member line with no
+// status of its own takes no class.
+func statusClass(d *export.Diff) func(kind, id string) string {
 	return func(kind, id string) string {
 		var s diff.Status
 		switch kind {
 		case "node":
-			s = u.Nodes[id]
+			s = d.Node(id)
 		case "edge":
-			s = u.Edges[id]
+			s = d.Edge(id)
 		case "group":
-			s = u.Groups[id]
+			s = d.Group(id)
 		case "member":
-			node, rest, _ := strings.Cut(id, "/")
-			mu, ok := u.Members[node]
-			if !ok {
-				s = u.Nodes[node] // no member union: follow the box
-				break
-			}
-			comp, idx, _ := strings.Cut(rest, "/")
-			i, err := strconv.Atoi(idx)
-			if err != nil {
+			if s = d.Members[id]; s == "" {
 				return ""
 			}
-			statuses := mu.AttrStatus
-			if comp == "methods" {
-				statuses = mu.MethodStatus
-			}
-			if i < 0 || i >= len(statuses) || statuses[i] == diff.Same {
-				return ""
-			}
-			return string(statuses[i])
 		}
-		if s == "" || s == diff.Same {
-			return svgrender.ClassDimmed
-		}
-		return string(s)
+		return statusClassName(s)
 	}
+}
+
+// statusClassName is a status's CSS class: dimmed for an unchanged element.
+func statusClassName(s diff.Status) string {
+	if s == "" || s == diff.Same {
+		return svgrender.ClassDimmed
+	}
+	return string(s)
 }
 
 // unmarkedGraph is u with the zero-width runes that open a node or group
@@ -255,39 +284,49 @@ func layoutSequenceDiff(u diff.UnionSequence, th theme.Theme, text bool) *model.
 	return ps
 }
 
-// sequenceStatusClass maps union statuses to CSS classes: same elements
-// are dimmed, except a same section, which defers to its frame.
-func sequenceStatusClass(u diff.UnionSequence) func(kind, id string) string {
+// sequenceStatuses is a sequence union's statuses for a diff render, the
+// SVG's (sequenceStatusClass) and the exports', with its change list and
+// caption.
+func sequenceStatuses(u diff.UnionSequence, caption string) *export.Diff {
+	d := &export.Diff{Actors: u.Actors, Interactions: u.Interactions,
+		Fragments: make([]diff.Status, len(u.Fragments)), Sections: make([][]diff.Status, len(u.Fragments)),
+		Changes: diff.SequenceChanges(u), Caption: caption}
+	for i, f := range u.Fragments {
+		d.Fragments[i], d.Sections[i] = f.Status, f.Sections
+	}
+	return d
+}
+
+// sequenceStatusClass maps a sequence diff's statuses to CSS classes: same
+// elements are dimmed, except a same section, which defers to its frame.
+func sequenceStatusClass(d *export.Diff) func(kind, id string) string {
 	return func(kind, id string) string {
-		var s diff.Status
 		switch kind {
 		case "actor", "lifeline":
-			s = u.Actors[id]
+			return statusClassName(d.Actor(id))
 		case "interaction":
-			if i, err := strconv.Atoi(id); err == nil && i >= 0 && i < len(u.Interactions) {
-				s = u.Interactions[i]
-			}
+			return statusClassName(d.Interaction(index(id)))
 		case "fragment":
-			if i, err := strconv.Atoi(id); err == nil && i >= 0 && i < len(u.Fragments) {
-				s = u.Fragments[i].Status
-			}
+			return statusClassName(d.Fragment(index(id)))
 		case "section":
-			f, k, ok := strings.Cut(id, "/")
-			fi, err1 := strconv.Atoi(f)
-			ki, err2 := strconv.Atoi(k)
-			if ok && err1 == nil && err2 == nil && fi >= 0 && fi < len(u.Fragments) && ki >= 0 && ki < len(u.Fragments[fi].Sections) {
-				s = u.Fragments[fi].Sections[ki]
+			f, k, _ := strings.Cut(id, "/")
+			if s := d.Section(index(f), index(k)); s != diff.Same {
+				return string(s)
 			}
-			if s == "" || s == diff.Same {
-				return ""
-			}
-			return string(s)
+			return ""
 		}
-		if s == "" || s == diff.Same {
-			return svgrender.ClassDimmed
-		}
-		return string(s)
+		return svgrender.ClassDimmed
 	}
+}
+
+// index is an element id that numbers its element, -1 for one that does
+// not.
+func index(id string) int {
+	i, err := strconv.Atoi(id)
+	if err != nil {
+		return -1
+	}
+	return i
 }
 
 // RenderDiff renders the union of two specs with per-element status. When
@@ -319,11 +358,9 @@ func renderDiff(ctx context.Context, before, after []byte, opts DiffOptions) ([]
 	}
 	format := normalizeFormat(opts.Format)
 	switch format {
-	case "svg", "png", "text":
-	case "drawio", "excalidraw":
-		return nil, nil, nil, fmt.Errorf("diff: %s format is not supported for diff: want svg, png or text", format)
+	case "svg", "png", "text", "drawio", "excalidraw":
 	default:
-		return nil, nil, nil, fmt.Errorf("diff: unsupported format %q: want svg, png or text", opts.Format)
+		return nil, nil, nil, fmt.Errorf("diff: unsupported format %q: want svg, png, text, drawio, or excalidraw", opts.Format)
 	}
 	in, err := parseDiffInputs(before, after)
 	if err != nil {
@@ -343,13 +380,21 @@ func renderDiff(ctx context.Context, before, after []byte, opts DiffOptions) ([]
 			return []byte(withFooter(res.Art, opts.Caption, diff.SequenceLegend(u))), res.DroppedLabels, nil, nil
 		}
 		ps := layoutSequenceDiff(u, th, false)
+		d := sequenceStatuses(u, opts.Caption)
+		switch format {
+		case "drawio":
+			return drawio.ExportSequence(ps, th, d), nil, nil, nil
+		case "excalidraw":
+			data, err := excalidraw.ExportSequence(ps, th, d)
+			return data, nil, nil, err
+		}
 		svg := svgrender.RenderSequenceWithOptions(ps, th, &svgrender.RenderOptions{
-			Class:       sequenceStatusClass(u),
+			Class:       sequenceStatusClass(d),
 			Styles:      svgrender.SequenceDiffStyles(th),
 			MarkerFills: statusFills(th),
 			StatusPaint: true,
-			Changes:     changeLines(diff.SequenceChanges(u), th),
-			Caption:     opts.Caption,
+			Changes:     changeLines(d.Changes, th),
+			Caption:     d.Caption,
 		})
 
 		if format == "png" {
@@ -381,17 +426,25 @@ func renderDiff(ctx context.Context, before, after []byte, opts DiffOptions) ([]
 	}
 	flatRanked := flatRankedDiffFields(pg, bg, ag, u.RemovedEdgeIDs, basePrev)
 	pg.LayoutHints = nil // a diff picture is not a render to anchor on
+	d := graphStatuses(u, opts.Caption)
+	switch format {
+	case "drawio":
+		return drawio.Export(pg, th, d), nil, flatRanked, nil
+	case "excalidraw":
+		data, err := excalidraw.Export(pg, th, d)
+		return data, nil, flatRanked, err
+	}
 	styles := svgrender.DiffStyles(th)
 	if in.kind == "class" {
 		styles = svgrender.ClassDiffStyles(th)
 	}
 	svg := svgrender.RenderWithOptions(pg, th, &svgrender.RenderOptions{
-		Class:       statusClass(u),
+		Class:       statusClass(d),
 		Styles:      styles,
 		MarkerFills: statusFills(th),
 		StatusPaint: true,
-		Changes:     changeLines(diff.FlowChanges(u), th),
-		Caption:     opts.Caption,
+		Changes:     changeLines(d.Changes, th),
+		Caption:     d.Caption,
 	})
 
 	if format == "png" {

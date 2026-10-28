@@ -56,7 +56,7 @@ func changeListSize(caption string, lines []ChangeLine, th theme.Theme) (w, h fl
 		lw, _ := font.MeasureText(changeText(l.Text, th), th.Edge.LabelFont.Size, th.Edge.LabelFont.Family)
 		right = max(right, legendLabelX+lw)
 	}
-	return right + legendRightPad, legendPad + float64(rows)*legendRow + legendPad
+	return right + legendRightPad, model.ListHeight(rows)
 }
 
 // renderChangeList draws the caption, when there is one, as the first row:
@@ -70,13 +70,13 @@ func renderChangeList(caption string, lines []ChangeLine, top float64, th theme.
 	sketch := th.Style == "sketch"
 	first := 0
 	if caption != "" {
-		g.Children = append(g.Children, Text{X: legendSampleX1, Y: top + legendPad + legendRow/2, Content: changeText(caption, th),
+		g.Children = append(g.Children, Text{X: legendSampleX1, Y: model.ListRowMiddle(top, 0), Content: changeText(caption, th),
 			FontFamily: th.Edge.LabelFont.Family, FontSize: fmt.Sprintf("%g", th.Edge.LabelFont.Size),
 			FontWeight: fmt.Sprintf("%d", th.Edge.LabelFont.Weight), Fill: th.Edge.LabelFont.Color, DominantBaseline: "central"})
 		first = 1
 	}
 	for i, l := range lines {
-		cy := top + legendPad + float64(first+i)*legendRow + legendRow/2
+		cy := model.ListRowMiddle(top, first+i)
 		dash := ""
 		if l.Dashed {
 			dash = "4,3"

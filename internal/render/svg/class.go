@@ -10,12 +10,10 @@ import (
 	"github.com/oxforge/diago/internal/theme"
 )
 
-// Legend geometry: one row per entry below the layout, a wire sample and
-// its label.
+// Legend geometry: one row per entry below the layout, model.ListRow
+// apart, a wire sample from model.ListInset and its label.
 const (
-	legendPad      = 10.0
-	legendRow      = 22.0
-	legendSampleX1 = 20.0
+	legendSampleX1 = model.ListInset
 	legendSampleX2 = 46.0
 	legendLabelX   = 54.0
 	legendRightPad = 20.0
@@ -236,14 +234,14 @@ func legendSize(entries []model.LegendEntry, th theme.Theme) (w, h float64) {
 		lw, _ := font.MeasureText(e.Label, th.Edge.LabelFont.Size, th.Edge.LabelFont.Family)
 		widest = math.Max(widest, lw)
 	}
-	return legendLabelX + widest + legendRightPad, legendPad + float64(len(entries))*legendRow + legendPad
+	return legendLabelX + widest + legendRightPad, model.ListHeight(len(entries))
 }
 
 // renderLegend draws one row per entry below top, by hand in a sketch theme.
 func renderLegend(entries []model.LegendEntry, top float64, th theme.Theme) SVGGroup {
 	g := SVGGroup{ID: "legend"}
 	for i, e := range entries {
-		cy := top + legendPad + float64(i)*legendRow + legendRow/2
+		cy := model.ListRowMiddle(top, i)
 		r, _ := model.ParseRelation(e.Kind)
 		dash := ""
 		if r.Dashed() {

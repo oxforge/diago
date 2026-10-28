@@ -237,9 +237,9 @@ func renderExport(ctx context.Context, input []byte, kind, format string, opts *
 	opts.keepHints(pg.LayoutHints)
 	flatRanked := flatRankedFields(pg, opts.Previous)
 	if format == "drawio" {
-		return drawio.Export(pg, th), flatRanked, nil
+		return drawio.Export(pg, th, nil), flatRanked, nil
 	}
-	data, err := excalidraw.Export(pg, th)
+	data, err := excalidraw.Export(pg, th, nil)
 	return data, flatRanked, err
 }
 
