@@ -240,5 +240,5 @@
       ]
     }
   },
-  "description": "This schema is stricter than diago: it rejects unknown and removed keys so an editor flags a typo, while diago warns about them and renders the diagram anyway."
+  "description": "This schema is stricter than diago: it rejects unknown and removed keys and an empty enum value, so an editor flags them where they are written, while diago warns about an unknown or removed key, reads an empty enum value as its default and renders the diagram anyway."
 }

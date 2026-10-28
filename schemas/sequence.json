@@ -97,6 +97,7 @@
               {
                 "properties": {
                   "note": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -105,6 +106,11 @@
                 ]
               },
               {
+                "properties": {
+                  "actors": {
+                    "type": "array"
+                  }
+                },
                 "required": [
                   "actors"
                 ]
@@ -112,6 +118,7 @@
               {
                 "properties": {
                   "place": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -142,6 +149,7 @@
               {
                 "properties": {
                   "from": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -152,6 +160,7 @@
               {
                 "properties": {
                   "to": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -162,6 +171,7 @@
               {
                 "properties": {
                   "label": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -172,6 +182,7 @@
               {
                 "properties": {
                   "style": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -182,6 +193,7 @@
               {
                 "properties": {
                   "color": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -192,6 +204,7 @@
               {
                 "properties": {
                   "activate": {
+                    "type": "boolean",
                     "const": true
                   }
                 },
@@ -202,6 +215,7 @@
               {
                 "properties": {
                   "deactivate": {
+                    "type": "boolean",
                     "const": true
                   }
                 },
@@ -215,6 +229,9 @@
             "note": {
               "type": "string",
               "minLength": 1
+            },
+            "actors": {
+              "type": "array"
             }
           },
           "required": [
@@ -340,5 +357,5 @@
       ]
     }
   },
-  "description": "This schema is stricter than diago: it rejects unknown and removed keys so an editor flags a typo, while diago warns about them and renders the diagram anyway."
+  "description": "This schema is stricter than diago: it rejects unknown keys and an empty enum value, so an editor flags them where they are written, while diago warns about an unknown key, reads an empty enum value as its default and renders the diagram anyway."
 }

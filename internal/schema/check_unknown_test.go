@@ -192,8 +192,8 @@ func TestCheck_NoSuggestionNamesAKeyAlreadyPresent(t *testing.T) {
 
 	assert.Empty(t, suggestions(t, stray), "a stray style next to type")
 	assert.Empty(t, suggestions(t,
-		[]byte(`{"type":"sequence","Type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[]}`)),
-		"a stray Type next to type, compared case-insensitively")
+		[]byte(`{"Type":"sequence","typo":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[]}`)),
+		"a stray typo next to Type: type is held, compared case-insensitively")
 	assert.Empty(t, suggestions(t, node(`"label":"A","labl":"B"`)), "labl next to label")
 	assert.Equal(t, []string{"label"}, suggestions(t, node(`"labl":"B"`)), "control: label is absent")
 
@@ -214,4 +214,13 @@ func TestCheck_NoSuggestionNamesAKeyAlreadyPresent(t *testing.T) {
 	assert.Equal(t, "Abce", hint(`{"abcg":1,"abcd":1}`), "the next candidate takes over")
 	assert.Equal(t, "Abcf", hint(`{"abcg":1,"ABCD":1,"abce":1}`), "case-insensitively")
 	assert.Equal(t, "", hint(`{"abcg":1,"abcd":1,"abce":1,"abcf":1}`), "none left: no suggestion")
+}
+
+// The length gate drops a candidate whose edit distance reaches the shorter
+// string's length; a farther candidate that passes it takes over, and with
+// none left there is no suggestion.
+func TestSuggest_LengthGate(t *testing.T) {
+	assert.Equal(t, "abx", suggest("ab", []string{"abx"}), "control: distance 1 passes the gate")
+	assert.Equal(t, "", suggest("ab", []string{"a"}), "the only candidate fails the gate")
+	assert.Equal(t, "xbcd", suggest("abc", []string{"a", "xbcd"}), "the gated candidate gives way to one at distance 2")
 }

@@ -513,8 +513,54 @@ func TestJSONSchema_SaysWhyItIsStricter(t *testing.T) {
 				Description string `json:"description"`
 			}
 			require.NoError(t, json.Unmarshal(got, &raw))
-			assert.Contains(t, raw.Description, "rejects unknown and removed keys")
-			assert.Contains(t, raw.Description, "diago warns about them and renders")
+			assert.Contains(t, raw.Description, "an empty enum value")
+			assert.Contains(t, raw.Description, "diago warns about an unknown")
+			assert.Contains(t, raw.Description, "reads an empty enum value as its default and renders")
+			if specType == "sequence" {
+				assert.NotContains(t, raw.Description, "removed")
+			} else {
+				assert.Contains(t, raw.Description, "rejects unknown and removed keys")
+				assert.Contains(t, raw.Description, "an unknown or removed key")
+			}
 		})
+	}
+}
+
+// TestJSONSchema_SequenceStepIsStrictModeClean: a step's alternatives type
+// every property they test and declare every property they require, as a
+// validator in strict mode demands.
+func TestJSONSchema_SequenceStepIsStrictModeClean(t *testing.T) {
+	got, err := os.ReadFile(filepath.Join("..", "..", "schemas", "sequence.json"))
+	require.NoError(t, err)
+	var doc struct {
+		Defs map[string]struct {
+			OneOf []struct {
+				Not struct {
+					AnyOf []struct {
+						Properties map[string]struct {
+							Type string `json:"type"`
+						} `json:"properties"`
+						Required []string `json:"required"`
+					} `json:"anyOf"`
+				} `json:"not"`
+				Properties map[string]json.RawMessage `json:"properties"`
+				Required   []string                   `json:"required"`
+			} `json:"oneOf"`
+		} `json:"$defs"`
+	}
+	require.NoError(t, json.Unmarshal(got, &doc))
+	step := doc.Defs["InteractionSpec"]
+	require.Len(t, step.OneOf, 2)
+	for i, alt := range step.OneOf {
+		for _, key := range alt.Required {
+			assert.Contains(t, alt.Properties, key, "alternative %d requires %s without declaring it", i, key)
+		}
+		require.NotEmpty(t, alt.Not.AnyOf)
+		for _, set := range alt.Not.AnyOf {
+			require.Len(t, set.Required, 1)
+			key := set.Required[0]
+			assert.Contains(t, set.Properties, key, "alternative %d: the %s test declares no property", i, key)
+			assert.NotEmpty(t, set.Properties[key].Type, "alternative %d: the %s test has no type", i, key)
+		}
 	}
 }
