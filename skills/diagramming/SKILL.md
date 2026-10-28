@@ -219,9 +219,9 @@ band above the diagram, a centered first line in text art.
 Always name the verb: `diago spec.json` and `diago -format text spec.json` are errors.
 
 Flags: `-format svg|png|text|drawio|excalidraw` (default `svg`; `txt` is an
-alias of `text`; `drawio` and `excalidraw` are flow only and in beta, so
-check the file they write; `diff` takes
-`svg|png|text`), `-theme`, `-scale n` and `-width px` (PNG),
+alias of `text`; `drawio` and `excalidraw` cover every diagram type and
+`diff`, and are in beta, so check the file they write; Excalidraw needs v0.18
+or later to draw UML relation ends), `-theme`, `-scale n` and `-width px` (PNG),
 `-previous <old spec | old SVG | layout JSON, any of them as a path or REV:PATH>` (anchor a flow or class
 layout so unchanged elements keep their places; a sequence render ignores
 it with a warning), `-debug`.

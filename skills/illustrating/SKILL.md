@@ -50,7 +50,7 @@ inferred.
 | A Markdown file tracked by git | A PNG beside it (`-format png`; SVG when `resvg` is missing) with alt text, and its spec JSON beside it so it can be regenerated |
 | A Markdown file written for review (a spec, a plan, a design note) | `documents.md` beside this file: text art and an image link, versions, diffs |
 | An HTML page or artifact | SVG files beside the page, shown with `<img>`; for a page that follows light and dark mode, a `<picture>` with a `prefers-color-scheme: dark` source for the `dark` theme. When the page must be one file, use `data:image/svg+xml;base64,` sources. Never paste SVG markup inline: diagrams share ids, and a diff's styles would apply to the whole page |
-| A diagram the user will edit by hand | `-format drawio` (diagrams.net) or `-format excalidraw`, flow only, in beta: say so, and check the file |
+| A diagram the user will edit by hand | `-format drawio` (diagrams.net) or `-format excalidraw`, any diagram type or a diff, in beta: say so, and check the file (Excalidraw v0.18 or later for UML relation ends) |
 
 The session's start says whether you run in a terminal; when nothing says,
 treat the host as graphical.
