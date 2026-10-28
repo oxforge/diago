@@ -780,6 +780,35 @@ func TestRender_AWideCharacterTakesTwoCellsInTextArt(t *testing.T) {
 	}
 }
 
+// TestRender_ABlankLabelIsNoLabel: an edge label or a group title of
+// newlines alone, or of a lone combining mark, draws nothing, so the
+// schema reads it as none: in every direction, on screen and in text
+// art, the render breaks no contract rule (no title without extents, C13)
+// and reports no label it could not place (text-label-dropped).
+func TestRender_ABlankLabelIsNoLabel(t *testing.T) {
+	const spec = `{"type":"flow","direction":%q,"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],
+"edges":[{"from":"a","to":"b","label":"\n"},{"from":"b","to":"c","label":"\u0301"}],
+"groups":[{"id":"g","label":"\n","contains":["a","b"]},{"id":"h","label":"\u0301","contains":["c"]}]}`
+	for _, dir := range []string{"DOWN", "UP", "RIGHT", "LEFT"} {
+		for _, format := range []string{"svg", "text"} {
+			t.Run(dir+"/"+format, func(t *testing.T) {
+				ctx, buf := layoutdbgtest.Capture()
+				var advs []schema.Advisory
+				_, err := RenderWithOptions(ctx, []byte(fmt.Sprintf(spec, dir)), Options{Format: format, Advisories: &advs})
+				require.NoError(t, err)
+				var violations []string
+				for l := range strings.SplitSeq(buf.String(), "\n") {
+					if strings.Contains(l, `"decision":"contract_violation"`) {
+						violations = append(violations, l)
+					}
+				}
+				assert.Empty(t, violations, "contract violations")
+				assert.Empty(t, advs, "advisories")
+			})
+		}
+	}
+}
+
 // stackedArt reports whether art draws first on one row and second on the
 // next, their centers at most one terminal column apart, as a node's
 // two-line label is drawn.

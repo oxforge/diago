@@ -165,7 +165,7 @@ func validateGroupsPrefixed(specs []GroupSpec, nodeIDs map[string]bool, prefix s
 		}
 		groups = append(groups, model.Group{
 			ID:       g.ID,
-			Label:    multiLine(g.Label),
+			Label:    optionalLines(g.Label),
 			Contains: gm.groupContains[g.ID],
 			Children: gm.groupChildren[g.ID],
 			Depth:    groupDepth[g.ID],

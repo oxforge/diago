@@ -90,7 +90,7 @@ func ParseSequence(data []byte) (*model.SequenceDiagram, error) {
 	}
 
 	return &model.SequenceDiagram{
-		Title:        multiLine(strings.TrimSpace(spec.Title)),
+		Title:        optionalLines(strings.TrimSpace(spec.Title)),
 		Actors:       actors,
 		Interactions: interactions,
 		Fragments:    fragments,
@@ -214,7 +214,7 @@ func validateInteractions(specs []InteractionSpec, actorIDs map[string]bool) ([]
 		interactions = append(interactions, model.Interaction{
 			From:  it.From,
 			To:    it.To,
-			Label: multiLine(it.Label),
+			Label: optionalLines(it.Label),
 			Style: style,
 			Color: it.Color,
 		})
@@ -308,7 +308,7 @@ func validateSections(field string, specs []FragmentSectionSpec, bounds []givenB
 		prevEnd = max(prevEnd, sec.End)
 
 		sections = append(sections, model.FragmentSection{
-			Label: multiLine(sec.Label),
+			Label: optionalLines(sec.Label),
 			Start: sec.Start,
 			End:   sec.End,
 		})

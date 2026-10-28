@@ -3,6 +3,8 @@ package schema
 import (
 	"fmt"
 	"strings"
+
+	"github.com/oxforge/diago/internal/cells"
 )
 
 // singleLine returns s with every control character written as its escape:
@@ -25,6 +27,24 @@ func hasControl(s string) bool { return strings.ContainsFunc(s, escaped) }
 // trailing one included.
 func multiLine(s string) string {
 	return escapeControls(strings.ReplaceAll(s, "\r\n", "\n"), true)
+}
+
+// optionalLines is multiLine for a field whose empty value stands for
+// none: an edge's, a relation's or a message's label, a cardinality, a
+// group's or a package's title, a guard, a diagram title. A text whose
+// every line has no display width once its spaces are trimmed (blank
+// lines, newlines alone, zero-width runes alone) draws nothing, so it is
+// none too, and no stage sees a box with nothing in it. A node's and an
+// actor's label, which their own boxes hold whatever it reads, keep
+// multiLine.
+func optionalLines(s string) string {
+	s = multiLine(s)
+	for l := range strings.SplitSeq(s, "\n") {
+		if cells.Width(strings.TrimSpace(l)) > 0 {
+			return s
+		}
+	}
+	return ""
 }
 
 // escapeControls returns s with every character escaped reports written

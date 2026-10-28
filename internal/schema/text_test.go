@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -121,5 +122,79 @@ func assertNoControls(t *testing.T, v reflect.Value, path string, keepsNewline f
 			s = strings.ReplaceAll(s, "\n", "")
 		}
 		assert.False(t, strings.ContainsFunc(s, unicode.IsControl), "%s = %q", path, v.String())
+	}
+}
+
+// blankTexts are texts with no display width once their spaces are
+// trimmed: newlines alone, blank lines, a combining mark, a joiner, a
+// zero-width space.
+var blankTexts = []string{"\n", "\n\n", " \n ", "́", "‍", " ́ \n​"}
+
+// textFields parses one spec of each type whose every text field is v,
+// the node's and the actor's labels included, and returns the parsed
+// fields by name.
+func textFields(t *testing.T, v string) map[string]string {
+	t.Helper()
+	q, err := json.Marshal(v)
+	require.NoError(t, err)
+	x := string(q)
+	flow := `{"type":"flow","title":` + x + `,"nodes":[{"id":"a","label":` + x + `},{"id":"b","label":"B"}],` +
+		`"edges":[{"from":"a","to":"b","label":` + x + `}],"groups":[{"id":"g","label":` + x + `,"contains":["a"]}]}`
+	class := `{"type":"class","title":` + x + `,"classes":[{"id":"a"},{"id":"b"}],` +
+		`"relations":[{"from":"a","to":"b","label":` + x + `,"from_card":` + x + `,"to_card":` + x + `}],` +
+		`"packages":[{"id":"p","label":` + x + `,"contains":["a"]}]}`
+	seq := `{"type":"sequence","title":` + x + `,"actors":[{"id":"a","label":` + x + `},{"id":"b","label":"B"}],` +
+		`"interactions":[{"from":"a","to":"b","label":` + x + `}],` +
+		`"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":` + x + `,"start":0,"end":0}]}]}`
+	g, err := ParseFlow([]byte(flow))
+	require.NoError(t, err, "%q", v)
+	c, err := ParseClass([]byte(class))
+	require.NoError(t, err, "%q", v)
+	s, err := ParseSequence([]byte(seq))
+	require.NoError(t, err, "%q", v)
+	return map[string]string{
+		"flow title":     g.Title,
+		"node label":     g.Nodes[0].Label,
+		"edge label":     g.Edges[0].Label,
+		"group label":    g.Groups[0].Label,
+		"class title":    c.Title,
+		"relation label": c.Edges[0].Label,
+		"from_card":      c.Edges[0].FromCard,
+		"to_card":        c.Edges[0].ToCard,
+		"package label":  c.Groups[0].Label,
+		"sequence title": s.Title,
+		"actor label":    s.Actors[0].Label,
+		"message label":  s.Interactions[0].Label,
+		"guard":          s.Fragments[0].Sections[0].Label,
+	}
+}
+
+// TestParse_ATextOfNoDisplayWidthIsNone: a text field that may stand for
+// none, an edge's, a relation's or a message's label, a cardinality, a
+// group's or a package's title, a guard or the diagram title, parses as
+// none when every line of it has no display width once its spaces are
+// trimmed, so no stage sees a box with nothing to draw in it. A node's and
+// an actor's label, which their own boxes hold whatever it reads, keep
+// their lines. The control: a text with ink keeps every line, a blank and
+// a trailing one included, and a tab prints as its escape, which is ink.
+func TestParse_ATextOfNoDisplayWidthIsNone(t *testing.T) {
+	for _, v := range blankTexts {
+		for field, got := range textFields(t, v) {
+			if field == "node label" || field == "actor label" {
+				assert.Equal(t, multiLine(v), got, "%s %q keeps its lines", field, v)
+				continue
+			}
+			assert.Empty(t, got, "%s %q is none", field, v)
+		}
+	}
+	for _, v := range []string{"a\n", "\na", "\t"} {
+		want := multiLine(v)
+		for field, got := range textFields(t, v) {
+			if strings.HasSuffix(field, "title") {
+				assert.Equal(t, multiLine(strings.TrimSpace(v)), got, "%s %q, its spaces trimmed", field, v)
+				continue
+			}
+			assert.Equal(t, want, got, "%s %q", field, v)
+		}
 	}
 }

@@ -118,7 +118,7 @@ func ParseClass(data []byte) (*model.Graph, error) {
 		return nil, errs
 	}
 	return &model.Graph{
-		Title:     multiLine(strings.TrimSpace(spec.Title)),
+		Title:     optionalLines(strings.TrimSpace(spec.Title)),
 		Direction: direction,
 		Nodes:     nodes,
 		Edges:     edges,
@@ -241,8 +241,8 @@ func validateRelations(specs []RelationSpec, classIDs map[string]bool) ([]model.
 			style = model.EdgeDashed
 		}
 		e := model.Edge{
-			ID: ids[i], From: r.From, To: r.To, Label: multiLine(r.Label), Style: style, Direction: model.EdgeForward, Color: r.Color,
-			Relation: kind, FromCard: multiLine(r.FromCard), ToCard: multiLine(r.ToCard), Directed: directed,
+			ID: ids[i], From: r.From, To: r.To, Label: optionalLines(r.Label), Style: style, Direction: model.EdgeForward, Color: r.Color,
+			Relation: kind, FromCard: optionalLines(r.FromCard), ToCard: optionalLines(r.ToCard), Directed: directed,
 		}
 		if kind.Swapped() {
 			e.From, e.To = e.To, e.From
