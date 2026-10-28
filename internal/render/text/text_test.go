@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -297,4 +298,58 @@ func TestRender_AStyledVerticalKeepsItsStyleAtALaterCrossing(t *testing.T) {
 		r := mustRender(t, pg)
 		assert.Equal(t, string(tc.want), string([]rune(rows(t, r)[2])[4]), "%v vertical at the crossing:\n%s", tc.style, r.Art)
 	}
+}
+
+// A zero-width rune that opens a text has nothing to mark: it is dropped
+// on every write path, also where the renderer writes the text after a
+// pad, a bracket or a decoration, and never attaches to that prefix.
+func TestRender_ALineInitialMarkIsDroppedOnEveryWritePath(t *testing.T) {
+	const mark = "\u0301"
+	t.Run("frame title", func(t *testing.T) {
+		g := newCharGrid(12, 3)
+		g.frame(0, 0, 12, 3, mark+"AB", 3)
+		assert.Equal(t, "┌─ AB ─────┐", strings.Split(g.String(), "\n")[0])
+	})
+	t.Run("message label", func(t *testing.T) {
+		ps := twoActorSeq()
+		ps.Interactions[0].Label = mark + "hi"
+		art := RenderSequence(ps, true).Art
+		assert.Contains(t, strings.Split(art, "\n")[5], " hi ", art)
+		assert.NotContains(t, art, mark)
+	})
+	t.Run("self-message label", func(t *testing.T) {
+		ps := twoActorSeq()
+		ps.Interactions = []model.PositionedInteraction{{From: "a", To: "a", Label: mark + "tick", Style: model.InteractionSolid, IsSelf: true, Y: 96,
+			FromX: 28, ToX: 28, SelfPoints: []model.Point{{X: 28, Y: 96}, {X: 60, Y: 96}, {X: 60, Y: 128}, {X: 28, Y: 128}}}}
+		art := RenderSequence(ps, true).Art
+		assert.Contains(t, art, "│ tick", art)
+		assert.NotContains(t, art, mark)
+	})
+	t.Run("fragment guards", func(t *testing.T) {
+		ps := twoActorSeq()
+		ps.Fragments = []model.PositionedFragment{{
+			Type: model.FragmentAlt, X: 0, Y: 80, Width: 176, Height: 64,
+			Sections: []model.PositionedFragmentSection{{Label: mark + "ok", Y: 80}, {Label: mark + "else", Y: 112}},
+		}}
+		art := RenderSequence(ps, true).Art
+		assert.Contains(t, art, " alt [ok] ", art)
+		assert.Contains(t, art, " [else] ", art)
+		assert.NotContains(t, art, mark)
+	})
+	t.Run("diamond decoration", func(t *testing.T) {
+		n := cellNode("a", mark+"ab", model.ShapeDiamond, 1, 1, 12, 3)
+		res, err := Render(&model.PositionedGraph{Width: 14 * cellW, Height: 5 * cellH, Nodes: []model.PositionedNode{n}})
+		require.NoError(t, err)
+		assert.Contains(t, res.Art, "◇ ab ◇", res.Art)
+		assert.NotContains(t, res.Art, mark)
+	})
+	t.Run("diagram title", func(t *testing.T) {
+		art := "┌──────────┐\n│ A        │\n└──────────┘\n"
+		got, lines := withTitle(art, mark+"Hi")
+		assert.Equal(t, "     Hi\n\n"+art, got)
+		assert.Equal(t, 2, lines)
+	})
+	t.Run("legend label", func(t *testing.T) {
+		assert.Equal(t, []string{"◁── is-a"}, legendRows([]model.LegendEntry{{Kind: "inheritance", Label: mark + "is-a"}}))
+	})
 }

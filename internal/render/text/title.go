@@ -19,11 +19,12 @@ func artWidth(art string) int {
 }
 
 // withTitle prepends the title, centered by display width over the art's
-// width, and one blank line. An empty title returns art unchanged. The
+// width, and one blank line, the zero-width runes that open it dropped
+// (cells.TrimMarks). An empty title returns art unchanged. The
 // second return value is the number of lines prepended (0 or 2), which the
 // caller must subtract from its TopRow so grid-row math stays correct.
 func withTitle(art, title string) (string, int) {
-	if title == "" {
+	if title = cells.TrimMarks(title); title == "" {
 		return art, 0
 	}
 	pad := max(0, (artWidth(art)-cells.Width(title))/2)

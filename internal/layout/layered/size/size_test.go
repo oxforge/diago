@@ -537,6 +537,28 @@ func TestSize_ATextBoxCountsDisplayWidth(t *testing.T) {
 	})
 }
 
+// In cells a zero-width rune that opens a stereotype, a type parameter or
+// a member's text is dropped: composed after « , < , a comma or the
+// visibility, it would mark that prefix. On screen the text is kept as
+// written.
+func TestMeasure_RecordLinesDropALeadingMarkInCells(t *testing.T) {
+	const mark = "\u0301"
+	n := model.Node{ID: "r", Label: "Repo", Members: &model.Members{
+		Stereotype: mark + "entity", TypeParams: []string{mark + "K", mark + "V"},
+		Attributes: []model.Member{{Visibility: "-", Text: mark + "id: string", Mark: "+ "}},
+	}}
+	got := one(inCells, n)
+	assert.Equal(t, []model.PositionedLine{
+		{Text: "«entity»", Stereotype: true},
+		{Text: "Repo<K,V>"},
+	}, got.Members.Header)
+	assert.Equal(t, []model.PositionedLine{{Text: "+ - id: string"}}, got.Members.Attributes)
+
+	screenLines := one(screen, n).Members
+	assert.Equal(t, "«"+mark+"entity»", screenLines.Header[0].Text)
+	assert.Equal(t, "+ - "+mark+"id: string", screenLines.Attributes[0].Text)
+}
+
 func order() model.Node {
 	return model.Node{ID: "order", Label: "Order", Members: &model.Members{
 		Attributes: []model.Member{{Visibility: "-", Text: "id: string"}},

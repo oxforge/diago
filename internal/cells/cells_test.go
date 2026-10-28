@@ -38,3 +38,10 @@ func TestWidth(t *testing.T) {
 	assert.Equal(t, 1, Width("é"))
 	assert.Equal(t, 0, Width(""))
 }
+
+func TestTrimMarks(t *testing.T) {
+	assert.Equal(t, "ab", TrimMarks("\u0301\u200dab"), "a combining mark and a joiner before the first rune")
+	assert.Equal(t, "e\u0301", TrimMarks("e\u0301"), "a mark on a rune stays")
+	assert.Equal(t, "", TrimMarks("\u0301"))
+	assert.Equal(t, "数", TrimMarks("数"))
+}

@@ -219,10 +219,10 @@ func TestGrid_OverwritingHalfAWideRuneClearsTheOther(t *testing.T) {
 // that cell's glyph; writing over the cell drops it.
 func TestGrid_AMarkFollowsItsCell(t *testing.T) {
 	g := newCharGrid(2, 1)
-	if n := g.writeText(0, 0, "éx"); n != 2 {
+	if n := g.writeText(0, 0, "e\u0301x"); n != 2 {
 		t.Fatalf("writeText took %d cells, want 2", n)
 	}
-	if got := g.String(); got != "éx\n" {
+	if got := g.String(); got != "e\u0301x\n" {
 		t.Fatalf("got %q", got)
 	}
 	g.setGlyph(0, 0, 'o')
@@ -230,8 +230,8 @@ func TestGrid_AMarkFollowsItsCell(t *testing.T) {
 		t.Fatalf("the overwritten cell keeps its mark: %q", got)
 	}
 	g = newCharGrid(3, 1)
-	g.writeText(0, 0, "数́a")
-	if got := g.String(); got != "数́a\n" {
+	g.writeText(0, 0, "数\u0301a")
+	if got := g.String(); got != "数\u0301a\n" {
 		t.Fatalf("a mark after a wide rune: %q", got)
 	}
 }
@@ -241,7 +241,7 @@ func TestGrid_AMarkFollowsItsCell(t *testing.T) {
 func TestGrid_ALineInitialMarkIsDropped(t *testing.T) {
 	g := newCharGrid(3, 1)
 	g.setGlyph(0, 0, '│')
-	if n := g.writeText(1, 0, "́a"); n != 1 {
+	if n := g.writeText(1, 0, "\u0301a"); n != 1 {
 		t.Fatalf("writeText took %d cells, want 1", n)
 	}
 	if got := g.String(); got != "│a\n" {

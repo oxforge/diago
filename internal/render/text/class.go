@@ -89,14 +89,15 @@ var legendSamples = map[string]string{
 	"association": "───",
 }
 
-// legendRows renders one "<sample> <label>" row per legend entry.
+// legendRows renders one "<sample> <label>" row per legend entry, the
+// zero-width runes that open a label dropped (cells.TrimMarks).
 func legendRows(entries []model.LegendEntry) []string {
 	if len(entries) == 0 {
 		return nil
 	}
 	rows := make([]string, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, legendSamples[e.Kind]+" "+e.Label)
+		rows = append(rows, legendSamples[e.Kind]+" "+cells.TrimMarks(e.Label))
 	}
 	return rows
 }

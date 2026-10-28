@@ -4,6 +4,7 @@
 package cells
 
 import (
+	"strings"
 	"unicode"
 
 	"golang.org/x/text/width"
@@ -19,6 +20,13 @@ func RuneWidth(r rune) int {
 		return 2
 	}
 	return 1
+}
+
+// TrimMarks is s without the zero-width runes it starts with. Before its
+// first rune they have nothing to mark, and text art, which writes a text
+// after a pad, a bracket or a prefix of its own, would put them on that.
+func TrimMarks(s string) string {
+	return strings.TrimLeftFunc(s, func(r rune) bool { return RuneWidth(r) == 0 })
 }
 
 // Width is the sum of RuneWidth over s's runes. It measures one line: a

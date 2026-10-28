@@ -116,10 +116,11 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 			g.setGlyph(c, row, '╪')
 		}
 	}
-	// header writes text on row after FragmentHeaderMargin border runes,
-	// then that many more, never past the frame's right side: a run wider
-	// than the room is cut to it in cells, never splitting a wide rune
-	// (fit).
+	// The guards drop a zero-width rune that opens them (cells.TrimMarks),
+	// which the bracket before them would take. header writes text on row
+	// after FragmentHeaderMargin border runes, then that many more, never
+	// past the frame's right side: a run wider than the room is cut to it
+	// in cells, never splitting a wide rune (fit).
 	header := func(row int, border rune, text string) {
 		run := strings.Repeat(string(border), model.FragmentHeaderMargin) + text +
 			strings.Repeat(string(border), model.FragmentHeaderMargin)
@@ -130,7 +131,7 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 	pierceRow(bottom)
 	first := ""
 	if len(f.Sections) > 0 {
-		first = f.Sections[0].Label
+		first = cells.TrimMarks(f.Sections[0].Label)
 	}
 	header(y, '═', model.FragmentHeader(f.Type, first))
 	for _, s := range f.Sections[min(1, len(f.Sections)):] {
@@ -141,15 +142,16 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 			g.setGlyph(cx, row, '╌')
 		}
 		pierceRow(row)
-		if s.Label != "" {
-			header(row, '╌', model.FragmentGuard(s.Label))
+		if label := cells.TrimMarks(s.Label); label != "" {
+			header(row, '╌', model.FragmentGuard(label))
 		}
 	}
 }
 
 // drawMessage paints one message: a run between the two columns, a head at
 // the destination, a ┠/┨ departure when leaving an active bar, and the label
-// centered on the run by its display width.
+// centered on the run by its display width. A zero-width rune that opens
+// the label is dropped (cells.TrimMarks), not put on the blank before it.
 func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool) {
 	filled := m.Style != model.InteractionAsync
 	st := styleSolid
@@ -168,8 +170,8 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		} else {
 			g.setGlyph(col, yBottom, '◁')
 		}
-		if m.Label != "" {
-			g.writeText(xRight+1, (yTop+yBottom)/2, " "+m.Label)
+		if label := cells.TrimMarks(m.Label); label != "" {
+			g.writeText(xRight+1, (yTop+yBottom)/2, " "+label)
 		}
 		return
 	}
@@ -197,8 +199,8 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 			g.setGlyph(fromCol, y, '┨')
 		}
 	}
-	if m.Label != "" {
-		text := " " + m.Label + " "
+	if label := cells.TrimMarks(m.Label); label != "" {
+		text := " " + label + " "
 		start := (fromCol+toCol)/2 - cells.Width(text)/2
 		// the label never covers the wire's ends: the source junction and the head
 		g.writeIn(start, y, text, min(fromCol, toCol)+1, max(fromCol, toCol)-1)
