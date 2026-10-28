@@ -239,7 +239,7 @@ func TestMermaid_HeaderOnlyIsAnError(t *testing.T) {
 	assert.Equal(t, []schema.NodeSpec{node("a", "a", "")}, spec.Nodes)
 }
 
-// Ids take Unicode letters and digits and "_", as diago ids do, in every
+// Ids take Unicode letters, digits and marks and "_", as diago ids do, in every
 // dialect: a flowchart node, a sequence participant and a class name. A
 // keyword the importer rejects ends where an id character cannot continue
 // it, so a participant whose id starts with one is a participant.
@@ -281,4 +281,38 @@ func TestUnicodeIds_AllDialects(t *testing.T) {
 		rel("特別注文", "Заказ", "inheritance"),
 		{From: "Заказ", To: "ü_2", Kind: "dependency", FromCard: "1", ToCard: "*", Label: "has", Directed: &no},
 	}, cls.Relations)
+}
+
+// Ids that need a combining mark import whole in every dialect, as diago
+// ids hold them: a Devanagari or Thai word, whose vowel signs and viramas
+// are marks, and a decomposed é ("e" and U+0301). A quoted subgraph title
+// keeps its marks in the id derived from it. The control: the same
+// sources in precomposed Latin import alike.
+func TestUnicodeIds_CombiningMarks(t *testing.T) {
+	const hindi, thai, nfd = "नमस्ते", "สวัสดี", "résu"
+	flow, reports := parseFlow(t, "flowchart LR\n  "+hindi+" --> "+thai+"\n  "+nfd+" --> "+hindi+"-दो\n"+
+		"  subgraph \"हिन्दी समूह\"\n    "+hindi+"\n  end\n")
+	assert.Equal(t, []schema.NodeSpec{node(hindi, hindi, ""), node(thai, thai, ""), node(nfd, nfd, ""), node(hindi+"-दो", hindi+"-दो", "")}, flow.Nodes)
+	assert.Equal(t, []schema.EdgeSpec{edge(hindi, thai), edge(nfd, hindi+"-दो")}, flow.Edges)
+	assert.Equal(t, []schema.GroupSpec{{ID: "हिन्दी-समूह", Label: "हिन्दी समूह", Contains: []string{hindi}}}, flow.Groups)
+	assert.Empty(t, reports)
+
+	seq, reports := parseSeq(t, "participant "+hindi+" as Hello\n"+hindi+"->>"+thai+": hi\n"+nfd+"-->>"+hindi+": ok\n")
+	assert.Equal(t, []schema.ActorSpec{actor(hindi, "Hello"), actor(thai, thai), actor(nfd, nfd)}, seq.Actors)
+	assert.Equal(t, []schema.InteractionSpec{msg(hindi, thai, "hi", ""), msg(nfd, hindi, "ok", "dashed")}, seq.Interactions)
+	assert.Empty(t, reports)
+
+	cls, reports := parseCls(t, "classDiagram\n  class हिन्दी {\n    +id: int\n  }\n  हिन्दी <|-- "+thai+"\n  "+nfd+" --> हिन्दी\n")
+	ids := make([]string, 0, len(cls.Classes))
+	for _, c := range cls.Classes {
+		ids = append(ids, c.ID)
+	}
+	assert.Equal(t, []string{"हिन्दी", thai, nfd}, ids)
+	assert.Equal(t, []schema.RelationSpec{rel(thai, "हिन्दी", "inheritance"), {From: nfd, To: "हिन्दी", Kind: "association", Directed: boolp(true)}}, cls.Relations)
+	assert.Empty(t, reports)
+
+	// the control: precomposed é needs no mark
+	flow, reports = parseFlow(t, "flowchart LR\n  résu --> b\n")
+	assert.Equal(t, []schema.EdgeSpec{edge("résu", "b")}, flow.Edges)
+	assert.Empty(t, reports)
 }

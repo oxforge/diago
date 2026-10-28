@@ -54,10 +54,12 @@ type Result struct {
 }
 
 // idChar is the body of the character class every dialect's id pattern
-// is built from: Unicode letters and digits and "_", as diago ids allow
-// them. A dialect adds its own extras inside the brackets, "." for a
-// flowchart id: `[` + idChar + `.]`.
-const idChar = `\p{L}\p{N}_`
+// is built from: Unicode letters, digits and marks and "_", as diago ids
+// allow them. The marks are the vowel signs and viramas of Indic and Thai
+// words and the accents of decomposed Latin, without which such a word
+// would be cut. A dialect adds its own extras inside the brackets, "."
+// for a flowchart id: `[` + idChar + `.]`.
+const idChar = `\p{L}\p{M}\p{N}_`
 
 // line is one source line, 1-based, with its %% comment and surrounding
 // whitespace removed. Blank lines are kept so numbering stays exact.

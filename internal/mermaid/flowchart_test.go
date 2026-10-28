@@ -466,7 +466,8 @@ func TestFlowchart_QuotedSubgraphIdIsUnique(t *testing.T) {
 	assert.Equal(t, []string{"db-3"}, ids(spec))
 }
 
-// Node and subgraph ids take Unicode letters and digits, as diago ids do.
+// Node and subgraph ids take Unicode letters and digits, as diago ids do
+// (marks too: TestUnicodeIds_CombiningMarks).
 func TestFlowchart_UnicodeIds(t *testing.T) {
 	spec, reports := parseFlow(t, example(t, "unicode-id.mmd"))
 	assert.Equal(t, []schema.NodeSpec{node("é", "é", ""), node("b", "b", "")}, spec.Nodes)

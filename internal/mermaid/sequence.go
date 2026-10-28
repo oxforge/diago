@@ -11,8 +11,8 @@ import (
 
 func init() { dialects[KindSequence] = parseSequence }
 
-// seqID is a participant id: Unicode letters and digits, "_", "." and
-// "-".
+// seqID is a participant id: Unicode letters, digits and marks, "_", "."
+// and "-".
 const seqID = `[` + idChar + `.-]+`
 
 // The "from" endpoint is lazy: the id class includes "-", so a greedy match

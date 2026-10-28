@@ -4,14 +4,16 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/oxforge/diago/internal/schema"
 )
 
 func init() { dialects[KindClass] = parseClass }
 
-// classID is a class name: Unicode letters and digits and "_". classDeclRE
-// also keeps a declared name from starting with a digit.
+// classID is a class name: Unicode letters, digits and marks and "_".
+// classDeclRE also keeps a declared name from starting with a digit or a
+// mark.
 const classID = `[` + idChar + `]+`
 
 var (
@@ -217,30 +219,32 @@ func parseClass(title string, body []line) (any, []Report, error) {
 // before an identifier's start inside one; any other ~ closes the
 // innermost open one. It reports whether every ~ was paired.
 func genericsToAngle(s string) (string, bool) {
+	rs := []rune(s)
 	var b strings.Builder
 	depth := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] != '~' {
-			b.WriteByte(s[i])
+	for i, r := range rs {
+		if r != '~' {
+			b.WriteRune(r)
 			continue
 		}
 		switch {
-		case i > 0 && identByte(s[i-1]) && i+1 < len(s) && (depth == 0 || identStart(s[i+1])):
+		case i > 0 && identRune(rs[i-1]) && i+1 < len(rs) && (depth == 0 || identStart(rs[i+1])):
 			b.WriteByte('<')
 			depth++
 		case depth > 0:
 			b.WriteByte('>')
 			depth--
 		default:
-			b.WriteByte('~')
 			return s, false
 		}
 	}
 	return b.String(), depth == 0
 }
 
-// identByte reports whether c may be part of an identifier.
-func identByte(c byte) bool { return identStart(c) || c >= '0' && c <= '9' }
+// identRune reports whether r may be part of an identifier: a character
+// of idChar, a Unicode letter, digit or mark, or "_".
+func identRune(r rune) bool { return identStart(r) || unicode.In(r, unicode.M, unicode.N) }
 
-// identStart reports whether c may start an identifier.
-func identStart(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+// identStart reports whether r may start an identifier: a Unicode letter
+// or "_".
+func identStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }

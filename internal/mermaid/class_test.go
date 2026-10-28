@@ -302,3 +302,17 @@ func TestClass_BreakTags(t *testing.T) {
 	_, reports = parseCls(t, "classDiagram\n  class Order~K~ {\n    +id: string\n  }\n  Order \"1\" *-- \"many\" Item : holds items\n")
 	assert.Empty(t, reports)
 }
+
+// A generic opens after any identifier character diago ids hold, Unicode
+// letters, digits and marks included, so a member naming a non-ASCII type
+// converts as an ASCII one does, with no report.
+func TestClass_GenericsAfterAUnicodeName(t *testing.T) {
+	spec, reports := parseCls(t, "classDiagram\n  class Repo {\n    +Список~int~ items\n    +Карта~ключ, Список~int~~ index\n    +सूची~T~ rows\n    +List~int~ ids\n  }\n")
+	require.Len(t, spec.Classes, 1)
+	var texts []string
+	for _, m := range spec.Classes[0].Attributes {
+		texts = append(texts, m.Text)
+	}
+	assert.Equal(t, []string{"Список<int> items", "Карта<ключ, Список<int>> index", "सूची<T> rows", "List<int> ids"}, texts)
+	assert.Empty(t, reports)
+}

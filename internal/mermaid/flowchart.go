@@ -12,12 +12,12 @@ import (
 
 func init() { dialects[KindFlowchart] = parseFlowchart }
 
-// flowID is a node or subgraph id: Unicode letters and digits, "_" and
-// ".", with a "-" continuing it only before a letter, a digit or "_".
+// flowID is a node or subgraph id: Unicode letters, digits and marks, "_"
+// and ".", with a "-" continuing it only before a letter, a digit or "_".
 // That is Mermaid's rule (a "-" before ">", "-" or "." starts a link), so
 // "a-->b" and "A-.->B" split as id, link, id, and "a-b" and "a.-b" stay
 // whole.
-const flowID = `[` + idChar + `.]+(?:-[` + idChar + `][` + idChar + `.]*)*`
+const flowID = `[` + idChar + `.]+(?:-[\p{L}\p{N}_][` + idChar + `.]*)*`
 
 const quotedLabel = `"[^"]*"`
 
