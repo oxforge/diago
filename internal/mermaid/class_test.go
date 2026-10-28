@@ -3,6 +3,7 @@ package mermaid
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/oxforge/diago/internal/pipeline"
@@ -93,6 +94,72 @@ func TestClass_Zoo(t *testing.T) {
 		ids = append(ids, c.ID)
 	}
 	assert.Equal(t, []string{"Animal", "Dog", "Pet", "Owner", "Toy", "Food", "Vet", "Clinic", "Leash", "Bowl", "Cat", "Feline", "Kennel", "Pack", "Groomer"}, ids)
+}
+
+// Mermaid's dashed link ".." is a plain dashed line, with no head: a
+// dependency with directed false draws exactly that, so it imports with no
+// report, its cardinalities and label kept. The control: the headed "..>"
+// and "<.." stay dependencies of the default direction, and "..|>" a
+// realization.
+func TestClass_DashedLinkIsAnUndirectedDependency(t *testing.T) {
+	no := false
+	res, err := Parse([]byte(example(t, "dashed-link.mmd")))
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports)
+	assert.Contains(t, string(res.JSON), `"directed": false`)
+	spec, reports := parseCls(t, example(t, "dashed-link.mmd"))
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.RelationSpec{{From: "A", To: "B", Kind: "dependency", Directed: &no}}, spec.Relations)
+	g, err := schema.ParseClass(res.JSON)
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 1)
+	assert.False(t, g.Edges[0].Directed, "no arrowhead")
+	assert.Equal(t, "dashed", g.Edges[0].Style.String(), "a dashed line")
+
+	spec, reports = parseCls(t, "classDiagram\n  Order \"1\" .. \"*\" Item : uses\n  Item..Stock\n  A ..> B\n  C <.. D\n  E ..|> F\n")
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.RelationSpec{
+		{From: "Order", To: "Item", Kind: "dependency", FromCard: "1", ToCard: "*", Label: "uses", Directed: &no},
+		{From: "Item", To: "Stock", Kind: "dependency", Directed: &no},
+		rel("A", "B", "dependency"),
+		rel("D", "C", "dependency"),
+		rel("E", "F", "realization"),
+	}, spec.Relations)
+}
+
+// Mermaid also draws an aggregation or a composition on a dashed line:
+// "..o", "o..", "..*" and "*..". diago draws both solid only, so each
+// fails on its line, naming the form, and "..o" is never read as the
+// dashed link ".." to a class whose name starts with "o". The controls:
+// "--o" stays an aggregation, unspaced too, and ".." the undirected
+// dependency; a space after ".." or "--" starts a class name, as in
+// "-- oD".
+func TestClass_DashedAdornedLinksFailByName(t *testing.T) {
+	const aggregation = `dashed aggregation "%s" is not supported by diago's class subset`
+	const composition = `dashed composition "%s" is not supported by diago's class subset`
+	for _, c := range []struct{ src, format, op string }{
+		{"A ..oB", aggregation, "..o"},
+		{"A..oB : has", aggregation, "..o"},
+		{"A ..o B", aggregation, "..o"},
+		{`A "1" ..o "*" B`, aggregation, "..o"},
+		{"A o.. B", aggregation, "o.."},
+		{"A ..* B", composition, "..*"},
+		{"A *.. B", composition, "*.."},
+	} {
+		pe := errOf(t, "classDiagram\n  class A\n  "+c.src+"\n")
+		assert.Equal(t, 3, pe.Line, c.src)
+		assert.Equal(t, fmt.Sprintf(c.format, c.op), pe.Message, c.src)
+	}
+
+	no := false
+	spec, reports := parseCls(t, "classDiagram\n  A --oB\n  C -- oD\n  E .. F\n  G .. oH\n")
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.RelationSpec{
+		rel("B", "A", "aggregation"),
+		rel("C", "oD", "association"),
+		{From: "E", To: "F", Kind: "dependency", Directed: &no},
+		{From: "G", To: "oH", Kind: "dependency", Directed: &no},
+	}, spec.Relations)
 }
 
 func TestClass_BareAndStandalone(t *testing.T) {
@@ -201,4 +268,56 @@ func TestClass_AnExtraGenericCloserIsLeftAsWritten(t *testing.T) {
 	require.Len(t, reports, 1)
 	assert.Equal(t, 4, reports[0].Line)
 	assert.Contains(t, reports[0].Message, "List~int~~ extra")
+}
+
+// A <br> tag breaks a relation's label and cardinalities and the title
+// into lines; type params and members stay on one line, where each tag
+// is a space, reported once per line and field. The tags are read before
+// generics, so "~br~" stays the generic <br>.
+func TestClass_BreakTags(t *testing.T) {
+	spec, reports := parseCls(t, "---\ntitle: Shop<br>model\n---\nclassDiagram\n"+
+		"  class Order~K<br>V, T<br/>U~ {\n    +id<br/>key: string\n    +total(net<BR>gross) Money$\n  }\n"+
+		"  Order \"1<br>only\" *-- \"many<br />more\" Item : holds<br>items\n"+
+		"  Item : +List~br~ tags\n  Item : +price<br>net\n")
+	assert.Equal(t, "Shop\nmodel", spec.Title)
+	require.Len(t, spec.Classes, 2)
+	order, item := spec.Classes[0], spec.Classes[1]
+	assert.Equal(t, []string{"K V", "T U"}, order.TypeParams)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "id key: string"}}, order.Attributes)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "total(net gross) Money", Static: true}}, order.Methods)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "List<br> tags"}, {Visibility: "+", Text: "price net"}}, item.Attributes)
+	assert.Equal(t, []schema.RelationSpec{
+		{From: "Order", To: "Item", Kind: "composition", FromCard: "1\nonly", ToCard: "many\nmore", Label: "holds\nitems"},
+	}, spec.Relations)
+	assert.Equal(t, []Report{
+		{2, "<br> tags drawn as line breaks"},
+		{5, "<br> in a class type param drawn as a space"},
+		{6, "<br> in a class member drawn as a space"},
+		{7, "<br> in a class member drawn as a space"},
+		{9, "<br> tags drawn as line breaks"},
+		{11, "<br> in a class member drawn as a space"},
+	}, reports)
+
+	// the control: the same texts with no tag report nothing
+	_, reports = parseCls(t, "classDiagram\n  class Order~K~ {\n    +id: string\n  }\n  Order \"1\" *-- \"many\" Item : holds items\n")
+	assert.Empty(t, reports)
+
+	// adjacent tags give one space
+	spec, _ = parseCls(t, "classDiagram\n  class Order~K<br><br>V~ {\n    +int a<br><br>b\n    +int c<br> <br/>d\n  }\n")
+	assert.Equal(t, []string{"K V"}, spec.Classes[0].TypeParams)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "int a b"}, {Visibility: "+", Text: "int c d"}}, spec.Classes[0].Attributes)
+}
+
+// A generic opens after any identifier character diago ids hold, Unicode
+// letters, digits and marks included, so a member naming a non-ASCII type
+// converts as an ASCII one does, with no report.
+func TestClass_GenericsAfterAUnicodeName(t *testing.T) {
+	spec, reports := parseCls(t, "classDiagram\n  class Repo {\n    +Список~int~ items\n    +Карта~ключ, Список~int~~ index\n    +सूची~T~ rows\n    +List~int~ ids\n  }\n")
+	require.Len(t, spec.Classes, 1)
+	var texts []string
+	for _, m := range spec.Classes[0].Attributes {
+		texts = append(texts, m.Text)
+	}
+	assert.Equal(t, []string{"Список<int> items", "Карта<ключ, Список<int>> index", "सूची<T> rows", "List<int> ids"}, texts)
+	assert.Empty(t, reports)
 }

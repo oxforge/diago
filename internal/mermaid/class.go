@@ -4,20 +4,29 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/oxforge/diago/internal/schema"
 )
 
 func init() { dialects[KindClass] = parseClass }
 
+// classID is a class name: Unicode letters, digits and marks and "_".
+// classDeclRE also keeps a declared name from starting with a digit or a
+// mark.
+const classID = `[` + idChar + `]+`
+
 var (
-	classDeclRE        = regexp.MustCompile(`^class\s+([A-Za-z_]\w*)(?:~([^~]+)~)?\s*(\{)?$`)
+	classDeclRE        = regexp.MustCompile(`^class\s+([\p{L}_][` + idChar + `]*)(?:~([^~]+)~)?\s*(\{)?$`)
 	classDirectionRE   = regexp.MustCompile(`^direction\s+(TB|LR|BT|RL)$`)
 	classStereoLineRE  = regexp.MustCompile(`^<<(\w+)>>$`)
-	classStereoAloneRE = regexp.MustCompile(`^<<(\w+)>>\s+(\w+)$`)
-	classInlineRE      = regexp.MustCompile(`^(\w+)\s*:\s*(.+)$`)
+	classStereoAloneRE = regexp.MustCompile(`^<<(\w+)>>\s+(` + classID + `)$`)
+	classInlineRE      = regexp.MustCompile(`^(` + classID + `)\s*:\s*(.+)$`)
 	classMemberRE      = regexp.MustCompile(`^([+\-#~])?\s*(.+?)\s*([*$])?$`)
-	classRelationRE    = regexp.MustCompile(`^(\w+)\s*(?:"([^"]*)"\s*)?(<\|--|<\|\.\.|--\|>|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|<\.\.|--)\s*(?:"([^"]*)"\s*)?(\w+)\s*(?::\s*(.+))?$`)
+	// classRelationRE tries the plain lines "--" and ".." last, after the
+	// operators that start with them, so "A --oB" keeps its "--o" and
+	// "A ..oB" is the dashed aggregation "..o", which classOps lacks.
+	classRelationRE    = regexp.MustCompile(`^(` + classID + `)\s*(?:"([^"]*)"\s*)?(<\|--|<\|\.\.|--\|>|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|<\.\.|--|\.\.o|\.\.\*|o\.\.|\*\.\.|\.\.)\s*(?:"([^"]*)"\s*)?(` + classID + `)\s*(?::\s*(.+))?$`)
 	classUnsupportedRE = regexp.MustCompile(`^(note|namespace|cssClass|click)\b`)
 	classKeywordRE     = regexp.MustCompile(`^class\s`)
 )
@@ -26,22 +35,33 @@ var classDirections = map[string]string{"TB": "DOWN", "LR": "RIGHT", "BT": "UP",
 
 // classOp maps an operator to its kind, whether the written operands swap
 // to reach the JSON's canonical orientation (from: subtype, implementer,
-// owner or dependent), and whether it writes directed: true.
+// owner or dependent), and the directed value it writes, nil for the
+// kind's default: true for a headed association, false for the dashed
+// link "..", a dependency with no head.
 type classOp struct {
 	kind     string
 	swap     bool
-	directed bool
+	directed *bool
 }
 
+// boolp returns a pointer to b.
+func boolp(b bool) *bool { return &b }
+
 var classOps = map[string]classOp{
-	"<|--": {"inheritance", true, false}, "--|>": {"inheritance", false, false},
-	"<|..": {"realization", true, false}, "..|>": {"realization", false, false},
-	"*--": {"composition", false, false}, "--*": {"composition", true, false},
-	"o--": {"aggregation", false, false}, "--o": {"aggregation", true, false},
-	"-->": {"association", false, true}, "<--": {"association", true, true},
-	"..>": {"dependency", false, false}, "<..": {"dependency", true, false},
-	"--": {"association", false, false},
+	"<|--": {"inheritance", true, nil}, "--|>": {"inheritance", false, nil},
+	"<|..": {"realization", true, nil}, "..|>": {"realization", false, nil},
+	"*--": {"composition", false, nil}, "--*": {"composition", true, nil},
+	"o--": {"aggregation", false, nil}, "--o": {"aggregation", true, nil},
+	"-->": {"association", false, boolp(true)}, "<--": {"association", true, boolp(true)},
+	"..>": {"dependency", false, nil}, "<..": {"dependency", true, nil},
+	"--": {"association", false, nil},
+	"..": {"dependency", false, boolp(false)},
 }
+
+// classDashedAdorned names the operators classRelationRE reads that
+// classOps lacks: an aggregation or a composition on a dashed line, which
+// diago draws solid only.
+var classDashedAdorned = map[string]string{"..o": "aggregation", "o..": "aggregation", "..*": "composition", "*..": "composition"}
 
 type classParser struct {
 	classes map[string]*schema.ClassNodeSpec
@@ -61,9 +81,11 @@ func (p *classParser) ensure(id string) *schema.ClassNodeSpec {
 }
 
 // addMember parses "[+-#~] text [*|$]"; a "(" in the text makes it a
-// method; "~T~" inside the text becomes "<T>", nested generics included.
+// method; "~T~" inside the text becomes "<T>", nested generics included. A
+// member stays on one line: its <br> tags, read before its generics so
+// "~br~" stays one, are spaces.
 func (p *classParser) addMember(c *schema.ClassNodeSpec, text string, line int) {
-	m := classMemberRE.FindStringSubmatch(text)
+	m := classMemberRE.FindStringSubmatch(breakSpaces(&p.reports, line, "member", text))
 	member := schema.MemberSpec{Visibility: m[1], Text: m[2]}
 	if s, ok := genericsToAngle(m[2]); ok {
 		member.Text = s
@@ -122,30 +144,33 @@ func parseClass(title string, body []line) (any, []Report, error) {
 			continue
 		}
 		if m := classRelationRE.FindStringSubmatch(text); m != nil {
-			if op, ok := classOps[m[3]]; ok {
-				// Classes are declared in written order, before the swap,
-				// so first-mention order follows the source.
-				p.ensure(m[1])
-				p.ensure(m[5])
-				from, to, fromCard, toCard := m[1], m[5], m[2], m[4]
-				if op.swap {
-					from, to = to, from
-					fromCard, toCard = toCard, fromCard
-				}
-				r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: strings.TrimSpace(m[6])}
-				if op.directed {
-					yes := true
-					r.Directed = &yes
-				}
-				p.rels = append(p.rels, r)
-				continue
+			op, ok := classOps[m[3]]
+			if !ok {
+				return nil, nil, perr(ln.n, "dashed %s %q is not supported by diago's class subset", classDashedAdorned[m[3]], m[3])
 			}
+			// Classes are declared in written order, before the swap, so
+			// first-mention order follows the source.
+			p.ensure(m[1])
+			p.ensure(m[5])
+			from, to := m[1], m[5]
+			fromCard, toCard := breakLines(&p.reports, ln.n, m[2]), breakLines(&p.reports, ln.n, m[4])
+			if op.swap {
+				from, to = to, from
+				fromCard, toCard = toCard, fromCard
+			}
+			label := breakLines(&p.reports, ln.n, strings.TrimSpace(m[6]))
+			r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: label}
+			if op.directed != nil {
+				r.Directed = boolp(*op.directed)
+			}
+			p.rels = append(p.rels, r)
+			continue
 		}
 		if m := classDeclRE.FindStringSubmatch(text); m != nil {
 			c := p.ensure(m[1])
 			if m[2] != "" {
 				for _, tp := range strings.Split(m[2], ",") {
-					if tp = strings.TrimSpace(tp); tp != "" {
+					if tp = strings.TrimSpace(breakSpaces(&p.reports, ln.n, "type param", tp)); tp != "" {
 						c.TypeParams = append(c.TypeParams, tp)
 					}
 				}
@@ -194,30 +219,32 @@ func parseClass(title string, body []line) (any, []Report, error) {
 // before an identifier's start inside one; any other ~ closes the
 // innermost open one. It reports whether every ~ was paired.
 func genericsToAngle(s string) (string, bool) {
+	rs := []rune(s)
 	var b strings.Builder
 	depth := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] != '~' {
-			b.WriteByte(s[i])
+	for i, r := range rs {
+		if r != '~' {
+			b.WriteRune(r)
 			continue
 		}
 		switch {
-		case i > 0 && identByte(s[i-1]) && i+1 < len(s) && (depth == 0 || identStart(s[i+1])):
+		case i > 0 && identRune(rs[i-1]) && i+1 < len(rs) && (depth == 0 || identStart(rs[i+1])):
 			b.WriteByte('<')
 			depth++
 		case depth > 0:
 			b.WriteByte('>')
 			depth--
 		default:
-			b.WriteByte('~')
 			return s, false
 		}
 	}
 	return b.String(), depth == 0
 }
 
-// identByte reports whether c may be part of an identifier.
-func identByte(c byte) bool { return identStart(c) || c >= '0' && c <= '9' }
+// identRune reports whether r may be part of an identifier: a character
+// of idChar, a Unicode letter, digit or mark, or "_".
+func identRune(r rune) bool { return identStart(r) || unicode.In(r, unicode.M, unicode.N) }
 
-// identStart reports whether c may start an identifier.
-func identStart(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+// identStart reports whether r may start an identifier: a Unicode letter
+// or "_".
+func identStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }

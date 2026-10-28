@@ -53,6 +53,14 @@ type Result struct {
 	Reports []Report // in source-line order
 }
 
+// idChar is the body of the character class every dialect's id pattern
+// is built from: Unicode letters, digits and marks and "_", as diago ids
+// allow them. The marks are the vowel signs and viramas of Indic and Thai
+// words and the accents of decomposed Latin, without which such a word
+// would be cut. A dialect adds its own extras inside the brackets, "."
+// for a flowchart id: `[` + idChar + `.]`.
+const idChar = `\p{L}\p{M}\p{N}_`
+
 // line is one source line, 1-based, with its %% comment and surrounding
 // whitespace removed. Blank lines are kept so numbering stays exact.
 type line struct {
@@ -82,14 +90,57 @@ func stripComment(r string) string {
 	return r
 }
 
-// splitLines strips a leading UTF-8 BOM, splits src on "\n", trims a
-// trailing "\r", strips comments and trims whitespace.
+// rawLines strips a leading UTF-8 BOM and splits src on "\n"; a line
+// keeps its "\r", comment and whitespace.
+func rawLines(src []byte) []string {
+	return strings.Split(strings.TrimPrefix(string(src), "\ufeff"), "\n")
+}
+
+// splitLines splits src with rawLines, trims a trailing "\r", strips
+// comments and trims whitespace. A directive written over several lines
+// is blanked whole, as stripComment blanks a one-line one.
 func splitLines(src []byte) []line {
-	raw := strings.Split(strings.TrimPrefix(string(src), "\ufeff"), "\n")
+	raw := rawLines(src)
 	out := make([]line, len(raw))
 	for i, r := range raw {
 		r = strings.TrimSuffix(r, "\r")
 		out[i] = line{n: i + 1, text: strings.TrimSpace(stripComment(r))}
+	}
+	for _, d := range findDirectives(raw) {
+		for i := d.first; i <= d.last; i++ {
+			out[i].text = ""
+		}
+	}
+	return out
+}
+
+// directive is a %%{ … }%% directive of a source: the indexes in its
+// rawLines of its first line and its last, the first holding "}%%"; last
+// is -1 when no line closes it.
+type directive struct{ first, last int }
+
+// findDirectives returns the directives of raw, a source's lines: a line
+// opening "%%{" after whitespace starts one, which ends on the first line
+// holding "}%%", its own included. Text after "}%%" is dropped with it, as
+// stripComment drops it on one line. A directive never closed is the last.
+func findDirectives(raw []string) []directive {
+	var out []directive
+	for i := 0; i < len(raw); i++ {
+		if !strings.HasPrefix(strings.TrimSpace(raw[i]), "%%{") {
+			continue
+		}
+		d := directive{first: i, last: -1}
+		for j := i; j < len(raw); j++ {
+			if strings.Contains(raw[j], "}%%") {
+				d.last = j
+				break
+			}
+		}
+		out = append(out, d)
+		if d.last < 0 {
+			break
+		}
+		i = d.last
 	}
 	return out
 }
@@ -106,13 +157,53 @@ func unquote(s string) string {
 
 var frontmatterTitleRE = regexp.MustCompile(`^title:\s*(.*)$`)
 
+// initDirectiveRE is a line holding Mermaid's %%{init: …}%% (or
+// %%{initialize: …}%%) directive, in any case.
+var initDirectiveRE = regexp.MustCompile(`(?i)^%%\{\s*init(?:ialize)?\s*:`)
+
+// directiveReports reports every %%{init}%% directive of src on its first
+// line, on one line or several, and fails on the first line of a
+// directive never closed. The directive configures Mermaid itself
+// (theme, fonts, layout), which has no diago meaning; splitLines drops
+// it as the comment it starts with.
+func directiveReports(src []byte) ([]Report, error) {
+	raw := rawLines(src)
+	var out []Report
+	for _, d := range findDirectives(raw) {
+		if d.last < 0 {
+			return nil, perr(d.first+1, "unclosed %q directive (missing closing %q)", "%%{", "}%%")
+		}
+		if initDirectiveRE.MatchString(strings.TrimSpace(strings.Join(raw[d.first:d.last+1], "\n"))) {
+			out = append(out, Report{Line: d.first + 1, Message: "init directive ignored"})
+		}
+	}
+	return out, nil
+}
+
+// headerOnly returns the header's line when no statement follows it in
+// body, whose first non-blank line is the header Sniff found.
+func headerOnly(body []line) (int, bool) {
+	header := 0
+	for _, l := range body {
+		switch {
+		case l.text == "":
+		case header == 0:
+			header = l.n
+		default:
+			return 0, false
+		}
+	}
+	return header, true
+}
+
 // parseFrontmatter recognizes a block only when the first line is exactly
 // "---". It supports a single "title:" key; any other key is a ParseError
 // on its line and an unclosed block is a ParseError on line 1. It returns
-// the title and the remaining lines with their original numbers.
-func parseFrontmatter(lines []line) (title string, body []line, err error) {
+// the title, unquoted, with its line, and the remaining lines with their
+// original numbers.
+func parseFrontmatter(lines []line) (title line, body []line, err error) {
 	if len(lines) == 0 || lines[0].text != "---" {
-		return "", lines, nil
+		return line{}, lines, nil
 	}
 	closeAt := -1
 	for i := 1; i < len(lines); i++ {
@@ -122,7 +213,7 @@ func parseFrontmatter(lines []line) (title string, body []line, err error) {
 		}
 	}
 	if closeAt == -1 {
-		return "", nil, perr(1, `unclosed frontmatter block (missing closing "---")`)
+		return line{}, nil, perr(1, `unclosed frontmatter block (missing closing "---")`)
 	}
 	for _, l := range lines[1:closeAt] {
 		if l.text == "" {
@@ -130,9 +221,9 @@ func parseFrontmatter(lines []line) (title string, body []line, err error) {
 		}
 		m := frontmatterTitleRE.FindStringSubmatch(l.text)
 		if m == nil {
-			return "", nil, perr(l.n, `frontmatter supports only "title:", got %q`, l.text)
+			return line{}, nil, perr(l.n, `frontmatter supports only "title:", got %q`, l.text)
 		}
-		title = unquote(m[1])
+		title = line{n: l.n, text: unquote(m[1])}
 	}
 	return title, lines[closeAt+1:], nil
 }
@@ -174,9 +265,17 @@ func Sniff(src []byte) Kind {
 }
 
 // Parse translates src. err is nil or a *ParseError; a source Sniff does
-// not recognize is a ParseError on line 1.
+// not recognize is a ParseError on line 1, one with a directive never
+// closed a ParseError on the directive's first line, and one with nothing
+// after its header a ParseError on the header's line. A dialect's own error comes
+// first, so a header it rejects is named as such. A <br> tag in the title
+// becomes a line break, as in every text a dialect breaks into lines.
 func Parse(src []byte) (*Result, error) {
 	title, body, err := parseFrontmatter(splitLines(src))
+	if err != nil {
+		return nil, err
+	}
+	reports, err := directiveReports(src)
 	if err != nil {
 		return nil, err
 	}
@@ -188,10 +287,14 @@ func Parse(src []byte) (*Result, error) {
 	if !ok {
 		return nil, perr(1, "the %s dialect is not supported", kind)
 	}
-	spec, reports, err := parse(title, body)
+	spec, dialectReports, err := parse(breakLines(&reports, title.n, title.text), body)
 	if err != nil {
 		return nil, err
 	}
+	if n, ok := headerOnly(body); ok {
+		return nil, perr(n, "no statements after the header")
+	}
+	reports = append(reports, dialectReports...)
 	sort.SliceStable(reports, func(i, j int) bool { return reports[i].Line < reports[j].Line })
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
