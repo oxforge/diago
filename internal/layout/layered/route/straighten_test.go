@@ -619,7 +619,13 @@ func TestSimplify_LeavesNoRepeatedPoint(t *testing.T) {
 	})
 	t.Run("doubling back in the middle", func(t *testing.T) {
 		got := Simplify([]model.Point{{X: 5, Y: 0}, {X: 0, Y: 0}, {X: 0, Y: 10}, {X: 0, Y: 0}, {X: 0, Y: -4}, {X: 6, Y: -4}})
+		assert.Equal(t, []model.Point{{X: 5, Y: 0}, {X: 0, Y: 0}, {X: 0, Y: -4}, {X: 6, Y: -4}}, got)
 		clean(t, got)
+	})
+	t.Run("a whole route doubling back to its start", func(t *testing.T) {
+		// degenerate: the one way Simplify returns a single point
+		got := Simplify([]model.Point{{X: 0, Y: 0}, {X: 0, Y: 10}, {X: 0, Y: 0}})
+		assert.Equal(t, []model.Point{{X: 0, Y: 0}}, got)
 	})
 	t.Run("control: an L is unchanged", func(t *testing.T) {
 		l := []model.Point{{X: 0, Y: 0}, {X: 0, Y: 10}, {X: 7, Y: 10}}
