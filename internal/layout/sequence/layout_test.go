@@ -3,6 +3,7 @@ package sequence_test
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -908,5 +909,140 @@ func TestLayoutFragment_TextHeadersNeverMoveTheActors(t *testing.T) {
 	want := lines(layOut(t, guardSpec(0), p))
 	for n := 1; n <= 40; n++ {
 		assert.Equal(t, want, lines(layOut(t, guardSpec(n), p)), "guards of %d and %d runes", n, 2*n)
+	}
+}
+
+// --- Text blocks: multi-line actors and messages (SQ2) ---
+
+// SQ2.1: an actor's header box is its label's block plus the actor
+// padding, and every header takes the tallest one's height, so every
+// lifeline starts level and the footers, drawn at the headers' height,
+// match.
+func TestLayout_ActorHeadersShareTheTallestHeight(t *testing.T) {
+	const spec = `{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"g","label":"API\nGateway"}],
+"interactions":[{"from":"c","to":"g","label":"call"}]}`
+	for _, np := range screenAndText() {
+		t.Run(np.name, func(t *testing.T) {
+			p := np.p
+			header := func(label string) float64 {
+				_, h := p.MeasureText(label, p.Fonts.HeaderSize, p.Fonts.Family)
+				return max(h+2*p.ActorPaddingY, p.ActorMinHeight)
+			}
+			want := header("API\nGateway")
+			require.Greater(t, want, header("Client"), "the two-line header is the taller one")
+			ps := layOut(t, spec, p)
+			for _, a := range ps.Actors {
+				assert.InDelta(t, want, a.BoxH, 1e-9, "%s's header takes the two-line header's height", a.ID)
+				assert.InDelta(t, ps.Actors[0].LineTop, a.LineTop, 1e-9, "%s's lifeline starts level", a.ID)
+			}
+		})
+	}
+}
+
+// blockSpec is three messages between two actors, the first and the last
+// labelled label and the middle one "reply"; the first and the last are
+// self-messages on a when self, and when framed an alt holds the first two
+// in one section and the last in another.
+func blockSpec(label string, self, framed bool) string {
+	end := "b"
+	if self {
+		end = "a"
+	}
+	s := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[` +
+		`{"from":"a","to":"` + end + `","label":"` + label + `"},{"from":"b","to":"a","label":"reply"},` +
+		`{"from":"a","to":"` + end + `","label":"` + label + `"}]`
+	if framed {
+		s += `,"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"first","start":0,"end":1},{"label":"then","start":2,"end":2}]}]`
+	}
+	return s + "}"
+}
+
+// labelBlock is the top and the bottom of a message's label block as SQ2.2
+// places it: on screen centered on the arrow, or on a self-message's loop's
+// middle; in text one row per line, centered on that row, the extra line
+// above it for an even count.
+func labelBlock(it model.PositionedInteraction, p seqlayout.Profile) (top, bottom float64) {
+	mid := it.Y
+	if it.IsSelf {
+		mid = (it.SelfPoints[0].Y + it.SelfPoints[2].Y) / 2
+	}
+	if p.TextMode() {
+		n := strings.Count(it.Label, "\n") + 1
+		return mid - float64(n/2)*p.CellH, mid + float64((n-1)/2+1)*p.CellH
+	}
+	_, h := p.MeasureText(it.Label, p.Fonts.LabelSize, p.Fonts.Family)
+	return mid - h/2, mid + h/2
+}
+
+// clearances lists, top to bottom, the room between consecutive things a
+// message's label block keeps clear of: the header boxes' bottom, every
+// label block, every section's line (the frame's top or a divider), every
+// frame's bottom line and the lifelines' bottom. In text art a frame's
+// line takes its row.
+func clearances(ps *model.PositionedSequence, p seqlayout.Profile) []float64 {
+	type span struct{ top, bottom float64 }
+	row := 0.0
+	if p.TextMode() {
+		row = p.CellH
+	}
+	spans := []span{{ps.Actors[0].LineTop, ps.Actors[0].LineTop}, {ps.Actors[0].LineBottom, ps.Actors[0].LineBottom}}
+	for _, it := range ps.Interactions {
+		top, bottom := labelBlock(it, p)
+		spans = append(spans, span{top, bottom})
+	}
+	for _, f := range ps.Fragments {
+		for _, s := range f.Sections {
+			spans = append(spans, span{s.Y, s.Y + row})
+		}
+		spans = append(spans, span{f.Y + f.Height, f.Y + f.Height + row})
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].top < spans[j].top })
+	gaps := make([]float64, len(spans)-1)
+	for i := range gaps {
+		gaps[i] = spans[i+1].top - spans[i].bottom
+	}
+	return gaps
+}
+
+// SQ2.2: a step grows so that a multi-line message's label block keeps
+// from its neighbors (the headers, the other messages' blocks, a frame's
+// lines, the lifelines' end) the clearance a one-line label keeps there.
+// On screen the block is centered on its arrow, so the step before it and
+// the step after it each grow by half the extra height; in text art by
+// one row per extra line on the side the block extends to, the extra line
+// of an even count above.
+func TestLayout_AMultiLineMessageMakesRoom(t *testing.T) {
+	for _, np := range screenAndText() {
+		p := np.p
+		for _, n := range []int{2, 3, 4} {
+			for _, self := range []bool{false, true} {
+				for _, framed := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%d lines/self=%v/framed=%v", np.name, n, self, framed), func(t *testing.T) {
+						ps := layOut(t, blockSpec(strings.Repeat(`line\n`, n-1)+"line", self, framed), p)
+						ctl := layOut(t, blockSpec("line", self, framed), p)
+						assert.InDeltaSlice(t, clearances(ctl, p), clearances(ps, p), 1e-9,
+							"every block keeps the clearance a one-line label keeps")
+
+						above, below := 0.0, 0.0
+						if p.TextMode() {
+							above, below = float64(n/2)*p.CellH, float64((n-1)/2)*p.CellH
+						} else {
+							_, h := p.MeasureText(strings.Repeat("line\n", n-1)+"line", p.Fonts.LabelSize, p.Fonts.Family)
+							_, h1 := p.MeasureText("line", p.Fonts.LabelSize, p.Fonts.Family)
+							above, below = (h-h1)/2, (h-h1)/2
+						}
+						require.Positive(t, above, "the block extends above its row")
+						steps := func(ps *model.PositionedSequence) []float64 {
+							its := ps.Interactions
+							return []float64{its[0].Y - ps.Actors[0].LineTop, its[1].Y - its[0].Y, its[2].Y - its[1].Y, ps.Actors[0].LineBottom - its[2].Y}
+						}
+						got, want := steps(ps), steps(ctl)
+						for i, grow := range []float64{above, below, above, below} {
+							assert.InDelta(t, want[i]+grow, got[i], 1e-9, "step %d grows by %g", i, grow)
+						}
+					})
+				}
+			}
+		}
 	}
 }

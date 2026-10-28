@@ -1,0 +1,11 @@
+{
+  "type": "sequence",
+  "actors": [
+    {"id": "client", "label": "Client"},
+    {"id": "api", "label": "API"}
+  ],
+  "interactions": [
+    {"from": "client", "to": "api", "label": "save\nretry"},
+    {"from": "api", "to": "client", "label": "201 Created"}
+  ]
+}

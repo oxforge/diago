@@ -171,3 +171,81 @@ func TestRenderSequence_WideTextKeepsItsColumns(t *testing.T) {
 		t.Fatalf("frame top = %q\n%s", top, r.Art)
 	}
 }
+
+// lineAt is the terminal column s starts at in art line row, or -1.
+func lineAt(lines []string, row int, s string) int {
+	i := strings.Index(lines[row], s)
+	if i < 0 {
+		return -1
+	}
+	return cells.Width(lines[row][:i])
+}
+
+// SQ2.2: a message's label block is centered on its wire row, the extra
+// line above that row for an even count, each line centered between the
+// lifelines (columns 3 and 15) by its display width and strictly between
+// them.
+func TestRenderText_AMessageBlockIsCenteredOnItsWire(t *testing.T) {
+	for _, tc := range []struct {
+		label string
+		rows  []string // the label's lines from the row above the wire (art line 4)
+	}{
+		{"save\nretry", []string{"save", "retry"}},
+		{"one\ntwo\nthree", []string{"one", "two", "three"}},
+	} {
+		ps := twoActorSeq()
+		ps.Interactions[0].Label = tc.label
+		r := RenderSequence(ps, true)
+		lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+		for i, want := range tc.rows {
+			at := lineAt(lines, 4+i, want)
+			if at != 9-cells.Width(want)/2 || at <= 3 || at+cells.Width(want) > 15 {
+				t.Fatalf("%q: %q on art line %d from column %d, want column %d\n%s", tc.label, want, 4+i, at, 9-cells.Width(want)/2, r.Art)
+			}
+		}
+		row := []rune(lines[5])
+		if row[15] != '►' || row[3] != '├' {
+			t.Fatalf("%q: the wire keeps its ends\n%s", tc.label, r.Art)
+		}
+	}
+}
+
+// SQ2.2: a self-message's label block is centered on its loop's middle
+// row, the extra line above it for an even count, right of the loop after
+// a blank: the loop spans art lines 5 to 7, its right side on column 7.
+func TestRenderText_ASelfMessageBlock(t *testing.T) {
+	ps := twoActorSeq()
+	ps.Interactions = []model.PositionedInteraction{{From: "a", To: "a", Label: "check\ncart", Style: model.InteractionSolid, IsSelf: true, Y: 96,
+		FromX: 28, ToX: 28, SelfPoints: []model.Point{{X: 28, Y: 96}, {X: 60, Y: 96}, {X: 60, Y: 128}, {X: 28, Y: 128}}}}
+	r := RenderSequence(ps, true)
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	if at := lineAt(lines, 5, "check"); at != 9 {
+		t.Fatalf("check on the loop's top row from column %d, want 9\n%s", at, r.Art)
+	}
+	if at := lineAt(lines, 6, "cart"); at != 9 {
+		t.Fatalf("cart on the loop's middle row from column %d, want 9\n%s", at, r.Art)
+	}
+	if strings.ContainsAny(lines[7], "chkrt") {
+		t.Fatalf("nothing of the label on the loop's bottom row\n%s", r.Art)
+	}
+}
+
+// SQ2.1: a two-line actor label draws its two lines in the header box
+// and in the footer, each centered by its display width.
+func TestRenderText_AMultiLineActorHeader(t *testing.T) {
+	ps := twoActorSeq()
+	ps.Actors[1].Label = "API\nGW"
+	for i := range ps.Actors {
+		ps.Actors[i].BoxH, ps.Actors[i].LineTop = 64, 80
+	}
+	ps.Height = 256
+	r := RenderSequence(ps, true)
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	// the header spans art lines 0 to 3, the footer from the lifelines' end
+	// (row 10, art line 9)
+	for _, top := range []int{0, 9} {
+		if lineAt(lines, top+1, "API") != 14 || lineAt(lines, top+2, "GW") != 14 {
+			t.Fatalf("API over GW in the box from art line %d\n%s", top, r.Art)
+		}
+	}
+}

@@ -39,9 +39,10 @@ const controlSuffix = `\u0007\t\n`
 
 // TestParse_NoControlCharacterReachesTheModel gives every text field of each
 // diagram type a bell, a tab and a newline, then walks the parsed model: a
-// flow node's, edge's and group's label, and a class relation's label and
-// cardinalities and a package's label keep their "\n"; every other field,
-// a class member's text among them, escapes it.
+// flow node's, edge's and group's label, a class relation's label and
+// cardinalities and a package's label, and a sequence actor's and message's
+// label keep their "\n"; every other field, a class member's text and a
+// section guard among them, escapes it.
 func TestParse_NoControlCharacterReachesTheModel(t *testing.T) {
 	const x = controlSuffix
 	flow := `{"type":"flow","title":"T` + x + `","nodes":[{"id":"a","label":"A` + x + `"},{"id":"b","label":"B"}],` +
@@ -85,7 +86,13 @@ func TestParse_NoControlCharacterReachesTheModel(t *testing.T) {
 	assert.Equal(t, `f\u0007\t\n`, c.Nodes[0].Members.Attributes[0].Text, "a class member still escapes it")
 	s, err := ParseSequence([]byte(seq))
 	require.NoError(t, err)
-	assertNoControls(t, reflect.ValueOf(s), "sequence", func(string) bool { return false })
+	assertNoControls(t, reflect.ValueOf(s), "sequence", func(path string) bool {
+		return (strings.HasPrefix(path, "sequence.Actors[") || strings.HasPrefix(path, "sequence.Interactions[")) &&
+			strings.HasSuffix(path, ".Label")
+	})
+	assert.Equal(t, [2]string{"A" + kept, "M" + kept}, [2]string{s.Actors[0].Label, s.Interactions[0].Label},
+		"an actor label and a message label keep their \\n")
+	assert.Equal(t, `S\u0007\t\n`, s.Fragments[0].Sections[0].Label, "a section guard still escapes it")
 }
 
 // assertNoControls walks v and fails on a string holding a control

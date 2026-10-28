@@ -169,7 +169,7 @@ func validateActors(specs []ActorSpec) ([]model.Actor, map[string]bool, Validati
 
 		actors = append(actors, model.Actor{
 			ID:    a.ID,
-			Label: singleLine(a.Label),
+			Label: multiLine(a.Label),
 			Color: a.Color,
 		})
 	}
@@ -214,7 +214,7 @@ func validateInteractions(specs []InteractionSpec, actorIDs map[string]bool) ([]
 		interactions = append(interactions, model.Interaction{
 			From:  it.From,
 			To:    it.To,
-			Label: singleLine(it.Label),
+			Label: multiLine(it.Label),
 			Style: style,
 			Color: it.Color,
 		})

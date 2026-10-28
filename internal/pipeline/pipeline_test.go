@@ -816,8 +816,10 @@ func stackedSVG(svg, first, second string) (bool, string) {
 // Every label breaks at "\n": testdata/multi-line-labels.json gives the
 // edge write the label "write\norder", drawn as two lines centered on each
 // other, and the group data the title "Data\nplane", drawn as two lines
-// from one column, the first on the frame's top side, in text art and in
-// SVG; each subtest is one field that breaks. The control is the node
+// from one column, the first on the frame's top side, and
+// testdata/multi-line-labels-sequence.json gives a message the label
+// "save\nretry", drawn as two lines centered on each other, in text art and
+// in SVG; each subtest is one field that breaks. The control is the node
 // label "API\nGateway" of the same spec.
 func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 	flow := example(t, "multi-line-labels.json")
@@ -851,6 +853,19 @@ func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 	})
 	t.Run("group title in svg", func(t *testing.T) {
 		ok, detail := stackedSVG(svg, "Data", "plane")
+		assert.True(t, ok, "%s", detail)
+	})
+	seq := example(t, "multi-line-labels-sequence.json")
+	t.Run("message in text art", func(t *testing.T) {
+		text, err := RenderWithOptions(context.Background(), seq, Options{Format: "text"})
+		require.NoError(t, err)
+		ok, detail := stackedArt(strings.Split(string(text), "\n"), "save", "retry")
+		assert.True(t, ok, "%s\n%s", detail, text)
+	})
+	t.Run("message in svg", func(t *testing.T) {
+		raw, err := RenderWithOptions(context.Background(), seq, Options{Format: "svg"})
+		require.NoError(t, err)
+		ok, detail := stackedSVG(string(raw), "save", "retry")
 		assert.True(t, ok, "%s", detail)
 	})
 }

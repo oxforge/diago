@@ -251,7 +251,8 @@ func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interact
 // declaration order (layout rule SQ1). A frame spans its plan's actors and
 // the self-message loops and labels in its range, runs from
 // SectionTopInset above its first message to FragmentPaddingY below its
-// last (or below that message's loop), and contains its inner frames,
+// last (or below that message's loop), both further by the reach of a
+// multi-line label's block (labelReach), and contains its inner frames,
 // which the plans list before it. On screen its header sits in the gutter
 // left of its leftmost lifeline, which spaceForFragmentHeaders made room
 // for; text art writes the header on the frame's rows and leaves the tab
@@ -287,14 +288,24 @@ func computeFragments(
 			}
 		}
 
-		topY := interactionY[pl.first] - p.SectionTopInset
-		bottomY := interactionY[pl.last] + p.FragmentPaddingY
-		if last := interactions[pl.last]; last.From == last.To {
+		// A section's line sits SectionTopInset above its first message's
+		// row, and the bottom FragmentPaddingY below the last one's, each
+		// further by the reach of that message's label block past a
+		// one-line label's (SQ2.2).
+		lineAbove := func(k int) float64 {
+			above, _ := labelReach(interactions[k].Label, p)
+			return interactionY[k] - p.SectionTopInset - above
+		}
+		topY := lineAbove(pl.first)
+		last := interactions[pl.last]
+		_, below := labelReach(last.Label, p)
+		bottomY := interactionY[pl.last] + p.FragmentPaddingY + below
+		if last.From == last.To {
 			bottomY += p.SelfLoopHeight
 		}
 		lineY := make([]float64, len(f.Sections))
 		for k, sec := range f.Sections {
-			lineY[k] = interactionY[sec.Start] - p.SectionTopInset
+			lineY[k] = lineAbove(sec.Start)
 		}
 
 		// Contain the inner frames. Above one, the line it opens under (the

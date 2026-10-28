@@ -8,7 +8,8 @@ import (
 	"github.com/oxforge/diago/internal/theme"
 )
 
-// renderActorBox renders an actor header box with a centered label.
+// renderActorBox renders an actor header box with its label's block
+// centered in it (SQ2.1).
 func renderActorBox(a model.PositionedActor, style theme.ActorStyle, sketch bool) SVGGroup {
 	var shapeEl Element
 	if sketch {
@@ -32,17 +33,7 @@ func renderActorBox(a model.PositionedActor, style theme.ActorStyle, sketch bool
 	}
 	children := []Element{
 		shapeEl,
-		Text{
-			X:                a.BoxX + a.BoxW/2,
-			Y:                a.BoxY + a.BoxH/2,
-			Content:          a.Label,
-			FontFamily:       style.Font.Family,
-			FontSize:         fmt.Sprintf("%g", style.Font.Size),
-			FontWeight:       fmt.Sprintf("%d", style.Font.Weight),
-			Fill:             style.Font.Color,
-			Anchor:           "middle",
-			DominantBaseline: "central",
-		},
+		blockText(a.BoxX+a.BoxW/2, a.BoxY+a.BoxH/2, a.Label, style.Font),
 	}
 	return SVGGroup{
 		ID:       "actor-" + a.ID,
@@ -185,7 +176,9 @@ func renderInteraction(idx int, it model.PositionedInteraction, style theme.Edge
 	}
 }
 
-// renderNormalInteraction renders a straight arrow between two different actors.
+// renderNormalInteraction renders a straight arrow between two different
+// actors, its label's block centered on the arrow's middle over a backing
+// (SQ2.2).
 func renderNormalInteraction(
 	it model.PositionedInteraction,
 	style theme.EdgeAppearance,
@@ -236,17 +229,7 @@ func renderNormalInteraction(
 				Fill:        background,
 				FillOpacity: 0.75,
 			},
-			Text{
-				X:                midX,
-				Y:                labelY,
-				Content:          it.Label,
-				FontFamily:       style.LabelFont.Family,
-				FontSize:         fmt.Sprintf("%g", style.LabelFont.Size),
-				FontWeight:       fmt.Sprintf("%d", style.LabelFont.Weight),
-				Fill:             style.LabelFont.Color,
-				Anchor:           "middle",
-				DominantBaseline: "central",
-			},
+			blockText(midX, labelY, it.Label, style.LabelFont),
 		)
 	}
 	return children
@@ -286,20 +269,11 @@ func renderSelfInteraction(
 	children := []Element{arrowEl}
 
 	if it.Label != "" {
-		// Place label to the right of the lifeline, above the loop.
-		rightX := it.SelfPoints[1].X + 6
-		labelY := (it.SelfPoints[0].Y + it.SelfPoints[2].Y) / 2
-		children = append(children, Text{
-			X:                rightX,
-			Y:                labelY,
-			Content:          it.Label,
-			FontFamily:       style.LabelFont.Family,
-			FontSize:         fmt.Sprintf("%g", style.LabelFont.Size),
-			FontWeight:       fmt.Sprintf("%d", style.LabelFont.Weight),
-			Fill:             style.LabelFont.Color,
-			Anchor:           "start",
-			DominantBaseline: "central",
-		})
+		// The label's block right of the loop, centered on its middle
+		// (SQ2.2).
+		label := blockText(it.SelfPoints[1].X+6, (it.SelfPoints[0].Y+it.SelfPoints[2].Y)/2, it.Label, style.LabelFont)
+		label.Anchor = "start"
+		children = append(children, label)
 	}
 	return children
 }

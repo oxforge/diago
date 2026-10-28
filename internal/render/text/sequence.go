@@ -66,13 +66,15 @@ func RenderSequence(ps *model.PositionedSequence, showActivations bool) Result {
 		drawMessage(g, m, colOf, active)
 	}
 
-	// 5. Actor headers top and bottom, last so they win.
+	// 5. Actor headers top and bottom, last so they win, each label's
+	// lines broken at "\n" (SQ2.1).
 	for _, a := range ps.Actors {
 		w := px2col(a.BoxX+a.BoxW) - px2col(a.BoxX)
 		h := px2row(a.BoxY+a.BoxH) - px2row(a.BoxY)
 		left := colOf[a.ID] - w/2
-		g.box(left, px2row(a.BoxY), w, h, []string{a.Label}, boxFrame{})
-		g.box(left, px2row(a.LineBottom), w, h, []string{a.Label}, boxFrame{})
+		lines := strings.Split(a.Label, "\n")
+		g.box(left, px2row(a.BoxY), w, h, lines, boxFrame{})
+		g.box(left, px2row(a.LineBottom), w, h, lines, boxFrame{})
 	}
 
 	art, top := g.render()
@@ -149,9 +151,13 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 }
 
 // drawMessage paints one message: a run between the two columns, a head at
-// the destination, a ┠/┨ departure when leaving an active bar, and the label
-// centered on the run by its display width. A zero-width rune that opens
-// the label is dropped (cells.TrimMarks), not put on the blank before it.
+// the destination, a ┠/┨ departure when leaving an active bar, and the
+// label's lines (labelBlock), each centered on the run by its display width
+// and strictly between the two lifelines: the line on the wire row written
+// over the wire between a blank on each side, the others on the rows above
+// and below it. A self-message's lines go right of its loop after a blank,
+// centered on its middle row. A zero-width rune that opens a line is
+// dropped (cells.TrimMarks), not put on the blank before it.
 func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool) {
 	filled := m.Style != model.InteractionAsync
 	st := styleSolid
@@ -170,8 +176,11 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		} else {
 			g.setGlyph(col, yBottom, '◁')
 		}
-		if label := cells.TrimMarks(m.Label); label != "" {
-			g.writeText(xRight+1, (yTop+yBottom)/2, " "+label)
+		top, lines := labelBlock(m.Label, (yTop+yBottom)/2)
+		for i, line := range lines {
+			if line != "" {
+				g.writeText(xRight+1, top+i, " "+line)
+			}
 		}
 		return
 	}
@@ -199,10 +208,28 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 			g.setGlyph(fromCol, y, '┨')
 		}
 	}
-	if label := cells.TrimMarks(m.Label); label != "" {
-		text := " " + label + " "
-		start := (fromCol+toCol)/2 - cells.Width(text)/2
+	top, lines := labelBlock(m.Label, y)
+	for i, line := range lines {
+		if line == "" {
+			continue
+		}
+		if top+i == y {
+			line = " " + line + " "
+		}
+		start := (fromCol+toCol)/2 - cells.Width(line)/2
 		// the label never covers the wire's ends: the source junction and the head
-		g.writeIn(start, y, text, min(fromCol, toCol)+1, max(fromCol, toCol)-1)
+		g.writeIn(start, top+i, line, min(fromCol, toCol)+1, max(fromCol, toCol)-1)
 	}
+}
+
+// labelBlock is a message label's lines, broken at "\n", each without the
+// zero-width runes that open it (cells.TrimMarks), and the row of the
+// first: one row each, centered on row mid, the extra line of an even
+// count above it (SQ2.2). A blank line keeps its row and draws nothing.
+func labelBlock(label string, mid int) (top int, lines []string) {
+	lines = strings.Split(label, "\n")
+	for i := range lines {
+		lines[i] = cells.TrimMarks(lines[i])
+	}
+	return mid - len(lines)/2, lines
 }

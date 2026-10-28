@@ -52,17 +52,17 @@ func renderCardinalities(e model.PositionedEdge, lf theme.FontStyle, cls, key st
 		if card.lbl == nil || card.lbl.Pos == nil || card.lbl.Text == "" {
 			continue
 		}
-		text := edgeText(card.lbl.Pos.X, card.lbl.Pos.Y, card.lbl.Text, lf)
+		text := blockText(card.lbl.Pos.X, card.lbl.Pos.Y, card.lbl.Text, lf)
 		out = append(out, inClass(text, "edge-card-"+card.side+"-"+key, cls, ids))
 	}
 	return out
 }
 
-// edgeText is an edge label or a cardinality in the edge label font lf,
-// centered on (x, y): one line as it is, or the lines its "\n" break it
-// into, a tspan each, one line height apart, the block centered there as
-// the layout measured it (S10).
-func edgeText(x, y float64, text string, lf theme.FontStyle) Text {
+// blockText is a label in the font lf centered on (x, y), an edge label,
+// a cardinality, an actor's or a message's label: one line as it is, or
+// the lines its "\n" break it into, a tspan each, one line height apart,
+// the block centered there as the layout measured it (S10, SQ2).
+func blockText(x, y float64, text string, lf theme.FontStyle) Text {
 	t := Text{
 		X:                x,
 		Y:                y,
@@ -209,7 +209,7 @@ func renderEdge(e model.PositionedEdge, style theme.EdgeAppearance, sketch bool,
 		} else {
 			lx, ly = edgeLabelPosition(e.Points)
 		}
-		label = edgeText(lx, ly, e.Label, style.LabelFont)
+		label = blockText(lx, ly, e.Label, style.LabelFont)
 	}
 
 	return SVGGroup{
