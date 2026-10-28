@@ -78,6 +78,20 @@ func guardRows(lead, guard string) ([]string, string) {
 	return rows, lead
 }
 
+// Sequence drawing values the SVG renderer and the exporters share.
+const (
+	// SelfMessageLabelGap is how far right of a self-message's loop, in
+	// px, its label starts on screen.
+	SelfMessageLabelGap = 6.0
+
+	// LifelineDash, DashedMessageDash and SectionDividerDash are the dash
+	// patterns of a lifeline, a dashed message and a later section's
+	// divider: dash and gap in px, as an SVG stroke-dasharray.
+	LifelineDash       = "6,4"
+	DashedMessageDash  = "8,4"
+	SectionDividerDash = "4,3"
+)
+
 // --- Sequence diagram positioned model ---
 
 // PositionedSequence is the output of the sequence diagram layout engine.

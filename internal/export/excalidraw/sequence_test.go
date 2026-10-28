@@ -167,7 +167,7 @@ func TestExportSequence_SelfMessage(t *testing.T) {
 	assert.Nil(t, label.ContainerID)
 	assert.Equal(t, "check", label.Text)
 	assert.Equal(t, "left", label.TextAlign)
-	assert.InDelta(t, round(sp[1].X+6), label.X, 0.01, "6 px right of the loop")
+	assert.InDelta(t, round(sp[1].X+model.SelfMessageLabelGap), label.X, 0.01, "the SVG's gap right of the loop")
 	size := fontSize(th.Edge.LabelFont.Size)
 	assert.InDelta(t, 1.25*float64(size), label.Height, 0.1)
 	assert.InDelta(t, (sp[0].Y+sp[2].Y)/2, label.Y+label.Height/2, 0.1, "centered on the loop's middle")

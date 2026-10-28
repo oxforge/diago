@@ -10,10 +10,6 @@ import (
 	"github.com/oxforge/diago/internal/theme"
 )
 
-// selfLabelGap is how far right of a self-message's loop its label
-// starts, as the SVG draws it.
-const selfLabelGap = 6.0
-
 // ExportSequence converts a PositionedSequence to a draw.io XML file,
 // ending in a newline. It draws what the SVG draws, where the layout put
 // it, back to front as the SVG does: the fragments, the lifelines, the
@@ -64,7 +60,7 @@ func actorBox(a model.PositionedActor, th theme.Theme) mxCell {
 // lifeline is an actor's dashed lifeline, a free edge from LineTop down to
 // LineBottom, in its accent's stroke when it has one, as the SVG's.
 func lifeline(a model.PositionedActor, th theme.Theme) mxCell {
-	style := "startArrow=none;endArrow=none;dashed=1;dashPattern=6 4;"
+	style := "startArrow=none;endArrow=none;" + dashed(model.LifelineDash)
 	if accent := th.Accent(a.Color); accent != "" {
 		style += fmt.Sprintf("strokeColor=%s;", theme.DeriveColors(accent, th.Background, theme.ElementNode).Stroke)
 	}
@@ -88,9 +84,9 @@ func activation(i int, act model.PositionedActivation) mxCell {
 // (solid, or dashed with the SVG's dashes) or an open one (async), in its
 // accent when it has one. A straight message's label is the edge's value,
 // which draw.io centers on it over the page's color, as the SVG does; a
-// self-message's is a text cell of its own, selfLabelGap right of the loop
-// and centered on its middle. A self-message without its four points
-// draws nothing, as in the SVG.
+// self-message's is a text cell of its own, model.SelfMessageLabelGap
+// right of the loop and centered on its middle. A self-message without its
+// four points draws nothing, as in the SVG.
 func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th theme.Theme) []mxCell {
 	if it.IsSelf && len(it.SelfPoints) < 4 {
 		return cells
@@ -98,7 +94,7 @@ func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th the
 	style := "startArrow=none;endArrow=block;endFill=1;"
 	switch it.Style {
 	case model.InteractionDashed:
-		style += "dashed=1;dashPattern=8 4;"
+		style += dashed(model.DashedMessageDash)
 	case model.InteractionAsync:
 		style = "startArrow=none;endArrow=open;"
 	}
@@ -127,7 +123,7 @@ func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th the
 		Style:    fmt.Sprintf("text;align=left;verticalAlign=middle;spacing=0;fontSize=%g;%s", lf.Size, fontColor),
 		Vertex:   "1",
 		Parent:   layerCell,
-		Geometry: vertexGeometry(sp[1].X+selfLabelGap, (sp[0].Y+sp[2].Y)/2-h/2, w, h),
+		Geometry: vertexGeometry(sp[1].X+model.SelfMessageLabelGap, (sp[0].Y+sp[2].Y)/2-h/2, w, h),
 	})
 }
 
@@ -141,7 +137,7 @@ func appendFragment(cells []mxCell, i int, f model.PositionedFragment, th theme.
 	ff := th.Fragment.LabelFont
 	style := fmt.Sprintf("shape=umlFrame;width=%g;height=%g;fontSize=%g;%s", round(f.TabWidth), round(f.TabHeight), ff.Size, bold(ff))
 	if dash := th.Fragment.StrokeDash; dash != "" {
-		style += fmt.Sprintf("dashed=1;dashPattern=%s;", strings.ReplaceAll(dash, ",", " "))
+		style += dashed(dash)
 	}
 	cells = append(cells, mxCell{
 		ID:       fragmentCell(i),
@@ -154,7 +150,7 @@ func appendFragment(cells []mxCell, i int, f model.PositionedFragment, th theme.
 	for k, sec := range f.Sections {
 		if k > 0 {
 			pts := []model.Point{{X: f.X, Y: sec.Y}, {X: f.X + f.Width, Y: sec.Y}}
-			cells = append(cells, freeEdge(dividerCell(i, k), "", "startArrow=none;endArrow=none;dashed=1;dashPattern=4 3;", pts))
+			cells = append(cells, freeEdge(dividerCell(i, k), "", "startArrow=none;endArrow=none;"+dashed(model.SectionDividerDash), pts))
 		}
 		if sec.Label == "" {
 			continue
@@ -200,6 +196,12 @@ func freeEdge(id, value, style string, pts []model.Point) mxCell {
 // and height.
 func vertexGeometry(x, y, w, h float64) *mxGeometry {
 	return &mxGeometry{X: round(x), Y: round(y), Width: round(w), Height: round(h), As: "geometry"}
+}
+
+// dashed is the style of a stroke dashed in pattern, an SVG
+// stroke-dasharray ("6,4"): draw.io takes the same lengths apart by spaces.
+func dashed(pattern string) string {
+	return "dashed=1;dashPattern=" + strings.ReplaceAll(pattern, ",", " ") + ";"
 }
 
 // bold is the fontStyle of a font drawn at weight 600 or more, "" for a

@@ -84,7 +84,7 @@ func TestExportSequence_ActorsAndLifelines(t *testing.T) {
 			assert.Empty(t, line.Source+line.Target, "a free line")
 			assert.Equal(t, at(a.LineX, a.LineTop), end(t, line, "sourcePoint"))
 			assert.Equal(t, at(a.LineX, a.LineBottom), end(t, line, "targetPoint"))
-			for _, s := range []string{"dashed=1;", "dashPattern=6 4;", "startArrow=none;", "endArrow=none;"} {
+			for _, s := range []string{dashed(model.LifelineDash), "startArrow=none;", "endArrow=none;"} {
 				assert.Contains(t, line.Style, s)
 			}
 		})
@@ -100,7 +100,7 @@ func TestExportSequence_MessageStyles(t *testing.T) {
 		head, dashes string
 	}{
 		{0, "endArrow=block;endFill=1;", ""},
-		{2, "endArrow=block;endFill=1;", "dashed=1;dashPattern=8 4;"},
+		{2, "endArrow=block;endFill=1;", dashed(model.DashedMessageDash)},
 		{3, "endArrow=open;", ""},
 	} {
 		it := ps.Interactions[tc.i]
@@ -156,8 +156,8 @@ func TestExportSequence_SelfMessage(t *testing.T) {
 	lf := th.Edge.LabelFont
 	w, h := font.MeasureText("check", lf.Size, lf.Family)
 	mid := (sp[0].Y + sp[2].Y) / 2
-	assert.Equal(t, [4]float64{round(sp[1].X + 6), round(mid - h/2), round(w), round(h)}, box(label),
-		"6 px right of the loop, centered on its middle")
+	assert.Equal(t, [4]float64{round(sp[1].X + model.SelfMessageLabelGap), round(mid - h/2), round(w), round(h)}, box(label),
+		"the SVG's gap right of the loop, centered on its middle")
 	for _, s := range []string{"text;", "align=left;", "verticalAlign=middle;", "spacing=0;"} {
 		assert.Contains(t, label.Style, s)
 	}
@@ -196,7 +196,7 @@ func TestExportSequence_ActivationsAndFragments(t *testing.T) {
 	assert.Equal(t, "1", div.Edge)
 	assert.Equal(t, at(f.X, f.Sections[1].Y), end(t, div, "sourcePoint"))
 	assert.Equal(t, at(f.X+f.Width, f.Sections[1].Y), end(t, div, "targetPoint"))
-	for _, s := range []string{"dashed=1;", "dashPattern=4 3;", "endArrow=none;"} {
+	for _, s := range []string{dashed(model.SectionDividerDash), "endArrow=none;"} {
 		assert.Contains(t, div.Style, s)
 	}
 
@@ -224,6 +224,10 @@ func TestExportSequence_MultiLineGuard(t *testing.T) {
 	sec := ps.Fragments[0].Sections[1]
 	assert.InDelta(t, 2*font.LineHeight(ff.Size), guard.Geometry.Height, 0.1, "two lines tall")
 	assert.InDelta(t, sec.LabelY, guard.Geometry.Y+guard.Geometry.Height/2, 0.1, "centered on LabelY")
+}
+
+func TestDashed_SpacesTheSVGPattern(t *testing.T) {
+	assert.Equal(t, "dashed=1;dashPattern=6 4;", dashed("6,4"))
 }
 
 func TestExportSequence_ActorsOnly(t *testing.T) {

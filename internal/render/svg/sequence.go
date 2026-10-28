@@ -24,7 +24,7 @@ func lifelineLine(a model.PositionedActor, th theme.Theme, ownColor bool) Line {
 		Y2:          a.LineBottom,
 		Stroke:      lifelineStroke,
 		StrokeWidth: th.Actor.StrokeWidth,
-		StrokeDash:  "6,4",
+		StrokeDash:  model.LifelineDash,
 	}
 }
 

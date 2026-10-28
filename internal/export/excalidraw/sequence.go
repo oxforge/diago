@@ -7,10 +7,6 @@ import (
 	"github.com/oxforge/diago/internal/theme"
 )
 
-// selfLabelGap is how far right of a self-message's loop its label
-// starts, as the SVG draws it.
-const selfLabelGap = 6.0
-
 // inkColor is the stroke and text color of an element without an accent.
 const inkColor = "#1e1e1e"
 
@@ -117,9 +113,9 @@ func (b *builder) addActivation(i int, act model.PositionedActivation) {
 // along a self-message's four SelfPoints, with a filled head (solid, or
 // dashed) or an open one (async), in its accent when it has one. A
 // straight message's label is bound to its arrow, centered on its middle;
-// a self-message's is free, selfLabelGap right of the loop and centered on
-// its middle, as the SVG draws it. A self-message without its four points
-// draws nothing, as in the SVG.
+// a self-message's is free, model.SelfMessageLabelGap right of the loop
+// and centered on its middle, as the SVG draws it. A self-message without
+// its four points draws nothing, as in the SVG.
 func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 	if it.IsSelf && len(it.SelfPoints) < 4 {
 		return
@@ -153,7 +149,7 @@ func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 	if it.IsSelf {
 		sp := it.SelfPoints
 		b.elements = append(b.elements, arrow,
-			b.centeredText(labelKey, it.Label, sp[1].X+selfLabelGap, (sp[0].Y+sp[2].Y)/2, w, lf.Size, "left", text, nil))
+			b.centeredText(labelKey, it.Label, sp[1].X+model.SelfMessageLabelGap, (sp[0].Y+sp[2].Y)/2, w, lf.Size, "left", text, nil))
 		return
 	}
 	arrow.BoundElements = []boundRef{{ID: labelKey, Type: "text"}}
