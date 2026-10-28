@@ -24,7 +24,7 @@ func RenderWithOptions(graph *model.PositionedGraph, th theme.Theme, opts *Rende
 	// graph and, for a long label, to the right. Without either both are
 	// zero and the canvas is exactly the graph's.
 	legendW, legendH := legendSize(graph.Legend, th)
-	band, titleW := titleBand(graph.Title, th.Node.Font)
+	titleSize, band, titleW := titleBand(graph.Title, th.Node.Font)
 	changesW, changesH := changeListSize(opts.caption(), opts.changes(), th)
 	w := max(graph.Width, legendW, changesW, titleW)
 	h := graph.Height + legendH + changesH + band
@@ -53,7 +53,7 @@ func RenderWithOptions(graph *model.PositionedGraph, th theme.Theme, opts *Rende
 		doc.Children = append(doc.Children, renderChangeList(caption, lines, graph.Height+legendH, th))
 	}
 
-	doc.Children = withTitleBand(doc.Children, graph.Title, w, band, th.Node.Font)
+	doc.Children = withTitleBand(doc.Children, graph.Title, w, band, titleSize, th.Node.Font)
 
 	return doc.Render()
 }

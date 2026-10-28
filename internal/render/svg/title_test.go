@@ -33,6 +33,8 @@ func TestRender_TitleBand(t *testing.T) {
 	got := Render(titledGraph("Hello"), th)
 	assert.Contains(t, got, ">Hello</text>")
 	assert.Contains(t, got, `font-weight="600"`)
+	size, _, _ := font.TitleBand("Hello", th.Node.Font.Size, th.Node.Font.Family)
+	assert.Contains(t, got, `font-size="`+ff(size)+`" font-weight="600"`, "the size font.TitleBand gives the exports too")
 	assert.Contains(t, got, `transform="translate(0,`+ff(band)+`)"`)
 	assert.Contains(t, got, `height="`+ff(80+band)+`"`)
 	assert.Contains(t, got, `width="120"`, "a short title does not widen the canvas")
@@ -59,8 +61,8 @@ func TestTitleBand_GrowsPerLine(t *testing.T) {
 	th, err := theme.Load("default")
 	require.NoError(t, err)
 	f := th.Node.Font
-	one, _ := titleBand("A", f)
-	two, _ := titleBand("A\nB", f)
+	_, one, _ := titleBand("A", f)
+	_, two, _ := titleBand("A\nB", f)
 	assert.InDelta(t, font.LineHeight(f.Size+3), two-one, 1e-9)
 	assert.Contains(t, Render(titledGraph("A\nB"), th), "<tspan")
 }
