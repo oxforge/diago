@@ -768,6 +768,51 @@ func TestPlace_ACollidingForcedBatchIsDropped(t *testing.T) {
 	assert.Equal(t, map[string]bool{"m->a#0": true, "m->b#0": true}, droppedEdges)
 }
 
+// TestDebugRecords_ReportWhatTheirStageDid pins the value of S7's placed
+// record: its forced is the number of side_exit_forced records the level
+// wrote, and its dropped the number of side_exit_dropped ones. A bottom
+// clause that gave way has left the forcings already and is logged as
+// dropped, so it takes nothing off forced. In the second case m's bottom
+// clause toward b gives way (TestPlace_ABottomClauseGivesWayToItsSides,
+// z pulling a off m's axis) and m->b#0's side forcing on m's left holds;
+// in the third the clause gives way and nothing else is forced. The
+// control: two side forcings that hold, nothing dropped.
+func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
+	t.Run("placed counts its side_exit_forced records", func(t *testing.T) {
+		for _, tc := range []struct {
+			name            string
+			widths          map[string]float64
+			specs           []string
+			forced, dropped int
+		}{
+			{"two side forcings hold", map[string]float64{"yes": 40, "no": 40}, []string{"m:diamond->yes", "m->no"}, 2, 0},
+			{"a bottom clause gives way beside a side forcing", map[string]float64{"m": 60, "b": 120, "a": 40, "z": 80}, []string{"m:diamond->a", "m->b", "m->b", "z->a"}, 1, 1},
+			{"a bottom clause gives way alone", map[string]float64{"m": 60, "b": 120, "a": 40}, []string{"m:diamond->a", "m->b", "m->b"}, 0, 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, got := decisions(t, screen, tc.widths, tc.specs...)
+				forced, dropped := 0, 0
+				var placed map[string]any
+				for _, d := range got {
+					switch d["decision"] {
+					case "side_exit_forced":
+						forced++
+					case "side_exit_dropped":
+						dropped++
+					case "placed":
+						require.Nil(t, placed, "one placed record")
+						placed = d
+					}
+				}
+				require.NotNil(t, placed, "the placed record")
+				require.Equal(t, [2]int{tc.forced, tc.dropped}, [2]int{forced, dropped}, "the forced and dropped records")
+				assert.Equal(t, float64(forced), placed["forced"], "placed's forced")
+				assert.Equal(t, float64(dropped), placed["dropped"], "placed's dropped")
+			})
+		}
+	})
+}
+
 // TestPlace_APinnedExitTowardAnAnchoredEndAddsTheAnchor pins S7 (S9): a
 // pinned node's chain of length 2 into an end anchored on a group's face
 // adds the anchor's Fixed offset to the exit's Toward, so forcing judges

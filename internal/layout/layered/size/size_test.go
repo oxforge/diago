@@ -613,6 +613,50 @@ func order() model.Node {
 	}}
 }
 
+// TestDebugRecords_ReportWhatTheirStageDid pins the value of S1's
+// node_sized record: its lines are the lines the box holds, for a record
+// box its header's, its attributes' and its methods' (a stereotype adds a
+// header line), in either profile. The control: a node of wrapped or
+// explicit lines logs their count, and a one-line node 1.
+func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
+	t.Run("node_sized logs a record box's lines", func(t *testing.T) {
+		nodes := []model.Node{
+			{ID: "explicit", Label: "Payment\nService\nGateway"},
+			{ID: "wrapped", Label: "an edge service that terminates every client connection"},
+			{ID: "plain", Label: "API"},
+			{ID: "order", Label: "Order", Members: &model.Members{
+				Stereotype: "entity",
+				Attributes: []model.Member{{Visibility: "-", Text: "id: string"}, {Visibility: "-", Text: "items: []Item"}},
+				Methods:    []model.Member{{Visibility: "+", Text: "total(): Money"}},
+			}},
+			{ID: "empty", Label: "Empty", Members: &model.Members{}},
+		}
+		for _, profile := range []struct {
+			name string
+			o    Options
+		}{{"screen", screen}, {"cells", inCells}} {
+			name, o := profile.name, profile.o
+			ctx, buf := layoutdbgtest.Capture()
+			sizes := Measure(ctx, nodes, o)
+			lines := map[string]any{}
+			for _, rec := range layoutdbgtest.Records(t, buf) {
+				if rec["decision"] == "node_sized" {
+					lines[rec["node"].(string)] = rec["lines"]
+				}
+			}
+			require.Len(t, lines, len(nodes), name)
+			assert.Equal(t, 3.0, lines["explicit"], "%s: the control, a node's explicit lines", name)
+			require.Greater(t, len(sizes[1].Lines), 1, "%s: the label wraps", name)
+			assert.Equal(t, float64(len(sizes[1].Lines)), lines["wrapped"], "%s: the control, a node's wrapped lines", name)
+			assert.Equal(t, 1.0, lines["plain"], "%s: the control, one line", name)
+			m := sizes[3].Members
+			require.Len(t, m.Header, 2, "%s: the stereotype and the name", name)
+			assert.Equal(t, 5.0, lines["order"], "%s: two header lines, two attributes and a method", name)
+			assert.Equal(t, 1.0, lines["empty"], "%s: the header's one line", name)
+		}
+	})
+}
+
 func TestMeasure_RecordBoxScreen(t *testing.T) {
 	got := one(screen, order())
 	require.NotNil(t, got.Members)

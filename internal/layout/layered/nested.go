@@ -209,7 +209,9 @@ func inside(t *nest.Tree, c, home, node int) bool {
 // arrange lays out container c's level (S2 to S8), or copies the level it
 // copies (S12, Rule A): its child groups, laid out already, enter as boxes
 // whose ports anchor on their terminals, and a group's box then wraps the
-// content in its padding and title band.
+// content in its padding and title band. Its level_arranged record logs a
+// group's box and the root's content extents (bounds), in the engine's
+// frame.
 func (n *nesting) arrange(ctx context.Context, c int) error {
 	l := n.levels[c]
 	if cp, ok := n.copies[c]; ok {
@@ -251,12 +253,16 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 			l.at[l.carries[le]] = pts[len(pts)-1].X
 		}
 	}
+	// a group's level logs its box; the root's, which has none, its
+	// content's extents
+	w, h := l.hi.X-l.lo.X, l.hi.Y-l.lo.Y
 	if c > 0 {
 		n.wrap(c)
+		w, h = l.w, l.h
 	}
 	layoutdbg.Decision(ctx, "level_arranged",
 		"phase", "nest", "module", "diago", "spec_ref", "S9",
-		"container", n.name(c), "nodes", len(l.lv.Nodes), "edges", len(l.lv.Edges), "width", l.w, "height", l.h)
+		"container", n.name(c), "nodes", len(l.lv.Nodes), "edges", len(l.lv.Edges), "width", w, "height", h)
 	return nil
 }
 

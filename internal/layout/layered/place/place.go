@@ -131,7 +131,9 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	if o.Text {
 		cells(g, x)
 	}
-	dropped := len(gaveWay)
+	// placed counts the forcings logged as forced and as dropped; a bottom
+	// clause that gave way has left forced, and is logged as dropped
+	realized, dropped := 0, len(gaveWay)
 	for _, f := range gaveWay {
 		layoutdbg.Decision(ctx, "side_exit_dropped",
 			"phase", "place", "module", "diago", "spec_ref", "S7",
@@ -139,6 +141,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	}
 	for _, f := range forced {
 		if p.realized(x, f) {
+			realized++
 			layoutdbg.Decision(ctx, "side_exit_forced",
 				"phase", "place", "module", "diago", "spec_ref", "S7",
 				"edge", g.Level.Edges[f.edge].ID, "offset", f.offset, "round", f.round, "primary", f.primary, "bottom", f.bottom)
@@ -151,7 +154,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	}
 	layoutdbg.Decision(ctx, "placed",
 		"phase", "place", "module", "diago", "spec_ref", "S7",
-		"vertices", len(g.Vertices), "links", len(p.links), "forced", len(forced)-dropped, "dropped", dropped, "restarts", restarts)
+		"vertices", len(g.Vertices), "links", len(p.links), "forced", realized, "dropped", dropped, "restarts", restarts)
 	return x
 }
 

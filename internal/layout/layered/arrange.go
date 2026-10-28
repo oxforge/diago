@@ -86,8 +86,7 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 	if pv != nil {
 		previous = pv.layers(lv)
 	}
-	layers, kept := rank.AssignKept(ctx, lv, reversed, previous)
-	layers = rank.Isolated(ctx, lv, reversed, layers, kept, rank.Room{Gap: cfg.NodeGap, Dummy: cfg.DummyWidth})
+	layers, kept := rank.Layer(ctx, lv, reversed, previous, rank.Room{Gap: cfg.NodeGap, Dummy: cfg.DummyWidth})
 	// A stretched parallelogram widens by its slant's gain at each end, so
 	// the stretch its top and bottom edges share, its faces' usable span
 	// (S8), keeps its width.

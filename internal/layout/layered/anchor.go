@@ -12,10 +12,26 @@ import (
 )
 
 // keys gives every vertex of lg its carrier key (C18): a node's or a
-// child group's id, and a dummy's or a terminal's slot of its edge on
-// layer at[l], l its own layer; "" when at[l] is negative, a layer with
-// none.
+// child group's id, and a dummy's or a terminal's slot of its edge
+// (slotEdges) on layer at[l], l its own layer; "" when at[l] is negative,
+// a layer with none.
 func keys(lg *lgraph.Graph, at []int) []string {
+	edges := slotEdges(lg)
+	out := make([]string, len(lg.Vertices))
+	for v, vx := range lg.Vertices {
+		switch e := edges[v]; {
+		case e < 0:
+			out[v] = vx.ID
+		case at[vx.Layer] >= 0:
+			out[v] = model.Slot(lg.Level.Edges[e].ID, at[vx.Layer])
+		}
+	}
+	return out
+}
+
+// slotEdges gives every vertex of lg the edge whose slots key it (C18): a
+// dummy's edge and a terminal's one edge; -1 for a node or a child group.
+func slotEdges(lg *lgraph.Graph) []int {
 	lv := lg.Level
 	edge := make([]int, len(lv.Nodes)) // per terminal: its one edge
 	for e, ed := range lv.Edges {
@@ -26,18 +42,15 @@ func keys(lg *lgraph.Graph, at []int) []string {
 			edge[ed.To] = e
 		}
 	}
-	out := make([]string, len(lg.Vertices))
+	out := make([]int, len(lg.Vertices))
 	for v, vx := range lg.Vertices {
-		e := vx.Edge
 		switch {
-		case vx.Node >= 0 && !lv.Nodes[vx.Node].Terminal:
-			out[v] = vx.ID
-			continue
-		case vx.Node >= 0:
-			e = edge[vx.Node]
-		}
-		if l := at[vx.Layer]; l >= 0 {
-			out[v] = model.Slot(lv.Edges[e].ID, l)
+		case vx.Node < 0:
+			out[v] = vx.Edge
+		case lv.Nodes[vx.Node].Terminal:
+			out[v] = edge[vx.Node]
+		default:
+			out[v] = -1
 		}
 	}
 	return out
@@ -175,16 +188,23 @@ func (p *prevScope) rows(lg *lgraph.Graph, kept []bool) []int {
 // match nothing in the level (missing) and those with a negative value
 // (rejected), and the vertices seeded. A vertex is looked up by its key
 // (keys) on its layer's previous layer (rows); kept tells, per level
-// node, whether it kept its previous layer (rank.AssignKept). It returns
-// how many vertices it seeded.
+// node, whether it kept its previous layer (rank.Layer). A dummy or a
+// terminal on a row that maps to no previous layer has no key to look up,
+// though the level holds it: the unused slots of its edge are left out
+// of missing. It returns how many vertices it seeded.
 func (p *prevScope) seed(ctx context.Context, lg *lgraph.Graph, kept []bool) int {
 	lv := lg.Level
 	prev := make([]int, len(lg.Vertices))
 	used := map[string]bool{}
 	var known, moved, fresh, rejected []string
+	edges := slotEdges(lg)
+	held := map[string]bool{} // the edges with a vertex on a row that maps to no previous layer
 	for v, key := range keys(lg, p.rows(lg, kept)) {
 		prev[v] = -1
 		if key == "" {
+			if e := edges[v]; e >= 0 {
+				held[lv.Edges[e].ID] = true
+			}
 			continue
 		}
 		i, inOrder := p.sh.Order[key]
@@ -216,9 +236,10 @@ func (p *prevScope) seed(ctx context.Context, lg *lgraph.Graph, kept []bool) int
 	var missing []string
 	for _, m := range []map[string]int{p.sh.Layers, p.sh.Order} {
 		for id := range m {
-			if !used[id] {
-				missing = append(missing, id)
+			if e, _, slot := model.SplitSlot(id); used[id] || (slot && held[e]) {
+				continue
 			}
+			missing = append(missing, id)
 		}
 	}
 	slices.Sort(missing)

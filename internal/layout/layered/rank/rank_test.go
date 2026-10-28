@@ -2,6 +2,7 @@ package rank
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -479,4 +480,114 @@ func TestIsolated_LogsEachPlacement(t *testing.T) {
 		{"node": "iso1", "layer": 1.0, "fits": true},
 		{"node": "iso2", "layer": 0.0, "fits": false},
 	}, got)
+}
+
+// TestDebugRecords_ReportWhatTheirStageDid pins the values of rank's
+// records, one subtest per record beside a control: layer_adopted and
+// layer_rejected log as longest the longest-path layer the anchoring
+// starts from (S13), which tightening can still change; layers_assigned
+// and isolated_placed log the final numbering (S3), after the
+// renumbering that closes a layer an isolated node left.
+func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
+	// ranked runs Layer over the level of specs, anchored on the previous
+	// layers by node id (every other node takes none; nil for a fresh
+	// layout), and returns the level, its longest-path layers, the layers
+	// Layer gives, and the records it wrote.
+	ranked := func(t *testing.T, previous map[string]int, specs ...string) (*lgraph.Level, []int, []int, []map[string]any) {
+		t.Helper()
+		lv := lgraphtest.Level(t, specs...)
+		var prev []int
+		if previous != nil {
+			prev = make([]int, len(lv.Nodes))
+			for v, n := range lv.Nodes {
+				prev[v] = -1
+				if l, ok := previous[n.ID]; ok {
+					prev[v] = l
+				}
+			}
+		}
+		ctx, buf := layoutdbgtest.Capture()
+		reversed := cycle.Break(ctx, lv, nil)
+		layers, _ := Layer(ctx, lv, reversed, prev, room)
+		return lv, LongestPath(lv, reversed), layers, layoutdbgtest.Records(t, buf)
+	}
+	index := func(lv *lgraph.Level, id any) int {
+		return slices.IndexFunc(lv.Nodes, func(n lgraph.Node) bool { return n.ID == id })
+	}
+
+	t.Run("layer_adopted and layer_rejected log the longest-path layer", func(t *testing.T) {
+		// e and g are sources with two successors each, on layers 0 and 1
+		// by the longest path, and a fresh layout tightens both down to
+		// layer 2. Anchored on a layout that had both on layer 0, e adopts
+		// it and g, under a, rejects it.
+		specs := []string{"a->b", "b->c", "c->d", "c->x", "e->d", "e->x", "a->g", "g->d", "g->x"}
+		lv, _, fresh, _ := ranked(t, nil, specs...)
+		require.Equal(t, [2]int{2, 2}, [2]int{at(t, lv, fresh, "e"), at(t, lv, fresh, "g")}, "a fresh layout puts e and g on layer 2")
+		lv, longest, layers, recs := ranked(t, map[string]int{"a": 0, "b": 1, "c": 2, "d": 3, "x": 3, "e": 0, "g": 0}, specs...)
+		require.Equal(t, [2]int{0, 1}, [2]int{at(t, lv, longest, "e"), at(t, lv, longest, "g")})
+		var got []string
+		for _, r := range recs {
+			if r["decision"] != "layer_adopted" && r["decision"] != "layer_rejected" {
+				continue
+			}
+			v := index(lv, r["node"])
+			require.GreaterOrEqual(t, v, 0, "%v", r)
+			got = append(got, fmt.Sprintf("%s %s", r["decision"], r["node"]))
+			assert.NotContains(t, r, "fresh", "%s %s logs no fresh layer", r["decision"], r["node"])
+			assert.Equal(t, float64(longest[v]), r["longest"], "%s %s logs its longest-path layer", r["decision"], r["node"])
+			if r["decision"] == "layer_adopted" {
+				assert.Equal(t, float64(layers[v]), r["layer"], "the control: %s logs the layer it keeps", r["node"])
+			}
+		}
+		assert.Subset(t, got, []string{"layer_adopted e", "layer_rejected g"})
+	})
+
+	t.Run("layers_assigned and isolated_placed log the final numbering", func(t *testing.T) {
+		// Anchored, b's successors c and d reject their previous layer,
+		// above b's: the estimate puts a on layer 0, b on 2, c and d on 3,
+		// and the isolated x and y on 1, between a and b. x joins a's row
+		// and y b's, and layer 1 closes, so the layout has three layers and
+		// y sits on layer 1. The control: the same level laid out fresh,
+		// where nothing closes.
+		specs := []string{"a->b", "b->c", "b->d", "x", "y"}
+		previous := map[string]int{"a": 0, "b": 2, "c": 1, "d": 1}
+		// wrong lists what recs say that layers do not.
+		wrong := func(lv *lgraph.Level, longest, layers []int, recs []map[string]any) []string {
+			count := slices.Max(layers) + 1
+			reversed := cycle.Break(context.Background(), lv, nil)
+			var out []string
+			assigned := 0
+			for _, r := range recs {
+				switch r["decision"] {
+				case "layers_assigned":
+					assigned++
+					if r["layers"] != float64(count) {
+						out = append(out, fmt.Sprintf("layers_assigned logs %v layers, the layout has %d", r["layers"], count))
+					}
+					if span := Span(lv, reversed, layers); r["span"] != float64(span) {
+						out = append(out, fmt.Sprintf("layers_assigned logs span %v, the layout's is %d", r["span"], span))
+					}
+					if span := Span(lv, reversed, longest); r["span_longest_path"] != float64(span) {
+						out = append(out, fmt.Sprintf("layers_assigned logs span_longest_path %v, the longest path's is %d", r["span_longest_path"], span))
+					}
+				case "isolated_placed":
+					if v := index(lv, r["node"]); r["layer"] != float64(layers[v]) {
+						out = append(out, fmt.Sprintf("isolated_placed logs %s on layer %v, the layout has %d", r["node"], r["layer"], layers[v]))
+					}
+				}
+			}
+			if assigned != 1 {
+				out = append(out, fmt.Sprintf("%d layers_assigned records", assigned))
+			}
+			return out
+		}
+		lv, longest, layers, recs := ranked(t, nil, specs...)
+		assert.Empty(t, wrong(lv, longest, layers, recs), "the control: laid out fresh")
+
+		lv, longest, layers, recs = ranked(t, previous, specs...)
+		estimate := Assign(context.Background(), lv, cycle.Break(context.Background(), lv, nil), []int{0, 2, 1, 1, -1, -1})
+		require.Equal(t, 4, slices.Max(estimate)+1, "the estimate has four layers")
+		require.Equal(t, []int{0, 1, 2, 2, 0, 1}, layers, "a, b, c, d, x, y")
+		assert.Empty(t, wrong(lv, longest, layers, recs), "anchored")
+	})
 }
