@@ -23,7 +23,7 @@ type SequenceSpec struct {
 // ActorSpec is the JSON representation of a sequence diagram actor.
 type ActorSpec struct {
 	ID    string `json:"id"`
-	Label string `json:"label"`
+	Label string `json:"label" jsonschema:"description=Text shown in the actor's header box. A \\n starts a new line."`
 	Color string `json:"color,omitempty"`
 }
 
@@ -31,7 +31,7 @@ type ActorSpec struct {
 type InteractionSpec struct {
 	From  string `json:"from"`
 	To    string `json:"to"`
-	Label string `json:"label,omitempty"`
+	Label string `json:"label,omitempty" jsonschema:"description=Text shown on the message's arrow. A \\n starts a new line."`
 	Style string `json:"style,omitempty" jsonschema:"enum=solid,enum=dashed,enum=async"` // solid (default), dashed, async
 	Color string `json:"color,omitempty"`
 }
@@ -45,7 +45,7 @@ type FragmentSpec struct {
 
 // FragmentSectionSpec is the JSON representation of one section within a fragment.
 type FragmentSectionSpec struct {
-	Label string `json:"label"`
+	Label string `json:"label" jsonschema:"description=The section's guard\\, drawn in brackets. A \\n starts a new line."`
 	Start int    `json:"start"`
 	End   int    `json:"end"`
 }

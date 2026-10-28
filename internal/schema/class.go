@@ -48,7 +48,7 @@ type RelationSpec struct {
 	From     string  `json:"from"`
 	To       string  `json:"to"`
 	Kind     string  `json:"kind,omitempty" jsonschema:"enum=association,enum=inheritance,enum=realization,enum=dependency,enum=aggregation,enum=composition,description=Relation kind. Defaults to association. For inheritance and realization from is the subtype and to is the supertype or interface."`
-	Label    string  `json:"label,omitempty"`
+	Label    string  `json:"label,omitempty" jsonschema:"description=Text shown beside the relation. A \\n starts a new line."`
 	FromCard string  `json:"from_card,omitempty" jsonschema:"description=Cardinality at the from end. Examples: 1 or 0..*. A \\n starts a new line."`
 	ToCard   string  `json:"to_card,omitempty" jsonschema:"description=Cardinality at the to end. A \\n starts a new line."`
 	Directed *bool   `json:"directed,omitempty" jsonschema:"description=Arrowhead at the to end. Default true for dependency and false for association; not allowed on adorned kinds."`
