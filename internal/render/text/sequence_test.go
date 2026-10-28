@@ -333,3 +333,35 @@ func TestRenderText_AMultiLineGuardOnADivider(t *testing.T) {
 		t.Fatalf("token] two rows below the divider from column %d, want 5\n%s", at, r.Art)
 	}
 }
+
+// SQ2.3: a further guard row writes its line's text and nothing past it,
+// so a lifeline crossing its row where the text does not reach stays: in
+// the cell right after the "]", and in the column of the first line's
+// text on a blank line's row.
+func TestRenderText_AFurtherGuardRowEndsAtItsText(t *testing.T) {
+	t.Run("a lifeline right after the bracket", func(t *testing.T) {
+		// "abcdefghijklm]" runs from column 9 to 22, B's lifeline is on 23
+		r := RenderSequence(guardSeq("valid\nabcdefghijklm"), true)
+		lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+		if lineAt(lines, 5, "abcdefghijklm]") != 9 {
+			t.Fatalf("the second line from column 9\n%s", r.Art)
+		}
+		if rs := []rune(lines[5]); rs[23] != '│' {
+			t.Fatalf("B's lifeline stands right after the bracket, got %q\n%s", rs[23], r.Art)
+		}
+	})
+	t.Run("a blank line over a lifeline", func(t *testing.T) {
+		// the frame from column 2, so the first line's text, and every
+		// further row, starts on A's lifeline, column 11
+		ps := guardSeq("valid\n\ntoken")
+		ps.Fragments[0].X, ps.Fragments[0].Width = 16, 224
+		r := RenderSequence(ps, true)
+		lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+		if lineAt(lines, 4, "valid") != 11 || lineAt(lines, 6, "token]") != 11 {
+			t.Fatalf("valid and token] from A's column 11\n%s", r.Art)
+		}
+		if rs := []rune(lines[5]); rs[11] != '│' {
+			t.Fatalf("A's lifeline stands on the blank line's row, got %q\n%s", rs[11], r.Art)
+		}
+	})
+}

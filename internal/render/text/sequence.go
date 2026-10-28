@@ -125,17 +125,18 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 	// the frame's right side: a run wider than the room is cut to it in
 	// cells, never splitting a wide rune (fit). Each further row of a guard
 	// of several lines goes on a row of its own below, from the column of
-	// the first line's text, over any lifeline or activation bar it
-	// crosses, and stops short of the right side (SQ2.3); a zero-width rune
-	// that opens it is dropped (writeIn), as nothing in the row comes
-	// before it.
+	// the first line's text: its text alone, without the blanks that end
+	// it, so it writes over the lifelines and activation bars its text
+	// crosses and no others, a blank line over none, and stops short of
+	// the right side (SQ2.3). A zero-width rune that opens it is dropped
+	// (writeIn), as nothing in the row comes before it.
 	header := func(row int, border rune, rows []string, lead string) {
 		run := strings.Repeat(string(border), model.FragmentHeaderMargin) + rows[0] +
 			strings.Repeat(string(border), model.FragmentHeaderMargin)
 		g.writeText(x+1, row, fit(run, max(0, right-x-1)))
 		col := x + 1 + model.FragmentHeaderMargin + cells.Width(lead)
 		for i, line := range rows[1:] {
-			g.writeIn(col, row+1+i, line, x+1, right-1)
+			g.writeIn(col, row+1+i, strings.TrimRight(line, " "), x+1, right-1)
 		}
 	}
 

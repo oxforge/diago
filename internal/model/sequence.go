@@ -51,9 +51,12 @@ const FragmentHeaderMargin = 2
 // row: on its top row the operator, then the first section's guard when it
 // has one. A guard breaks at its "\n" (SQ2.3): its first line stays on the
 // top row, each further one takes a row of its own below it, and the last
-// closes the bracket; every row ends in a blank. lead is the text before
-// the guard on the top row: each further row starts lead's width right of
-// where the top row's text starts, in the column of the first line's text.
+// closes the bracket. Every row ends in a blank, so a frame that fits its
+// rows keeps its right side as far from a further row's text as from the
+// top row's; text art writes a further row without it, over nothing past
+// its text. lead is the text before the guard on the top row: each further
+// row starts lead's width right of where the top row's text starts, in the
+// column of the first line's text.
 func FragmentHeader(t FragmentType, guard string) (rows []string, lead string) {
 	if guard == "" {
 		return []string{" " + t.String() + " "}, ""
