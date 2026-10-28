@@ -21,6 +21,10 @@ const (
 	legendCell = "legend"
 )
 
+// A diff's change list takes the ids export.Diff.Rows gives its rows:
+// "caption" for the caption and "ch#<i>" for change i, apart from every
+// id here (a cardinality's is c#<i>/<side> or c:<id>/<side>).
+
 func nodeCell(id string) string  { return "n:" + id }
 func groupCell(id string) string { return "g:" + id }
 func titleCell(id string) string { return "t:" + id }

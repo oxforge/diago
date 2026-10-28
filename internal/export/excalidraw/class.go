@@ -49,6 +49,8 @@ func (b *builder) addClass(n model.PositionedNode, chain []string) {
 		GroupIDs:        gids,
 	}
 	b.paintShape(&box, status)
+	// The «stereotype» line is drawn at the node size, not 2 px smaller as
+	// in the SVG: one text element cannot vary its size per line.
 	header := b.recordText(nodeTextID(n.ID), m.Header, x0, y0+model.ClassPadY, n.Width, m.HeaderLineHeight, b.th.Node.Font.Size, "center", ink, gids)
 	b.paintText(&header, status)
 	b.elements = append(b.elements, box, header)

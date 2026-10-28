@@ -17,6 +17,10 @@ const (
 	legendID       = "legend"
 )
 
+// A diff's change list takes the ids export.Diff.Rows gives its rows:
+// "caption" for the caption and "ch#<i>" for change i, apart from every
+// id here (a cardinality's is c#<i>/<side> or c:<id>/<side>).
+
 func shapeID(node string) string         { return "n:" + node }
 func nodeTextID(node string) string      { return "nt:" + node }
 func groupFrameID(group string) string   { return "gf:" + group }

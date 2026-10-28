@@ -5,6 +5,7 @@ import (
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/theme"
 	"github.com/oxforge/diago/internal/theme/themetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -99,6 +100,24 @@ func TestExportClass_ARecordBox(t *testing.T) {
 	for _, id := range []string{"n:order", "nt:order", "n/attrs:order", "n/sep/attrs:order", "n/methods:order", "n/sep/methods:order"} {
 		assert.Equal(t, []string{"order"}, els[id].GroupIDs, id)
 	}
+	assert.Equal(t, "transparent", box.BackgroundColor, "an uncolored box is not filled")
+
+	// A colored class takes its accent as the SVG does: the box filled and
+	// stroked in it, the separators stroked and the header and compartments
+	// lettered in it.
+	t.Run("a colored class", func(t *testing.T) {
+		n := recordBox()
+		n.Color = "blue"
+		els := elementMap(t, &model.PositionedGraph{Nodes: []model.PositionedNode{n}})
+		dc := theme.DeriveColors(th.Accent("blue"), th.Background, theme.ElementNode)
+		assert.Equal(t, [2]string{dc.Fill, dc.Stroke}, [2]string{els["n:order"].BackgroundColor, els["n:order"].StrokeColor})
+		for _, id := range []string{"n/sep/attrs:order", "n/sep/methods:order"} {
+			assert.Equal(t, dc.Stroke, els[id].StrokeColor, id)
+		}
+		for _, id := range []string{"nt:order", "n/attrs:order", "n/methods:order"} {
+			assert.Equal(t, dc.Text, els[id].StrokeColor, id)
+		}
+	})
 }
 
 func TestExportClass_ARecordBoxInAPackage(t *testing.T) {

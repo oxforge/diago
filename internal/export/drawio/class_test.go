@@ -7,6 +7,7 @@ import (
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/theme"
 	"github.com/oxforge/diago/internal/theme/themetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,8 +82,36 @@ func TestExportClass_ARecordBox(t *testing.T) {
 			assert.Contains(t, sep.Style, "line;")
 			assert.InDelta(t, tc.top, sep.Geometry.Y+sep.Geometry.Height/2, 1e-9)
 			assert.Equal(t, 160.0, sep.Geometry.Width)
+			_, stroked := styleOf(sep.Style, "strokeColor")
+			assert.False(t, stroked, "an uncolored separator takes the default stroke")
+			_, lettered := styleOf(c.Style, "fontColor")
+			assert.False(t, lettered, "an uncolored compartment takes the default text color")
 		})
 	}
+	lane, _ := styleOf(box.Style, "swimlaneFillColor")
+	assert.Equal(t, "default", lane, "an uncolored box fills its body with the default fill")
+
+	// A colored class takes its accent as the SVG does: the box filled,
+	// stroked and lettered in it, its body filled too, the separators
+	// stroked and the compartments lettered in it.
+	t.Run("a colored class", func(t *testing.T) {
+		n := recordBox()
+		n.Color = "blue"
+		cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{n}}, th, nil))
+		dc := theme.DeriveColors(th.Accent("blue"), th.Background, theme.ElementNode)
+		for key, want := range map[string]string{"fillColor": dc.Fill, "strokeColor": dc.Stroke, "fontColor": dc.Text, "swimlaneFillColor": dc.Fill} {
+			got, _ := styleOf(cells["n:order"].Style, key)
+			assert.Equal(t, want, got, key)
+		}
+		for _, id := range []string{"n/sep/attrs:order", "n/sep/methods:order"} {
+			stroke, _ := styleOf(cells[id].Style, "strokeColor")
+			assert.Equal(t, dc.Stroke, stroke, id)
+		}
+		for _, id := range []string{"n/attrs:order", "n/methods:order"} {
+			text, _ := styleOf(cells[id].Style, "fontColor")
+			assert.Equal(t, dc.Text, text, id)
+		}
+	})
 }
 
 func TestExportClass_RelationEnds(t *testing.T) {
