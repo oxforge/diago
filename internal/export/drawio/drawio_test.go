@@ -327,15 +327,15 @@ func TestExport_MultiLineLabel(t *testing.T) {
 	}
 	data := Export(pg, themetest.Default())
 
-	// XML round-trip should preserve the newline in the label.
+	// The cell is html=1, so lines join with <br>.
 	var file mxFile
 	if err := xml.Unmarshal(data, &file); err != nil {
 		t.Fatalf("invalid XML: %v", err)
 	}
 	for _, c := range file.Diagram.GraphModel.Root.Cells {
 		if c.ID == nodeCell("n") {
-			if c.Value != "Line 1\nLine 2" {
-				t.Errorf("label = %q, want %q", c.Value, "Line 1\nLine 2")
+			if c.Value != "Line 1<br>Line 2" {
+				t.Errorf("label = %q, want %q", c.Value, "Line 1<br>Line 2")
 			}
 			return
 		}
@@ -635,4 +635,23 @@ func TestExport_ATwoLineEdgeLabelKeepsItsNewline(t *testing.T) {
 	if !strings.Contains(s, `value="first&#xA;second"`) {
 		t.Errorf("edge label lost its newline:\n%s", s)
 	}
+}
+
+func TestExport_ANodeLabelIsEscaped(t *testing.T) {
+	pg := &model.PositionedGraph{
+		Nodes: []model.PositionedNode{
+			{ID: "g", Label: "Map<K,V>", Shape: model.ShapeRect, X: 50, Y: 50, Width: 80, Height: 40},
+		},
+	}
+	var file mxFile
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &file))
+	for _, c := range file.Diagram.GraphModel.Root.Cells {
+		if c.ID == nodeCell("g") {
+			assert.Equal(t, "Map&lt;K,V&gt;", c.Value)
+			assert.Contains(t, c.Style, "html=1")
+			assert.Contains(t, c.Style, "whiteSpace=wrap")
+			return
+		}
+	}
+	t.Error("node 'g' not found")
 }

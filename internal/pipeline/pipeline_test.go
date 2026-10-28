@@ -922,3 +922,25 @@ func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 		assert.True(t, ok, "%s", detail)
 	})
 }
+
+// A draw.io node cell carries html=1, so its value is HTML-escaped; the
+// edge's cell is plain text, its value the label as written.
+func TestRender_ADrawioNodeLabelShowsAsWritten(t *testing.T) {
+	spec, err := os.ReadFile("testdata/drawio-html-labels.json")
+	require.NoError(t, err)
+	out, err := RenderWithOptions(context.Background(), spec, Options{Format: "drawio"})
+	require.NoError(t, err)
+	var doc struct {
+		Cells []struct {
+			ID    string `xml:"id,attr"`
+			Value string `xml:"value,attr"`
+		} `xml:"diagram>mxGraphModel>root>mxCell"`
+	}
+	require.NoError(t, xml.Unmarshal(out, &doc))
+	values := map[string]string{}
+	for _, c := range doc.Cells {
+		values[c.ID] = c.Value
+	}
+	assert.Equal(t, "of <T>", values["e:gen->list#0"])
+	assert.Equal(t, "Map&lt;K,V&gt;", values["n:gen"])
+}

@@ -1,0 +1,1 @@
+{"type":"flow","nodes":[{"id":"gen","label":"Map<K,V>"},{"id":"list","label":"List"}],"edges":[{"from":"gen","to":"list","label":"of <T>"}]}

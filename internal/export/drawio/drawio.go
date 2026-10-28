@@ -4,6 +4,7 @@ package drawio
 import (
 	"encoding/xml"
 	"fmt"
+	"html"
 	"math"
 	"slices"
 	"strings"
@@ -237,7 +238,7 @@ func buildNodeCells(cells []mxCell, pg *model.PositionedGraph, th theme.Theme, n
 
 		cells = append(cells, mxCell{
 			ID:     nodeCell(n.ID),
-			Value:  n.Label,
+			Value:  htmlValue(n.Label),
 			Style:  nStyle,
 			Vertex: "1",
 			Parent: parent,
@@ -373,4 +374,14 @@ func portRelative(pt model.Point, n model.PositionedNode) (float64, float64) {
 // round rounds to 1 decimal place to keep XML clean.
 func round(v float64) float64 {
 	return math.Round(v*10) / 10
+}
+
+// htmlValue makes a label the value of an html=1 cell: each line is
+// HTML-escaped and the lines are joined with <br>.
+func htmlValue(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = html.EscapeString(l)
+	}
+	return strings.Join(lines, "<br>")
 }
