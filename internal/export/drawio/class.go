@@ -48,7 +48,7 @@ func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, d 
 	box := nodeCell(n.ID)
 	cells = append(cells, mxCell{
 		ID:     box,
-		Value:  headerValue(m.Header, th.Node.Font.Size),
+		Value:  headerValue(m.Header, th.Node.Font),
 		Style:  style,
 		Vertex: "1",
 		Parent: parent,
@@ -123,9 +123,15 @@ func appendClassCells(cells []mxCell, n model.PositionedNode, th theme.Theme, d 
 }
 
 // headerValue is a record box's header as the value of an html=1 cell:
-// each line escaped, the «stereotype» line in a font 2 px smaller than
-// size and an abstract name in italics, the lines joined with <br>.
-func headerValue(lines []model.PositionedLine, size float64) string {
+// each line escaped, the «stereotype» line in a font 2 px smaller than f
+// and at its weight (the SVG's), so not bold under the swimlane's bold
+// unless f is, and an abstract name in italics, the lines joined with
+// <br>.
+func headerValue(lines []model.PositionedLine, f theme.FontStyle) string {
+	stereotype := fmt.Sprintf("font-size:%gpx", f.Size-2)
+	if bold(f) == "" {
+		stereotype += ";font-weight:normal"
+	}
 	out := make([]string, len(lines))
 	for i, l := range lines {
 		s := htmlValue(l.Text)
@@ -133,7 +139,7 @@ func headerValue(lines []model.PositionedLine, size float64) string {
 			s = "<i>" + s + "</i>"
 		}
 		if l.Stereotype {
-			s = fmt.Sprintf(`<font style="font-size:%gpx">%s</font>`, size-2, s)
+			s = fmt.Sprintf(`<font style="%s">%s</font>`, stereotype, s)
 		}
 		out[i] = s
 	}

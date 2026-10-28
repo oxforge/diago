@@ -53,8 +53,8 @@ func TestExportClass_ARecordBox(t *testing.T) {
 		assert.Contains(t, box.Style, s)
 	}
 	assert.NotContains(t, box.Style, "childLayout")
-	assert.Equal(t, `<font style="font-size:12px">«abstract»</font><br><i>Order</i>`, box.Value,
-		"the stereotype 2 px smaller, the abstract name in italics")
+	assert.Equal(t, `<font style="font-size:12px;font-weight:normal">«abstract»</font><br><i>Order</i>`, box.Value,
+		"the stereotype 2 px smaller and at the node font's weight, under the bold swimlane; the abstract name in italics")
 
 	// Each compartment is a child at its top, below the header, as tall as
 	// its lines and pads; a separator's line (the middle of its 8 px cell)
@@ -169,13 +169,22 @@ func TestExportClass_Cardinalities(t *testing.T) {
 	assert.False(t, ok, "a cardinality without a spot has no cell")
 }
 
+// The SVG draws a stereotype at the node font's weight: under a theme
+// whose node font is bold, the stereotype keeps the swimlane's bold.
+func TestExportClass_AStereotypeUnderABoldNodeFont(t *testing.T) {
+	th := themetest.Default()
+	th.Node.Font.Weight = 700
+	cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{recordBox()}}, th, nil))
+	assert.Equal(t, `<font style="font-size:12px">«abstract»</font><br><i>Order</i>`, cells["n:order"].Value)
+}
+
 func TestExportClass_HeaderAndMembersAreEscaped(t *testing.T) {
 	n := plainClass("repo", 100, 60)
 	n.Height = 57
 	n.Members.Header = []model.PositionedLine{{Text: "«a&b»", Stereotype: true}, {Text: "Repo<T>"}}
 	n.Members.Attributes = []model.PositionedLine{{Text: "+ a & b: <i>"}}
 	cells := cellMap(t, Export(&model.PositionedGraph{Nodes: []model.PositionedNode{n}}, themetest.Default(), nil))
-	assert.Equal(t, `<font style="font-size:12px">«a&amp;b»</font><br>Repo&lt;T&gt;`, cells["n:repo"].Value)
+	assert.Equal(t, `<font style="font-size:12px;font-weight:normal">«a&amp;b»</font><br>Repo&lt;T&gt;`, cells["n:repo"].Value)
 	assert.Equal(t, "+ a &amp; b: &lt;i&gt;", cells["n/attrs:repo"].Value)
 }
 
