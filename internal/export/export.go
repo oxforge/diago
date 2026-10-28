@@ -15,16 +15,22 @@ import (
 )
 
 // LegendInset is how far a class legend sits in from the diagram's left
-// side and below its bottom, in px.
-const LegendInset = 20.0
+// side and below its bottom, in px: model.ListInset, where the SVG starts
+// a legend row.
+const LegendInset = model.ListInset
 
-// LegendText is a class legend as plain text: one "<kind>: <label>" line
-// per entry, a hidden entry (an empty label) left out, as in the SVG; ""
-// when no entry shows.
+// LegendText is a class legend as plain text, a line per entry: the kind
+// alone when the label is the kind (the default label, in any case),
+// "<kind>: <label>" otherwise, and a hidden entry (an empty label) left
+// out, as in the SVG; "" when no entry shows.
 func LegendText(entries []model.LegendEntry) string {
 	var lines []string
 	for _, e := range entries {
-		if e.Label != "" {
+		switch {
+		case e.Label == "":
+		case strings.EqualFold(e.Label, e.Kind):
+			lines = append(lines, e.Kind)
+		default:
 			lines = append(lines, e.Kind+": "+e.Label)
 		}
 	}

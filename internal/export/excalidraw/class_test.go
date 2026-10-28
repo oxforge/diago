@@ -222,7 +222,7 @@ func TestExportClass_Legend(t *testing.T) {
 		Legend: []model.LegendEntry{{Kind: "inheritance", Label: "is-a"}, {Kind: "composition", Label: ""}, {Kind: "dependency", Label: "dependency"}}}
 	l, ok := elementMap(t, pg)["legend"]
 	require.True(t, ok)
-	text := "inheritance: is-a\ndependency: dependency"
+	text := "inheritance: is-a\ndependency"
 	assert.Equal(t, "text", l.Type)
 	assert.Equal(t, text, l.Text, "a hidden entry is left out")
 	assert.Equal(t, "left", l.TextAlign)

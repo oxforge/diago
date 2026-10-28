@@ -18,8 +18,12 @@ func TestLegendText(t *testing.T) {
 		want    string
 	}{
 		{"none", nil, ""},
-		{"one line per entry", []model.LegendEntry{{Kind: "inheritance", Label: "is-a"}, {Kind: "dependency", Label: "dependency"}},
-			"inheritance: is-a\ndependency: dependency"},
+		{"one line per entry", []model.LegendEntry{{Kind: "inheritance", Label: "is-a"}, {Kind: "association", Label: "uses"}},
+			"inheritance: is-a\nassociation: uses"},
+		{"a default label is the kind alone", []model.LegendEntry{{Kind: "aggregation", Label: "aggregation"}, {Kind: "dependency", Label: "depends"}},
+			"aggregation\ndependency: depends"},
+		{"a label equal to the kind but for case is the kind alone", []model.LegendEntry{{Kind: "composition", Label: "Composition"}},
+			"composition"},
 		{"a hidden entry is left out", []model.LegendEntry{{Kind: "composition", Label: ""}, {Kind: "aggregation", Label: "has"}},
 			"aggregation: has"},
 		{"every entry hidden", []model.LegendEntry{{Kind: "composition", Label: ""}}, ""},

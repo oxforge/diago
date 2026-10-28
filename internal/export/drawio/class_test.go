@@ -200,7 +200,7 @@ func TestExportClass_Legend(t *testing.T) {
 		Legend: []model.LegendEntry{{Kind: "inheritance", Label: "is-a"}, {Kind: "composition", Label: ""}, {Kind: "dependency", Label: "dependency"}}}
 	c, ok := cellMap(t, Export(pg, th, nil))["legend"]
 	require.True(t, ok)
-	text := "inheritance: is-a\ndependency: dependency"
+	text := "inheritance: is-a\ndependency"
 	assert.Equal(t, text, c.Value, "a hidden entry is left out")
 	assert.NotContains(t, c.Style, "html=1")
 	assert.Contains(t, c.Style, "align=left;")
