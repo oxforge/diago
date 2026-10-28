@@ -194,8 +194,8 @@ func TestGrid_AFrameSideCrossedByAWireIsNoLongerOnlyASide(t *testing.T) {
 	assert.False(t, g.frameSide(2, 4), "the left side where the wire crosses it")
 	assert.False(t, g.frameSide(2, 1), "the top left corner")
 	assert.False(t, g.frameSide(4, 1), "the top side")
-	assert.False(t, drawAt(g, cellPoint{x: 2, y: 4}, []string{"y"}), "a label over the crossing is not drawn")
-	assert.True(t, drawAt(g, cellPoint{x: 1, y: 3}, []string{"yes"}), "a label over the plain side is")
+	assert.False(t, drawAt(g, cellPoint{x: 2, y: 4}, "y"), "a label over the crossing is not drawn")
+	assert.True(t, drawAt(g, cellPoint{x: 1, y: 3}, "yes"), "a label over the plain side is")
 	assert.Equal(t, 'e', g.runeAt(2, 3))
 }
 
@@ -216,7 +216,7 @@ func TestPlaceText_ARunElsewhereInTheSeedsRowLeavesTheWireVertical(t *testing.T)
 			g.hline(a.x, b.x, a.y, styleSolid)
 		}
 	}
-	require.True(t, placeText(g, pts, cellPoint{12, 2}, []string{"yes"}))
+	require.True(t, placeText(g, pts, cellPoint{12, 2}, "yes"))
 	assert.Equal(t, "yes", string([]rune{g.glyphAt(12, 2), g.glyphAt(13, 2), g.glyphAt(14, 2)}), "at the seed:\n%s", g.String())
 }
 
@@ -225,10 +225,10 @@ func TestPlaceText_ARunElsewhereInTheSeedsRowLeavesTheWireVertical(t *testing.T)
 func TestDrawAt_AWideTextNeedsTheCellsOfItsDisplayWidth(t *testing.T) {
 	g := newCharGrid(6, 1)
 	g.setGlyph(3, 0, 'x')
-	assert.False(t, drawAt(g, cellPoint{x: 0, y: 0}, []string{"数据"}), "the fourth cell holds ink")
+	assert.False(t, drawAt(g, cellPoint{x: 0, y: 0}, "数据"), "the fourth cell holds ink")
 	g = newCharGrid(6, 1)
 	g.setGlyph(4, 0, 'x')
-	require.True(t, drawAt(g, cellPoint{x: 0, y: 0}, []string{"数据"}))
+	require.True(t, drawAt(g, cellPoint{x: 0, y: 0}, "数据"))
 	assert.Equal(t, "数据x\n", g.String())
 }
 
@@ -238,12 +238,12 @@ func TestPlaceText_AWideTextTakesARunOfItsDisplayWidth(t *testing.T) {
 	g := newCharGrid(12, 3)
 	g.vline(0, 2, 2, styleSolid)
 	g.setGlyph(9, 1, 'x') // the four cells from the seed and a slack cell each side are clear
-	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, []string{"数据"}))
+	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, "数据"))
 	assert.Equal(t, '数', g.runeAt(4, 1), "at the seed:\n%s", g.String())
 	g = newCharGrid(12, 3)
 	g.vline(0, 2, 2, styleSolid)
 	g.setGlyph(8, 1, 'x') // no slack cell after the four at the seed
-	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, []string{"数据"}))
+	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, "数据"))
 	assert.NotEqual(t, '数', g.runeAt(4, 1), "not at the seed:\n%s", g.String())
 }
 
@@ -313,7 +313,7 @@ func TestRenderText_AMultiLineCardinalityIsDrawnAtItsBox(t *testing.T) {
 // (C14.5), and it writes the whole rectangle: a group frame's side under a
 // blank cell of it gives way as under a line's text.
 func TestDrawAt_ABlockNeedsEveryCellOfItsRectangle(t *testing.T) {
-	block := []string{"数据", "库"}
+	block := "数据\n库"
 	g := newCharGrid(6, 2)
 	g.setGlyph(3, 1, 'x') // a blank cell of the second line
 	assert.False(t, drawAt(g, cellPoint{x: 0, y: 0}, block), "the box's last cell on its second row holds ink")
@@ -327,7 +327,7 @@ func TestDrawAt_ABlockNeedsEveryCellOfItsRectangle(t *testing.T) {
 	g = newCharGrid(8, 5)
 	g.frame(1, 0, 6, 5, "", 4)
 	g.keepFrames()
-	require.True(t, drawAt(g, cellPoint{x: 1, y: 1}, []string{"abc", "d"}), "over the frame's left side")
+	require.True(t, drawAt(g, cellPoint{x: 1, y: 1}, "abc\nd"), "over the frame's left side")
 	assert.Equal(t, [3]rune{'a', ' ', '│'}, [3]rune{g.runeAt(1, 1), g.runeAt(1, 2), g.runeAt(1, 3)},
 		"the side gives way on both rows of the box, under a and under the blank before d, and stays below it:\n%s", g.String())
 	assert.Equal(t, 'd', g.runeAt(2, 2), "d centered, its slack of two split one each side")
@@ -345,10 +345,10 @@ func TestPlaceText_ABlockFitsOnEveryRow(t *testing.T) {
 		return g
 	}
 	g := scene(false)
-	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, []string{"ab", "c"}))
+	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, "ab\nc"))
 	assert.Equal(t, [2]rune{'a', 'c'}, [2]rune{g.runeAt(3, 1), g.runeAt(3, 2)}, "at the seed, the control:\n%s", g.String())
 
 	g = scene(true)
-	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, []string{"ab", "c"}))
+	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, "ab\nc"))
 	assert.Equal(t, [2]rune{'a', 'c'}, [2]rune{g.runeAt(6, 1), g.runeAt(6, 2)}, "three cells along, clear of the ink on both rows:\n%s", g.String())
 }

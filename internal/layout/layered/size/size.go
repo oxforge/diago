@@ -223,11 +223,8 @@ func cellWidth(s string) float64 { return float64(cells.Width(s)) }
 // cellBlock measures text in cells as the block of lines its "\n" break it
 // into: its widest line's display width by one row per line.
 func cellBlock(text string) (w, h float64) {
-	lines := strings.Split(text, "\n")
-	for _, l := range lines {
-		w = max(w, cellWidth(l))
-	}
-	return w, float64(len(lines))
+	width, lines := cells.Block(text)
+	return float64(width), float64(lines)
 }
 
 // even rounds a cell count up to an even number, which puts the center on

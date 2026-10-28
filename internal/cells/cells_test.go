@@ -39,6 +39,28 @@ func TestWidth(t *testing.T) {
 	assert.Equal(t, 0, Width(""))
 }
 
+func TestBlock(t *testing.T) {
+	tests := []struct {
+		name         string
+		s            string
+		width, lines int
+	}{
+		{"empty", "", 0, 1},
+		{"one line", "abc", 3, 1},
+		{"the widest line", "ab\ncdef\nx", 4, 3},
+		{"wide runes", "数据\n库", 4, 2},
+		{"a mark takes no cell", "éx\nab", 2, 2},
+		{"a blank line", "a\n\nb", 1, 3},
+		{"a trailing line", "abc\n", 3, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, n := Block(tt.s)
+			assert.Equal(t, [2]int{tt.width, tt.lines}, [2]int{w, n}, "%q", tt.s)
+		})
+	}
+}
+
 func TestTrimMarks(t *testing.T) {
 	assert.Equal(t, "ab", TrimMarks("\u0301\u200dab"), "a combining mark and a joiner before the first rune")
 	assert.Equal(t, "e\u0301", TrimMarks("e\u0301"), "a mark on a rune stays")

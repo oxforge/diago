@@ -6,30 +6,16 @@ import (
 	"github.com/oxforge/diago/internal/cells"
 )
 
-// block is a label's or a cardinality's text as the lines its "\n" break
-// it into, a blank line included: one row each in its box (S10 Text
-// cells).
-func block(text string) []string { return strings.Split(text, "\n") }
-
-// blockWidth is the width of the box a block of lines is drawn in, its
-// widest line's display width.
-func blockWidth(lines []string) int {
-	w := 0
-	for _, l := range lines {
-		w = max(w, cells.Width(l))
-	}
-	return w
-}
-
-// writeBlock writes a block of lines in its box from at: one row per line
-// from the box's top row, each line centered in the box's width with half
-// the slack, rounded down, on its left, the slack written as blanks, so
-// that the whole box is the block's (S10 Text cells, C14.5). A zero-width
-// rune that opens a line is dropped (cells.TrimMarks): the blank before
-// the line would carry it.
-func writeBlock(g *charGrid, at cellPoint, lines []string) {
-	w := blockWidth(lines)
-	for dy, l := range lines {
+// writeBlock writes a label's or a cardinality's text in its box from at,
+// as the block of lines its "\n" break it into, a blank line included
+// (S10 Text cells): one row per line from the box's top row, each line
+// centered in the box's width (cells.Block) with half the slack, rounded
+// down, on its left, the slack written as blanks, so that the whole box is
+// the block's (C14.5). A zero-width rune that opens a line is dropped
+// (cells.TrimMarks): the blank before the line would carry it.
+func writeBlock(g *charGrid, at cellPoint, text string) {
+	w, _ := cells.Block(text)
+	for dy, l := range strings.Split(text, "\n") {
 		slack := w - cells.Width(l)
 		g.writeText(at.x, at.y+dy, strings.Repeat(" ", slack/2)+cells.TrimMarks(l)+strings.Repeat(" ", slack-slack/2))
 	}
@@ -42,16 +28,16 @@ func writeBlock(g *charGrid, at cellPoint, lines []string) {
 // only a group frame's side, which the block replaces. Returns false,
 // drawing nothing, otherwise: the caller reports the text as dropped,
 // never drawn over other ink nor moved.
-func drawAt(g *charGrid, at cellPoint, lines []string) bool {
-	w := blockWidth(lines)
-	for dy := range lines {
+func drawAt(g *charGrid, at cellPoint, text string) bool {
+	w, rows := cells.Block(text)
+	for dy := range rows {
 		for i := range w {
 			if !g.isEmpty(at.x+i, at.y+dy) && !g.frameSide(at.x+i, at.y+dy) {
 				return false
 			}
 		}
 	}
-	writeBlock(g, at, lines)
+	writeBlock(g, at, text)
 	return true
 }
 
@@ -90,8 +76,8 @@ func rowFits(g *charGrid, x, y, n int) bool {
 // pts is the edge's polyline, used to decide whether the wire runs
 // vertical or horizontal near seed. Returns false when no candidate fits
 // (the caller then reports the text as dropped, never drawn over ink).
-func placeText(g *charGrid, pts []cellPoint, seed cellPoint, lines []string) bool {
-	n, rows := blockWidth(lines), len(lines)
+func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
+	n, rows := cells.Block(text)
 	fits := func(x, y int) bool {
 		for dy := range rows {
 			if !rowFits(g, x, y+dy, n) {
@@ -127,7 +113,7 @@ func placeText(g *charGrid, pts []cellPoint, seed cellPoint, lines []string) boo
 		for _, dx := range dxs {
 			x, y := base.x+dx, base.y+dy
 			if fits(x, y) {
-				writeBlock(g, cellPoint{x, y}, lines)
+				writeBlock(g, cellPoint{x, y}, text)
 				return true
 			}
 		}
@@ -142,16 +128,16 @@ func placeLabel(g *charGrid, ce cellEdge) bool {
 		return false
 	}
 	if !ce.unresolved {
-		return drawAt(g, *ce.labelAt, block(ce.label))
+		return drawAt(g, *ce.labelAt, ce.label)
 	}
-	return placeText(g, ce.pts, *ce.labelAt, block(ce.label))
+	return placeText(g, ce.pts, *ce.labelAt, ce.label)
 }
 
 // placeCard draws a cardinality: at its box when the labels stage resolved
 // it, else on the ladder from its box.
 func placeCard(g *charGrid, ce cellEdge, c *cellCard) bool {
 	if !c.unresolved {
-		return drawAt(g, c.at, block(c.text))
+		return drawAt(g, c.at, c.text)
 	}
-	return placeText(g, ce.pts, c.at, block(c.text))
+	return placeText(g, ce.pts, c.at, c.text)
 }

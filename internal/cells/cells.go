@@ -38,3 +38,14 @@ func Width(s string) int {
 	}
 	return n
 }
+
+// Block measures s as the block of lines its "\n" break it into, a blank
+// or a trailing line included: the width of its widest line, and the
+// number of lines.
+func Block(s string) (width, lines int) {
+	for l := range strings.SplitSeq(s, "\n") {
+		width = max(width, Width(l))
+		lines++
+	}
+	return width, lines
+}

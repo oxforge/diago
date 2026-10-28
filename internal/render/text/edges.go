@@ -1,6 +1,7 @@
 package text
 
 import (
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -81,7 +82,8 @@ func toCellEdge(e model.PositionedEdge, nodes map[string]model.PositionedNode) (
 		// cells the label is drawn in (C14.5): it starts in the cell holding
 		// the box's left side (LabelWidth is 8 × its display width under
 		// the text profile, 0 when the caller measured nothing) and top row.
-		at := boxCell(*e.LabelPos, e.LabelWidth, len(block(e.Label)))
+		_, rows := cells.Block(e.Label)
+		at := boxCell(*e.LabelPos, e.LabelWidth, rows)
 		ce.labelAt = &at
 	}
 	ce.fromCard, ce.toCard = cardCell(e.FromCard), cardCell(e.ToCard)
@@ -158,7 +160,8 @@ func cardCell(c *model.EndLabel) *cellCard {
 	if c == nil || c.Pos == nil || c.Text == "" {
 		return nil
 	}
-	return &cellCard{text: c.Text, at: boxCell(*c.Pos, c.Width, len(block(c.Text))), unresolved: c.Unresolved}
+	_, rows := cells.Block(c.Text)
+	return &cellCard{text: c.Text, at: boxCell(*c.Pos, c.Width, rows), unresolved: c.Unresolved}
 }
 
 // boxCell is the top-left cell of a box of w px and one row per line,
