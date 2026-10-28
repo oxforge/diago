@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -143,7 +144,9 @@ func TestC17_3_FanOut(t *testing.T) {
 	assert.Empty(t, c17(sides), "side exits spreading on one track")
 	sides.Edges[1] = wire("s", "m2", 240, 40, 250, 40, 250, 108, 240, 108, 240, 160)
 	assert.Equal(t, []string{"C17.3"}, c17(sides), "side exits spreading on two tracks")
-	assert.Empty(t, congruenceRules(Check(sides, Options{Limits: ScreenLimits(), Direction: model.Auto})), "no direction, no tracks")
+	noDir := filter(Check(sides, Options{Limits: ScreenLimits(), Direction: model.Auto}), "C17.3")
+	require.Len(t, noDir, 1, "no direction, no tracks, and the skip reported once: %v", noDir)
+	assert.Equal(t, "layout", noDir[0].Subject, "the skip is about the whole layout")
 
 	crossed := siblings()
 	crossed.Edges[0] = wire("s", "m1", 190, 60, 190, 110, 100, 110, 100, 160)

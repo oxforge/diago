@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layout/layered/frame"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/stretchr/testify/assert"
@@ -96,6 +97,47 @@ func TestLayout_Auto(t *testing.T) {
 	pg := lay(t, g, screen(), model.Right)
 	a, b := pg.Nodes[0], pg.Nodes[1]
 	assert.Greater(t, b.X, a.X, "b lays out downstream: to the right")
+}
+
+// TestLayout_RecordsTheResolvedDirection pins S11's record: a layout
+// carries the direction it lays out in, in both profiles, each fixed
+// direction as itself and AUTO as S11 resolves it, which is the direction
+// the pipeline's -debug contract check resolves (frame.ResolveQuiet).
+func TestLayout_RecordsTheResolvedDirection(t *testing.T) {
+	ctx := context.Background()
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := graph(t, nil, "a->b", "b->c")
+			g.Direction = dir
+			pg, err := Layout(ctx, g, screen(), nil)
+			require.NoError(t, err)
+			assert.Equal(t, dir, pg.Direction, "screen")
+			pg, err = Layout(ctx, g, TextConfig(dir), nil)
+			require.NoError(t, err)
+			assert.Equal(t, dir, pg.Direction, "text")
+		})
+	}
+	for _, tc := range []struct {
+		name  string
+		specs []string
+		want  model.Direction
+	}{
+		{"AUTO, more nodes than edges plus one", []string{"a->b", "c", "d"}, model.Right},
+		{"AUTO, a chain", []string{"a->b", "b->c"}, model.Down},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := graph(t, nil, tc.specs...)
+			g.Direction = model.Auto
+			require.Equal(t, tc.want, frame.ResolveQuiet(g), "the pipeline's check resolves AUTO")
+			pg, err := Layout(ctx, g, screen(), nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, pg.Direction, "screen")
+			tg, cfg := ForText(ctx, g)
+			pg, err = Layout(ctx, tg, cfg, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, pg.Direction, "text")
+		})
+	}
 }
 
 // routes lays g out under the screen values with the decision log armed

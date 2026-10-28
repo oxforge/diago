@@ -76,6 +76,100 @@ func TestCheck_CleanLayouts(t *testing.T) {
 	assert.Nil(t, Check(nil, Options{Limits: ScreenLimits()}))
 }
 
+// skips keeps the findings of vs that report a clause the check skipped:
+// the ones about the whole layout, subject "layout".
+func skips(vs []Violation) []string {
+	var out []string
+	for _, v := range vs {
+		if v.Subject == "layout" {
+			out = append(out, v.Rule)
+		}
+	}
+	return out
+}
+
+// TestCheck_ACheckWithoutADirectionDoesNotSkipSilently pins C8 and
+// C17.3's skip. Check takes its direction from its caller
+// (Options.Direction) or else from the layout (PositionedGraph.Direction);
+// with neither, it skips the clauses that need the flow axis, C8.2–C8.5
+// and C17.3's pairing, and reports each one it skipped, once, subject
+// "layout". Each subtest is a hand-built DOWN layout with one defect only
+// a direction finds: a forward edge entering diamond d at its left vertex
+// (C8.2), and a fan-out pair whose spread runs lie on two tracks (C17.3).
+func TestCheck_ACheckWithoutADirectionDoesNotSkipSilently(t *testing.T) {
+	noDir := Options{Limits: ScreenLimits()}
+	down := Options{Limits: ScreenLimits(), Direction: model.Down}
+	t.Run("C8.2-C8.5", func(t *testing.T) {
+		intoLeft := func() *model.PositionedGraph {
+			return fan(model.ShapeDiamond, wire("a", "d", 100, 60, 100, 80, 40, 80, 40, 143, 60, 143))
+		}
+		want := check(intoLeft())
+		require.Equal(t, []string{"C8.2"}, rules(want), "under DOWN, one violation: %v", want)
+		require.True(t, has(want, "C8.2", "a->d#0"), "under DOWN, C8.2: %v", want)
+
+		vs := Check(intoLeft(), noDir)
+		assert.Equal(t, []string{"C8.2", "C8.3", "C8.4", "C8.5"}, skips(vs), "without a direction, each skipped clause once: %v", vs)
+		assert.Equal(t, []string{"C8.2", "C8.3", "C8.4", "C8.5"}, rules(vs), "and nothing else: %v", vs)
+
+		recorded := intoLeft()
+		recorded.Direction = model.Down
+		assert.Equal(t, want, Check(recorded, noDir), "the layout's recorded direction")
+
+		up := intoLeft()
+		up.Direction = model.Up
+		assert.False(t, has(Check(up, noDir), "C8.2", "a->d#0"), "under the recorded UP, a->d is a back edge at a cross-axis vertex")
+		assert.Equal(t, want, Check(up, down), "Options.Direction overrides the recorded one")
+	})
+	t.Run("C17.3", func(t *testing.T) {
+		twoTracks := func() *model.PositionedGraph {
+			pg := siblings()
+			pg.Edges[1].Points[1].Y, pg.Edges[1].Points[2].Y = 108, 108
+			return pg
+		}
+		want := check(twoTracks())
+		require.Equal(t, []string{"C17.3"}, congruenceRules(want), "under DOWN, one C17 violation: %v", want)
+		require.True(t, has(want, "C17.3", "s->m2#0"), "under DOWN, C17.3: %v", want)
+
+		// a layout with edges and a fan-out: every skipped clause
+		vs := Check(twoTracks(), noDir)
+		assert.Equal(t, []string{"C8.2", "C8.3", "C8.4", "C8.5", "C17.3"}, skips(vs), "without a direction, each skipped clause once: %v", vs)
+		assert.Equal(t, []string{"C17.3"}, congruenceRules(vs), "the pairing skipped, the crossings checked: %v", vs)
+
+		recorded := twoTracks()
+		recorded.Direction = model.Down
+		assert.Equal(t, want, Check(recorded, noDir), "the layout's recorded direction")
+
+		right := twoTracks()
+		right.Direction = model.Right
+		assert.False(t, has(Check(right, noDir), "C17.3", "s->m2#0"), "under the recorded RIGHT, s->m2 has no spread run")
+		assert.Equal(t, want, Check(right, down), "Options.Direction overrides the recorded one")
+	})
+}
+
+// TestCheck_NoDirectionNoFindingWhenNothingSkipped pins the skip's
+// condition: a check without a direction reports a clause it skipped only
+// when the clause had something to check, an edge other than a self-loop
+// for C8.2–C8.5 and a fan-out for C17.3.
+func TestCheck_NoDirectionNoFindingWhenNothingSkipped(t *testing.T) {
+	noDir := Options{Limits: ScreenLimits()}
+	assert.Empty(t, Check(layout(120, 80, []model.PositionedNode{rect("a", 60, 40)}), noDir), "no edges")
+
+	loop := layout(200, 80, []model.PositionedNode{rect("a", 60, 40)},
+		wire("a", "a", 100, 30, 140, 30, 140, 50, 100, 50))
+	assert.Empty(t, skips(Check(loop, noDir)), "a self-loop only")
+
+	assert.Equal(t, []string{"C8.2", "C8.3", "C8.4", "C8.5"}, skips(Check(chain(), noDir)), "an edge, no fan-out")
+}
+
+// rules lists the rule of each violation of vs, in order.
+func rules(vs []Violation) []string {
+	var out []string
+	for _, v := range vs {
+		out = append(out, v.Rule)
+	}
+	return out
+}
+
 func TestRuleIDs_AreUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for _, id := range RuleIDs {

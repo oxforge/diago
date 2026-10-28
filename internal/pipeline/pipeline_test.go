@@ -649,6 +649,36 @@ func TestReportContract_TextLimits(t *testing.T) {
 	assert.NotContains(t, run(true), `"spec_ref":"C16.1"`, "text limits (margin 16): a node 18 px from the edge")
 }
 
+// TestReportContract_ChecksTheLayoutsDirection pins that the -debug
+// contract check and the layout agree on the direction: the one
+// reportContract resolves for its check (contractOptions) is the one the
+// layout records (S11), for an AUTO flow and class spec resolving either
+// way, in the screen and the text profile.
+func TestReportContract_ChecksTheLayoutsDirection(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		spec  string
+		parse graphParser
+		want  model.Direction
+	}{
+		{"flow resolving RIGHT", `{"type":"flow","direction":"AUTO","nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"},{"id":"d","label":"D"}],"edges":[{"from":"a","to":"b"}]}`, schema.ParseFlow, model.Right},
+		{"flow resolving DOWN", `{"type":"flow","direction":"AUTO","nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"edges":[{"from":"a","to":"b"}]}`, schema.ParseFlow, model.Down},
+		{"class resolving DOWN", `{"type":"class","direction":"AUTO","classes":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"relations":[{"from":"a","to":"b"}]}`, schema.ParseClass, model.Down},
+	} {
+		for _, format := range []string{"svg", "text"} {
+			t.Run(tt.name+"/"+format, func(t *testing.T) {
+				g, err := tt.parse([]byte(tt.spec))
+				require.NoError(t, err)
+				require.Equal(t, model.Auto, g.Direction)
+				pg, err := LayoutGraphForFormat(context.Background(), []byte(tt.spec), tt.parse, format, nil)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, pg.Direction, "the layout records the resolved direction")
+				assert.Equal(t, pg.Direction, contractOptions(*g, format == "text").Direction, "the -debug check resolves the same")
+			})
+		}
+	}
+}
+
 // TestRender_DebugResolvesAutoOnce pins end-to-end the guarantee
 // ResolveQuiet exists for: a --debug-armed render of an AUTO spec emits
 // exactly one "direction_resolved" record, never two. The layout run

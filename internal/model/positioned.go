@@ -17,6 +17,13 @@ type PositionedGraph struct {
 	Height float64           `json:"height"`
 	Title  string            `json:"title,omitempty"` // copied from Graph.Title by the layout stage; render-time only
 
+	// Direction is the direction the layout was laid out in, AUTO
+	// resolved (S11); Auto when the layout records none. The contract
+	// checker orients the clauses that need the flow axis by it when its
+	// caller gives no direction (C8, C17.3). In-process only: it reaches
+	// no JSON, so no output carries it.
+	Direction Direction `json:"-"`
+
 	// LayoutHints is the anchoring carrier (C18) emitted by the layout
 	// engine. Never rendered as geometry; the SVG
 	// renderer embeds it as metadata.

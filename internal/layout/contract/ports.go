@@ -80,10 +80,13 @@ func pinned(n model.PositionedNode) bool {
 // three outgoing forward edges each leave from their own vertex, except a
 // circle's fan-out that all heads to one side, while back edges keep to C8.4
 // alone (C8.5); an edge leaving off every vertex counts toward the three
-// but shares none. Self-loops are exempt from C8.2–C8.5. Direction Auto,
-// which knows no forward edge, skips C8.2–C8.5.
+// but shares none. Self-loops are exempt from C8.2–C8.5. A check without
+// a direction, which knows no forward edge, skips C8.2–C8.5 and reports
+// each of them once when the layout has an edge other than a self-loop
+// for them to check.
 func (c *checker) checkShapePorts() {
-	oriented := c.opts.Direction != model.Auto
+	oriented := c.dir != model.Auto
+	unchecked := false // an edge C8.2–C8.5 would have checked, skipped
 	// out[node] collects the start of each outgoing forward edge, for C8.5:
 	// its vertex, or none when it leaves off every vertex (C8.1).
 	type start struct {
@@ -102,9 +105,10 @@ func (c *checker) checkShapePorts() {
 			continue // C2.2 reports the unknown node
 		}
 		self := e.From == e.To
+		unchecked = unchecked || !oriented && !self
 		k := lateral
 		if oriented {
-			k = edgeKind(from, to, c.opts.Direction)
+			k = edgeKind(from, to, c.dir)
 		}
 		ends := []struct {
 			n        model.PositionedNode
@@ -133,7 +137,7 @@ func (c *checker) checkShapePorts() {
 			if !onVertex || !oriented {
 				continue
 			}
-			in := inVertex(c.opts.Direction)
+			in := inVertex(c.dir)
 			if !end.outgoing && k == forward && v != in {
 				c.add("C8.2", e.ID, "forward edge enters %s %s at its %v vertex, not the %v in-vertex",
 					end.n.Shape, end.n.ID, v, in)
@@ -141,10 +145,20 @@ func (c *checker) checkShapePorts() {
 			if end.outgoing && v == in {
 				c.add("C8.3", e.ID, "edge leaves %s %s from its %v in-vertex", end.n.Shape, end.n.ID, v)
 			}
-			if k == back && !crossVertex(v, c.opts.Direction) {
+			if k == back && !crossVertex(v, c.dir) {
 				c.add("C8.4", e.ID, "back edge attaches to %s %s at its %v vertex, not a cross-axis vertex",
 					end.n.Shape, end.n.ID, v)
 			}
+		}
+	}
+	if unchecked {
+		for _, s := range []struct{ rule, needs string }{
+			{"C8.2", "the in-vertex and the forward edges"},
+			{"C8.3", "the in-vertex"},
+			{"C8.4", "the back edges and the cross axis"},
+			{"C8.5", "the forward edges"},
+		} {
+			c.add(s.rule, skipped, "skipped: no direction, from the caller or the layout, to find %s", s.needs)
 		}
 	}
 	for _, n := range c.pg.Nodes {
