@@ -124,8 +124,16 @@ func layoutActors(
 	}
 
 	maxLabelW := make([]float64, len(diagram.Actors))
+	// selfNeed[i] is the room a self-message on actor i takes to its right:
+	// its loop, the label beside it and the actor padding before the next
+	// lifeline.
+	selfNeed := make([]float64, len(diagram.Actors))
 	for _, it := range diagram.Interactions {
 		if it.From == it.To {
+			i := actorIndex[it.From]
+			if need := selfMessageRight(it, 0, p) + p.ActorPaddingX; need > selfNeed[i] {
+				selfNeed[i] = need
+			}
 			continue
 		}
 		fi, ti := actorIndex[it.From], actorIndex[it.To]
@@ -140,7 +148,7 @@ func layoutActors(
 
 	for i := 1; i < len(diagram.Actors); i++ {
 		neededForLabel := maxLabelW[i-1] + p.ActorPaddingX*2
-		minCenter := centerX[i-1] + neededForLabel
+		minCenter := centerX[i-1] + math.Max(neededForLabel, selfNeed[i-1])
 		if centerX[i] < minCenter {
 			diff := minCenter - centerX[i]
 			for j := i; j < len(diagram.Actors); j++ {

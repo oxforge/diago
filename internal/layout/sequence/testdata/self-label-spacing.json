@@ -1,0 +1,13 @@
+{
+  "type": "sequence",
+  "actors": [
+    {"id": "a", "label": "A"},
+    {"id": "b", "label": "B"},
+    {"id": "c", "label": "C"}
+  ],
+  "interactions": [
+    {"from": "a", "to": "b", "label": "request"},
+    {"from": "b", "to": "b", "label": "a fairly long self message label"},
+    {"from": "b", "to": "c", "label": "forward"}
+  ]
+}

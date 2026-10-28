@@ -3,6 +3,8 @@ package sequence_test
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -1170,3 +1172,29 @@ const multiNestedSpec = `{"type":"sequence","actors":[{"id":"a","label":"A"},{"i
 "interactions":[{"from":"a","to":"b","label":"hello"},{"from":"a","to":"b","label":"one"},{"from":"b","to":"a","label":"two"},{"from":"a","to":"b","label":"three"}],
 "fragments":[{"type":"loop","over":["a","b"],"sections":[{"label":"each\nitem","start":1,"end":3}]},
 {"type":"opt","over":["a","b"],"sections":[{"label":"first\nonly","start":1,"end":2}]}]}`
+
+func TestLayout_ASelfMessageLabelEndsBeforeTheNextLifeline(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "self-label-spacing.json"))
+	require.NoError(t, err)
+	const long = "a fairly long self message label"
+	for _, np := range screenAndText() {
+		t.Run(np.name, func(t *testing.T) {
+			check := func(t *testing.T, spec string) {
+				ps := layOut(t, spec, np.p)
+				lb, ok := messageLabelBox(ps.Interactions[1], np.p)
+				require.True(t, ok)
+				assert.LessOrEqual(t, lb.x1+np.p.ActorPaddingX, ps.Actors[2].LineX,
+					"the label ends ActorPaddingX before the next lifeline")
+			}
+			check(t, string(raw))
+			// A multi-line label takes its widest line.
+			check(t, strings.Replace(string(raw), long, "ok\\na fairly long self message label\\nx", 1))
+
+			// Control: a self-message on the last actor moves no actor.
+			last := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"m"},%s]}`
+			base := layOut(t, fmt.Sprintf(last, `{"from":"a","to":"b","label":"n"}`), np.p)
+			self := layOut(t, fmt.Sprintf(last, `{"from":"b","to":"b","label":"`+long+`"}`), np.p)
+			assert.Equal(t, base.Actors[1].LineX, self.Actors[1].LineX)
+		})
+	}
+}
