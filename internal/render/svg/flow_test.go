@@ -374,8 +374,8 @@ func TestRender_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
 		at            model.Point
 	}{{"call", "reply", *e.LabelPos}, {"0..1", "opt", *e.FromCard.Pos}} {
 		q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
-		want := fmt.Sprintf(`y="%s"[^>]*><tspan x="%s">%s</tspan><tspan x="%s" dy="%s">%s</tspan></text>`,
-			q(tc.at.Y-lh/2), q(tc.at.X), regexp.QuoteMeta(tc.first), q(tc.at.X), q(lh), regexp.QuoteMeta(tc.second))
+		want := fmt.Sprintf(`y="%s"[^>]*><tspan x="%s" y="%s">%s</tspan><tspan x="%s" y="%s">%s</tspan></text>`,
+			q(tc.at.Y-lh/2), q(tc.at.X), q(tc.at.Y-lh/2), regexp.QuoteMeta(tc.first), q(tc.at.X), q(tc.at.Y+lh/2), regexp.QuoteMeta(tc.second))
 		assert.Regexp(t, want, out, "%q and %q", tc.first, tc.second)
 	}
 	assert.Regexp(t, `<text x="112" y="160"[^>]*>1</text>`, out, "a one-line cardinality, the control")
@@ -398,8 +398,8 @@ func TestRender_AMultiLineGroupTitle(t *testing.T) {
 		},
 	}
 	out := Render(g, th)
-	want := fmt.Sprintf(`<text x="80" y="66"[^>]*><tspan x="80">Backend</tspan><tspan x="80" dy="%s">services</tspan></text>`,
-		regexp.QuoteMeta(ff(lh)))
+	want := fmt.Sprintf(`<text x="80" y="66"[^>]*><tspan x="80" y="%s">Backend</tspan><tspan x="80" y="%s">services</tspan></text>`,
+		"66", regexp.QuoteMeta(ff(66+lh)))
 	assert.Regexp(t, want, out, "the first line 16 px below the top side, the second a line height below it")
 	backing := fmt.Sprintf(`<rect class="backing" x="76" y="%s" width="%s" height="%s"`, ff(66-lh/2), ff(drawn+8), ff(h))
 	assert.Contains(t, out, backing, "the backing over the block")

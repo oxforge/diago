@@ -805,7 +805,7 @@ func stackedArt(art []string, first, second string) (bool, string) {
 // of one text element: a tspan each, the second one line below the first,
 // both centered on the same x.
 func stackedSVG(svg, first, second string) (bool, string) {
-	re := regexp.MustCompile(`<tspan x="([^"]*)">` + regexp.QuoteMeta(first) + `</tspan><tspan x="([^"]*)" dy="[^"]*">` + regexp.QuoteMeta(second) + `</tspan>`)
+	re := regexp.MustCompile(`<tspan x="([^"]*)" y="[^"]*">` + regexp.QuoteMeta(first) + `</tspan><tspan x="([^"]*)" y="[^"]*">` + regexp.QuoteMeta(second) + `</tspan>`)
 	m := re.FindStringSubmatch(svg)
 	if m == nil {
 		return false, fmt.Sprintf("no tspan %q followed by a tspan %q", first, second)

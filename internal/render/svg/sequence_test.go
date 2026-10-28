@@ -361,8 +361,8 @@ func TestRenderSequence_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
 		{"save", "retry", 200, 120, labelLH},
 		{"check", "cart", 356, 255, labelLH},
 	} {
-		want := fmt.Sprintf(`<text x="%s" y="%s"[^>]*><tspan x="%s">%s</tspan><tspan x="%s" dy="%s">%s</tspan></text>`,
-			q(tc.x), q(tc.y-tc.lh/2), q(tc.x), tc.first, q(tc.x), q(tc.lh), tc.second)
+		want := fmt.Sprintf(`<text x="%s" y="%s"[^>]*><tspan x="%s" y="%s">%s</tspan><tspan x="%s" y="%s">%s</tspan></text>`,
+			q(tc.x), q(tc.y-tc.lh/2), q(tc.x), q(tc.y-tc.lh/2), tc.first, q(tc.x), q(tc.y+tc.lh/2), tc.second)
 		assert.Regexp(t, want, out, "%q over %q", tc.first, tc.second)
 	}
 	lw, lh := font.MeasureText("save\nretry", th.Edge.LabelFont.Size, th.Edge.LabelFont.Family)
@@ -388,8 +388,8 @@ func TestRenderSequence_AMultiLineGuardDrawsATspanPerLine(t *testing.T) {
 	out := RenderSequence(seq, th)
 	q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
 	lh := font.LineHeight(th.Fragment.LabelFont.Size)
-	want := fmt.Sprintf(`<text x="78" y="%s"[^>]* text-anchor="start"[^>]*><tspan x="78">\[valid</tspan><tspan x="78" dy="%s">token\]</tspan></text>`,
-		q(110-lh/2), q(lh))
+	want := fmt.Sprintf(`<text x="78" y="%s"[^>]* text-anchor="start"[^>]*><tspan x="78" y="%s">\[valid</tspan><tspan x="78" y="%s">token\]</tspan></text>`,
+		q(110-lh/2), q(110-lh/2), q(110+lh/2))
 	assert.Regexp(t, want, out, "[valid over token], from the guard's left")
 	assert.Regexp(t, `<text x="38" y="162"[^>]* text-anchor="start"[^>]*>\[late\]</text>`, out, "a one-line guard, the control")
 }

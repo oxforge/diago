@@ -58,12 +58,10 @@ func (t Text) renderMultiLine(w io.Writer) {
 	fmt.Fprintf(w, `<text x="%s" y="%s"`, ff(t.X), ff(startY))
 	t.writeAttrs(w)
 	io.WriteString(w, ">")
+	// Each line sits at its own absolute y: an empty line's tspan holds no
+	// characters, so a relative dy would not advance for it.
 	for i, line := range t.Lines {
-		if i == 0 {
-			fmt.Fprintf(w, `<tspan x="%s">%s</tspan>`, ff(t.X), escapeXML(line))
-		} else {
-			fmt.Fprintf(w, `<tspan x="%s" dy="%s">%s</tspan>`, ff(t.X), ff(lh), escapeXML(line))
-		}
+		fmt.Fprintf(w, `<tspan x="%s" y="%s">%s</tspan>`, ff(t.X), ff(startY+float64(i)*lh), escapeXML(line))
 	}
 	io.WriteString(w, "</text>")
 }
