@@ -1,0 +1,14 @@
+{
+  "type": "flow",
+  "title": "Pipeline v2",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "a", "label": "Alpha"},
+    {"id": "b", "label": "Beta"},
+    {"id": "d", "label": "Delta"}
+  ],
+  "edges": [
+    {"id": "ab", "from": "a", "to": "b"},
+    {"id": "bd", "from": "b", "to": "d"}
+  ]
+}

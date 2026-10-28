@@ -145,6 +145,7 @@ func layoutFlowDiff(ctx context.Context, u diff.UnionGraph, before, after *model
 	if text {
 		union = diff.StampLabels(unmarkedGraph(u))
 	}
+	union.Title = u.Title
 	basePG, err := layoutWith(ctx, *before, th, text, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("diff: layout before: %w", err)
@@ -272,6 +273,7 @@ func unmarkedSequence(u diff.UnionSequence) diff.UnionSequence {
 // under the theme's screen profile.
 func layoutSequenceDiff(u diff.UnionSequence, th theme.Theme, text bool) *model.PositionedSequence {
 	opts := seqlayout.LayoutOptions{InactiveInteractions: u.Removed}
+	u.Diagram.Title = u.Title // after's title, in both profiles
 	if text {
 		p := seqlayout.TextProfile()
 		ps := seqlayout.LayoutWithOptions(diff.StampSequenceLabels(unmarkedSequence(u)), p, opts)

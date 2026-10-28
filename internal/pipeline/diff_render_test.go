@@ -317,3 +317,72 @@ func TestRenderDiff_TextDropsALeadingMarkAfterTheStatusPrefix(t *testing.T) {
 		assert.NotContains(t, art, mark)
 	})
 }
+
+// withoutTitle returns spec without its top-level title line.
+func withoutTitle(t *testing.T, spec []byte) []byte {
+	t.Helper()
+	var out []string
+	for _, l := range strings.Split(string(spec), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), `"title"`) {
+			out = append(out, l)
+		}
+	}
+	require.NotEqual(t, len(out), len(strings.Split(string(spec), "\n")), "the spec had a title")
+	return []byte(strings.Join(out, "\n"))
+}
+
+func TestRenderDiff_TitleIsTheAfterOne(t *testing.T) {
+	pairs := []struct{ kind, before, after, beforeTitle, afterTitle string }{
+		{"flow", "diff-title-flow-v1.json", "diff-title-flow-v2.json", "Pipeline\"", "Pipeline v2"},
+		{"sequence", "diff-title-sequence-v1.json", "diff-title-sequence-v2.json", "Checkout\"", "Checkout v2"},
+	}
+	for _, p := range pairs {
+		before, after := example(t, p.before), example(t, p.after)
+		for _, format := range []string{"svg", "text", "drawio", "excalidraw"} {
+			t.Run(p.kind+"/"+format, func(t *testing.T) {
+				run := func(b, a []byte) string {
+					out, err := RenderDiff(context.Background(), b, a, DiffOptions{Format: format})
+					require.NoError(t, err)
+					return string(out)
+				}
+				// The diff draws the after title, and the render of after
+				// is the control that draws it in this format.
+				plain, err := RenderWithOptions(context.Background(), after, Options{Format: format})
+				require.NoError(t, err)
+				require.Contains(t, string(plain), p.afterTitle)
+				got := run(before, after)
+				assert.Contains(t, got, p.afterTitle)
+				// The before title is never drawn.
+				assert.NotContains(t, got, strings.TrimSuffix(p.beforeTitle, `"`)+"\"", "before title")
+				if format == "text" {
+					assert.Contains(t, strings.SplitN(got, "\n", 3)[0]+strings.SplitN(got, "\n", 3)[1], p.afterTitle, "first rows")
+				}
+				// Asymmetric: an untitled after has no title, though before has one.
+				untitled := run(before, withoutTitle(t, after))
+				assert.NotContains(t, untitled, strings.TrimSuffix(p.beforeTitle, `"`), "no title when after has none")
+				// And a titled after has it, though before has none.
+				assert.Contains(t, run(withoutTitle(t, before), after), p.afterTitle)
+			})
+		}
+	}
+}
+
+func TestRenderDiff_AnUntitledDiffIsUnchanged(t *testing.T) {
+	for _, kind := range []string{"flow", "sequence"} {
+		before := withoutTitle(t, example(t, "diff-title-"+kind+"-v1.json"))
+		after := withoutTitle(t, example(t, "diff-title-"+kind+"-v2.json"))
+		run := func(format string) string {
+			out, err := RenderDiff(context.Background(), before, after, DiffOptions{Format: format})
+			require.NoError(t, err)
+			return string(out)
+		}
+		svg := run("svg")
+		assert.NotContains(t, svg, `id="title"`, kind)
+		assert.Equal(t, svg, run("svg"), kind)
+		text := run("text")
+		first := strings.SplitN(text, "\n", 2)[0]
+		assert.NotEmpty(t, strings.TrimSpace(first), kind)
+		assert.True(t, strings.ContainsAny(first, "┌╭─│┐╮"), "%s: the first row is the art: %q", kind, first)
+		assert.Equal(t, text, run("text"), kind)
+	}
+}

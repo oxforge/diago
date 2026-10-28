@@ -204,3 +204,14 @@ func TestBuildUnion_UnchangedClassKeepsOwnMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildUnion_TakesTheAfterTitle(t *testing.T) {
+	for _, c := range []struct{ before, after, want string }{
+		{"A", "B", "B"}, {"A", "", ""}, {"", "B", "B"},
+	} {
+		g := BuildUnion(&model.Graph{Title: c.before}, &model.Graph{Title: c.after})
+		assert.Equal(t, c.want, g.Title, "flow %q -> %q", c.before, c.after)
+		s := BuildUnionSequence(&model.SequenceDiagram{Title: c.before}, &model.SequenceDiagram{Title: c.after})
+		assert.Equal(t, c.want, s.Title, "sequence %q -> %q", c.before, c.after)
+	}
+}
