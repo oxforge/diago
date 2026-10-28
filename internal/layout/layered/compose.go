@@ -45,8 +45,10 @@ func (l *scope) bounds(text bool) {
 // tall of n lines, its first line centered TitleMid below the top side,
 // the others below it and TitleGap under the last (titleReach); all in the
 // output frame, turned into the engine's by the direction. A title wider
-// than the content widens the box, the content centered: the widest title
-// among the containers that copy one level (titleW, S12).
+// than the content widens the box, the content centered. Among the
+// containers that copy one level (S12), the band reaches as deep as the
+// deepest of theirs (titleBelow) and the width makes room for the widest
+// title (titleW); each keeps its own title's extents.
 func (n *nesting) wrap(c int) {
 	l, cfg := n.levels[c], n.cfg
 	gr := n.g.Groups[n.tree.Containers[c].Group]
@@ -54,8 +56,7 @@ func (n *nesting) wrap(c int) {
 	if gr.Label != "" {
 		w, h := size.Title(gr.Label, cfg.Size)
 		l.title = [2]float64{w, h}
-		_, below := titleReach(gr.Label, h)
-		top = max(top, cfg.TitleMid+below+cfg.TitleGap)
+		top = max(top, cfg.TitleMid+n.titleBelow[c]+cfg.TitleGap)
 	}
 	side, bottom := cfg.GroupPadX, cfg.GroupPadY
 	// left, top, right, bottom in the engine's frame

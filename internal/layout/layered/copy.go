@@ -137,21 +137,27 @@ func copyGraph(rg *lgraph.Graph, lv *lgraph.Level, nodeOf, edgeOf []int) *lgraph
 	return g
 }
 
-// titleWidths gives every container the width of the title its box makes
-// room for (S9): its own title's, or, when it copies another's level or
-// another copies its own, the widest title among every container that
-// traces its copy back to the same one (S12), so that their boxes match.
-func (n *nesting) titleWidths() {
+// titleExtents gives every container the width of the title its box makes
+// room for and its title band's reach below TitleMid (S9): its own
+// title's, or, when it copies another's level or another copies its own,
+// the widest title and the deepest reach among every container that
+// traces its copy back to the same one (S12), so that their boxes match
+// and their content sits alike in each.
+func (n *nesting) titleExtents() {
 	n.titleW = make([]float64, len(n.tree.Containers))
-	widest := map[int]float64{}
+	n.titleBelow = make([]float64, len(n.tree.Containers))
+	widest, deepest := map[int]float64{}, map[int]float64{}
 	for c := 1; c < len(n.tree.Containers); c++ {
 		if label := n.g.Groups[n.tree.Containers[c].Group].Label; label != "" {
-			w, _ := size.Title(label, n.cfg.Size)
-			n.titleW[c] = w
-			widest[n.origin(c)] = max(widest[n.origin(c)], w)
+			w, h := size.Title(label, n.cfg.Size)
+			_, below := titleReach(label, h)
+			n.titleW[c], n.titleBelow[c] = w, below
+			o := n.origin(c)
+			widest[o], deepest[o] = max(widest[o], w), max(deepest[o], below)
 		}
 	}
 	for c := 1; c < len(n.tree.Containers); c++ {
-		n.titleW[c] = max(n.titleW[c], widest[n.origin(c)])
+		o := n.origin(c)
+		n.titleW[c], n.titleBelow[c] = max(n.titleW[c], widest[o]), max(n.titleBelow[c], deepest[o])
 	}
 }

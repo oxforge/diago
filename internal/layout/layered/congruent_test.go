@@ -730,3 +730,87 @@ func TestLayout_CongruenceLabelsPassC14(t *testing.T) {
 		}
 	}
 }
+
+// zones is a load balancer feeding three congruent zones (S12), za, zb
+// and zc, each holding one node, titled in turn by titles.
+func zones(t *testing.T, titles ...string) model.Graph {
+	t.Helper()
+	g := graph(t, nil, "lb->a", "lb->b", "lb->c")
+	for i, id := range []string{"a", "b", "c"} {
+		g.Groups = append(g.Groups, model.Group{ID: "z" + id, Label: titles[i], Contains: []string{id}, Depth: 1})
+	}
+	return g
+}
+
+// podZones is a load balancer feeding two congruent zones (S12), za and
+// zb, each holding a group, ia and ib, of one node; inner titles the two
+// inner groups.
+func podZones(t *testing.T, inner ...string) model.Graph {
+	t.Helper()
+	g := graph(t, nil, "lb->a", "lb->b")
+	for i, id := range []string{"a", "b"} {
+		g.Groups = append(g.Groups,
+			model.Group{ID: "z" + id, Label: "Zone " + strings.ToUpper(id), Children: []string{"i" + id}, Depth: 1},
+			model.Group{ID: "i" + id, Label: inner[i], Contains: []string{id}, Depth: 2})
+	}
+	return g
+}
+
+// TestLayout_CopiesShareTheTallestTitleBand pins S9's band for groups whose
+// levels copy one level (S12): the largest reach below TitleMid among
+// their titles, so that their boxes match and their content sits at the
+// same offset in each, whichever of them has the title of more lines, the
+// representative or a member, flat or nested, in every direction and both
+// profiles; each keeps its own title's extents for C13, and the layout
+// meets the contract.
+func TestLayout_CopiesShareTheTallestTitleBand(t *testing.T) {
+	cases := []struct {
+		name  string
+		g     model.Graph
+		rep   string
+		moved map[string][][2]string // per member group: its pairs with the representative's, groups and nodes
+	}{
+		{"a member's title has more lines", zones(t, "Zone A", "Zone B\nstandby", "Zone C"), "za",
+			map[string][][2]string{"zb": {{"a", "b"}}, "zc": {{"a", "c"}}}},
+		{"the representative's title has more lines", zones(t, "Zone A\nprimary", "Zone B", "Zone C"), "za",
+			map[string][][2]string{"zb": {{"a", "b"}}, "zc": {{"a", "c"}}}},
+		{"a nested member's title has more lines", podZones(t, "Pods", "Pods\nstandby\nthird line"), "za",
+			map[string][][2]string{"zb": {{"ia", "ib"}, {"a", "b"}}}},
+	}
+	for _, tc := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				t.Run(tc.name+"/"+dir.String()+"/"+map[bool]string{false: "screen", true: "text"}[text], func(t *testing.T) {
+					g := tc.g
+					g.Direction = dir
+					cfg, lim := screen(), contract.ScreenLimits()
+					if text {
+						cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+					}
+					pg, err := Layout(context.Background(), g, cfg, nil)
+					require.NoError(t, err)
+					for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}) {
+						t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+					}
+					require.Len(t, pg.AppliedCongruences, 1)
+					for member, pairs := range tc.moved {
+						// translation fails unless the two boxes match
+						d := translation(t, pg, tc.rep, member)
+						for _, p := range pairs {
+							got := translation(t, pg, p[0], p[1])
+							assert.InDelta(t, d.X, got.X, 0.01, "%s moves with %s", p[1], member)
+							assert.InDelta(t, d.Y, got.Y, 0.01, "%s moves with %s", p[1], member)
+						}
+					}
+					for _, gr := range g.Groups {
+						_, h := size.Title(gr.Label, cfg.Size)
+						if text {
+							h *= cellH
+						}
+						assert.InDelta(t, h, group(t, pg, gr.ID).LabelHeight, 1e-9, "%s keeps its own title's height", gr.ID)
+					}
+				})
+			}
+		}
+	}
+}

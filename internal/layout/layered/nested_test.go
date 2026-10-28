@@ -119,26 +119,39 @@ func TestLayout_AMultiLineTitleWidensTheBand(t *testing.T) {
 	assert.InDelta(t, 2*cellH, text("Back"), 1e-9, "text: one title row and the gap row, the control")
 }
 
-// TestLayout_MultiLineTitlesMeetTheContract lays out nested groups titled
-// in two and three lines, wires entering both and a two-line edge label
-// among them, in every direction and both profiles: every title box, from
-// its first line to its last, keeps clear of the wires, nodes and other
-// groups (C13), and of the labels (C14.1).
+// TestLayout_MultiLineTitlesMeetTheContract lays out groups titled in
+// several lines, in every direction and both profiles: nested groups
+// titled in two and three lines, wires entering both and a two-line edge
+// label among them; and congruent zones (S12) whose titles differ in line
+// count, flat and nested. Every title box, from its first line to its
+// last, keeps clear of the wires, nodes and other groups (C13), and of
+// the labels (C14.1), and every copy is the representative's (C17).
 func TestLayout_MultiLineTitlesMeetTheContract(t *testing.T) {
-	g := grouped(graph(t, nil, "web->api", "api->auth", "api->db:cylinder", "api->q", "q->web"),
+	nested := grouped(graph(t, nil, "web->api", "api->auth", "api->db:cylinder", "api->q", "q->web"),
 		model.Group{ID: "cloud", Label: "Cloud\nregion eu-west-1", Contains: []string{"db"}, Children: []string{"svc"}, Depth: 1},
 		model.Group{ID: "svc", Label: "Services\n(k8s)\nnamespace prod", Contains: []string{"api", "auth"}, Depth: 2})
-	g.Edges[1].Label = "verify\ntoken"
-	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
-		t.Run(dir.String(), func(t *testing.T) {
-			g.Direction = dir
-			lay(t, g, screen(), dir)
-			pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
-			require.NoError(t, err)
-			for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(dir), Direction: dir, EdgeIDs: ids(g), Text: true}) {
-				t.Errorf("text: %s %s: %s", v.Rule, v.Subject, v.Detail)
-			}
-		})
+	nested.Edges[1].Label = "verify\ntoken"
+	fixtures := []struct {
+		name string
+		g    model.Graph
+	}{
+		{"nested titles", nested},
+		{"congruent zones", zones(t, "Zone A", "Zone B\nstandby", "Zone C")},
+		{"congruent nested zones", podZones(t, "Pods", "Pods\nstandby\nthird line")},
+	}
+	for _, f := range fixtures {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(f.name+"/"+dir.String(), func(t *testing.T) {
+				g := f.g
+				g.Direction = dir
+				lay(t, g, screen(), dir)
+				pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(dir), Direction: dir, EdgeIDs: ids(g), Text: true}) {
+					t.Errorf("text: %s %s: %s", v.Rule, v.Subject, v.Detail)
+				}
+			})
+		}
 	}
 }
 
