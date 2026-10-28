@@ -210,6 +210,44 @@ func TestMermaid_InitDirectiveIsReported(t *testing.T) {
 	assert.Empty(t, res.Reports)
 }
 
+// A directive written over several lines, from a line opening "%%{" to
+// the first line holding "}%%", is dropped whole, as the one-line form
+// is, and an init directive is reported on its first line; the lines
+// after it keep their numbers. One never closed fails on its first line.
+func TestMermaid_MultiLineDirective(t *testing.T) {
+	src := "%%{\n  init: {\n    \"theme\": \"dark\"\n  }\n}%%\nflowchart TD\n  a --> b\n"
+	assert.Equal(t, KindFlowchart, Sniff([]byte(src)))
+	spec, reports := parseFlow(t, src)
+	assert.Equal(t, []schema.EdgeSpec{edge("a", "b")}, spec.Edges)
+	assert.Empty(t, spec.Theme, "the directive's theme is not carried")
+	assert.Equal(t, []Report{{1, "init directive ignored"}}, reports)
+
+	// opening on the keyword, after the header, as "initialize", in a
+	// sequence diagram; a line after it fails on its own number
+	res, err := Parse([]byte("sequenceDiagram\n  %%{ Initialize: {\n    \"wrap\": true } }%%\n  A->>B: hi\n"))
+	require.NoError(t, err)
+	assert.Equal(t, []Report{{2, "init directive ignored"}}, res.Reports)
+	pe := errOf(t, "classDiagram\n%%{init: {\n  \"theme\": \"dark\"\n}}%%\n  A <|-- B\n  ???\n")
+	assert.Equal(t, 6, pe.Line)
+
+	// another directive is dropped with no report, as on one line
+	spec, reports = parseFlow(t, "flowchart TD\n  %%{\n    wrap\n  }%%\n  a --> b\n")
+	assert.Equal(t, []schema.EdgeSpec{edge("a", "b")}, spec.Edges)
+	assert.Empty(t, reports)
+
+	// never closed: an error on its first line, before or after the header
+	for _, c := range []struct {
+		src  string
+		line int
+	}{
+		{"%%{\n  init: {}\nflowchart TD\n  a --> b\n", 1},
+		{"flowchart TD\n  a --> b\n  %%{init: {\"theme\": \"dark\"}\n  b --> c\n", 3},
+	} {
+		pe := errOf(t, c.src)
+		assert.Equal(t, &ParseError{Line: c.line, Message: `unclosed "%%{" directive (missing closing "}%%")`}, pe, c.src)
+	}
+}
+
 // A source with a header and no statement is an importer error on the
 // header's line, in every dialect: diago has no empty diagram, and the
 // importer never invents an element.
@@ -225,6 +263,7 @@ func TestMermaid_HeaderOnlyIsAnError(t *testing.T) {
 		{"%% c\ngraph TD;\n", 2},
 		{"graph TD\n  %%{init: {\"theme\": \"dark\"}}%%\n", 1},
 		{"---\ntitle: T\n---\nsequenceDiagram\n", 4},
+		{"%%{\n  init: {}\n}%%\nflowchart LR\n", 4},
 		{"classDiagram", 1},
 	} {
 		pe := errOf(t, c.src)

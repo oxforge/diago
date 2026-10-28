@@ -97,13 +97,50 @@ func rawLines(src []byte) []string {
 }
 
 // splitLines splits src with rawLines, trims a trailing "\r", strips
-// comments and trims whitespace.
+// comments and trims whitespace. A directive written over several lines
+// is blanked whole, as stripComment blanks a one-line one.
 func splitLines(src []byte) []line {
 	raw := rawLines(src)
 	out := make([]line, len(raw))
 	for i, r := range raw {
 		r = strings.TrimSuffix(r, "\r")
 		out[i] = line{n: i + 1, text: strings.TrimSpace(stripComment(r))}
+	}
+	for _, d := range findDirectives(raw) {
+		for i := d.first; i <= d.last; i++ {
+			out[i].text = ""
+		}
+	}
+	return out
+}
+
+// directive is a %%{ … }%% directive of a source: the indexes in its
+// rawLines of its first line and its last, the first holding "}%%"; last
+// is -1 when no line closes it.
+type directive struct{ first, last int }
+
+// findDirectives returns the directives of raw, a source's lines: a line
+// opening "%%{" after whitespace starts one, which ends on the first line
+// holding "}%%", its own included. Text after "}%%" is dropped with it, as
+// stripComment drops it on one line. A directive never closed is the last.
+func findDirectives(raw []string) []directive {
+	var out []directive
+	for i := 0; i < len(raw); i++ {
+		if !strings.HasPrefix(strings.TrimSpace(raw[i]), "%%{") {
+			continue
+		}
+		d := directive{first: i, last: -1}
+		for j := i; j < len(raw); j++ {
+			if strings.Contains(raw[j], "}%%") {
+				d.last = j
+				break
+			}
+		}
+		out = append(out, d)
+		if d.last < 0 {
+			break
+		}
+		i = d.last
 	}
 	return out
 }
@@ -124,17 +161,23 @@ var frontmatterTitleRE = regexp.MustCompile(`^title:\s*(.*)$`)
 // %%{initialize: …}%%) directive, in any case.
 var initDirectiveRE = regexp.MustCompile(`(?i)^%%\{\s*init(?:ialize)?\s*:`)
 
-// initReports reports every %%{init}%% directive line of src. The
-// directive configures Mermaid itself (theme, fonts, layout), which has
-// no diago meaning; splitLines drops it as the comment it starts with.
-func initReports(src []byte) []Report {
+// directiveReports reports every %%{init}%% directive of src on its first
+// line, on one line or several, and fails on the first line of a
+// directive never closed. The directive configures Mermaid itself
+// (theme, fonts, layout), which has no diago meaning; splitLines drops
+// it as the comment it starts with.
+func directiveReports(src []byte) ([]Report, error) {
+	raw := rawLines(src)
 	var out []Report
-	for i, r := range rawLines(src) {
-		if initDirectiveRE.MatchString(strings.TrimSpace(r)) {
-			out = append(out, Report{Line: i + 1, Message: "init directive ignored"})
+	for _, d := range findDirectives(raw) {
+		if d.last < 0 {
+			return nil, perr(d.first+1, "unclosed %q directive (missing closing %q)", "%%{", "}%%")
+		}
+		if initDirectiveRE.MatchString(strings.TrimSpace(strings.Join(raw[d.first:d.last+1], "\n"))) {
+			out = append(out, Report{Line: d.first + 1, Message: "init directive ignored"})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // headerOnly returns the header's line when no statement follows it in
@@ -222,12 +265,17 @@ func Sniff(src []byte) Kind {
 }
 
 // Parse translates src. err is nil or a *ParseError; a source Sniff does
-// not recognize is a ParseError on line 1, and one with nothing after its
-// header a ParseError on the header's line. A dialect's own error comes
+// not recognize is a ParseError on line 1, one with a directive never
+// closed a ParseError on the directive's first line, and one with nothing
+// after its header a ParseError on the header's line. A dialect's own error comes
 // first, so a header it rejects is named as such. A <br> tag in the title
 // becomes a line break, as in every text a dialect breaks into lines.
 func Parse(src []byte) (*Result, error) {
 	title, body, err := parseFrontmatter(splitLines(src))
+	if err != nil {
+		return nil, err
+	}
+	reports, err := directiveReports(src)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +287,6 @@ func Parse(src []byte) (*Result, error) {
 	if !ok {
 		return nil, perr(1, "the %s dialect is not supported", kind)
 	}
-	reports := initReports(src)
 	spec, dialectReports, err := parse(breakLines(&reports, title.n, title.text), body)
 	if err != nil {
 		return nil, err

@@ -435,6 +435,30 @@ func TestFlowchart_QuotedSubgraphTitle(t *testing.T) {
 	assert.Equal(t, []Report{{5, `subgraph "Level 4" flattened into "Level 3", depth limit 3`}}, reports)
 }
 
+// An unquoted title of several words, which Mermaid reads as a title
+// with a generated id, translates as a quoted one does: the group's label,
+// an id derived from it and unique, no report, and messages naming the
+// group by it. The controls: one word stays the id, and a bracket or
+// quotes make the title.
+func TestFlowchart_UnquotedSubgraphTitle(t *testing.T) {
+	spec, reports := parseFlow(t, "graph TD\n  my-title --> x\n  subgraph My Title\n    a\n  end\n  subgraph Région  Europe: Ouest\n    b\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{
+		{ID: "my-title-2", Label: "My Title", Contains: []string{"a"}},
+		{ID: "région-europe-ouest", Label: "Région  Europe: Ouest", Contains: []string{"b"}},
+	}, spec.Groups)
+	assert.Empty(t, reports)
+	pe := errOf(t, "graph TD\n  subgraph My Title\n    a\n")
+	assert.Equal(t, `unclosed subgraph "My Title"`, pe.Message)
+
+	spec, reports = parseFlow(t, "graph TD\n  subgraph backend\n    a\n  end\n  subgraph s [My Title]\n    b\n  end\n  subgraph \"My Title\"\n    c\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{
+		{ID: "backend", Label: "backend", Contains: []string{"a"}},
+		{ID: "s", Label: "My Title", Contains: []string{"b"}},
+		{ID: "my-title", Label: "My Title", Contains: []string{"c"}},
+	}, spec.Groups)
+	assert.Empty(t, reports)
+}
+
 // A quoted title's derived id is unique against every id the source
 // names, nodes and groups alike, before or after it: "-2", "-3"… are added.
 func TestFlowchart_QuotedSubgraphIdIsUnique(t *testing.T) {

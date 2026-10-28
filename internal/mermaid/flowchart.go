@@ -32,6 +32,10 @@ var (
 	flowUnsupportedRE    = regexp.MustCompile(`^(classDef|class|style|linkStyle|click|accTitle|accDescr|direction)(?:[^` + idChar + `]|$)`)
 	flowSubgraphRE       = regexp.MustCompile(`^subgraph\s+(` + flowID + `)\s*(?:\[(.*?)\])?\s*$`)
 	flowQuotedSubgraphRE = regexp.MustCompile(`^subgraph\s+"([^"]*)"\s*$`)
+	// flowWordsSubgraphRE is an unquoted title of several words, which
+	// Mermaid reads as a title with no id: words of characters that make no
+	// quote, bracket, tag or link end, apart by spaces or tabs.
+	flowWordsSubgraphRE = regexp.MustCompile(`^subgraph\s+([^\s"\[\](){}<>|]+(?:[ \t]+[^\s"\[\](){}<>|]+)+)\s*$`)
 	// flowLinkRE is a link the importer translates, at its normal length
 	// or longer: solid, thick or dotted, headless or headed, the dotted
 	// one opening on its dash or its dot ("-.->", ".->"), and the solid
@@ -201,13 +205,14 @@ type flowNode struct {
 	order                    int // first-mention order, shared with groups
 }
 
-// flowGroup is a subgraph. A quoted title's group is keyed in
-// flowParser.groups by a placeholder no id can equal, and takes its id in
-// assemble, once every id the source names is known.
+// flowGroup is a subgraph. A group declared by its title alone, quoted
+// or written as words, is titled: it is keyed in flowParser.groups by a
+// placeholder no id can equal, and takes its id in assemble, once every id
+// the source names is known.
 type flowGroup struct {
 	id, label, parent string
 	order             int
-	quoted            bool
+	titled            bool
 }
 
 type flowEdge struct {
@@ -233,9 +238,9 @@ func (p *flowParser) top() string {
 }
 
 // name is how a message names the group keyed by key: by its title when
-// the title was quoted, else by its id.
+// it is titled, else by its id.
 func (p *flowParser) name(key string) string {
-	if g, ok := p.groups[key]; ok && g.quoted {
+	if g, ok := p.groups[key]; ok && g.titled {
 		return g.label
 	}
 	return key
@@ -280,7 +285,11 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 			}
 			continue
 		}
-		if m := flowQuotedSubgraphRE.FindStringSubmatch(text); m != nil {
+		m := flowQuotedSubgraphRE.FindStringSubmatch(text)
+		if m == nil {
+			m = flowWordsSubgraphRE.FindStringSubmatch(text)
+		}
+		if m != nil {
 			label := breakLines(&p.reports, ln.n, m[1])
 			if err := p.openSubgraph(fmt.Sprintf("\x00%d", ln.n), label, true, ln.n); err != nil {
 				return nil, nil, err
@@ -310,12 +319,12 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 // openSubgraph declares a group keyed key under the current one or, past
 // schema.MaxGroupDepth, flattens it into its ancestor at that depth with a
 // report. A group may not reuse the id of a group that encloses it. A
-// quoted title's key is a placeholder (see flowGroup).
-func (p *flowParser) openSubgraph(key, label string, quoted bool, n int) error {
+// titled group's key is a placeholder (see flowGroup).
+func (p *flowParser) openSubgraph(key, label string, titled bool, n int) error {
 	parent := p.top()
 	if len(p.stack) >= schema.MaxGroupDepth {
 		name := key
-		if quoted {
+		if titled {
 			name = label
 		}
 		p.reports = append(p.reports, Report{Line: n, Message: fmt.Sprintf("subgraph %q flattened into %q, depth limit %d", name, p.name(parent), schema.MaxGroupDepth)})
@@ -326,7 +335,7 @@ func (p *flowParser) openSubgraph(key, label string, quoted bool, n int) error {
 		return perr(n, "subgraph %q reuses the id of an enclosing subgraph", key)
 	}
 	p.order++
-	p.groups[key] = &flowGroup{id: key, label: label, parent: parent, order: p.order, quoted: quoted}
+	p.groups[key] = &flowGroup{id: key, label: label, parent: parent, order: p.order, titled: titled}
 	delete(p.nodes, key) // a bare earlier mention becomes the group itself (Mermaid's rule)
 	p.stack = append(p.stack, key)
 	return nil
@@ -510,7 +519,7 @@ func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 		}
 		label := g.label
 		if label == "" {
-			label = ids[g.id] // an empty quoted title
+			label = ids[g.id] // an empty title
 		}
 		spec.Groups = append(spec.Groups, schema.GroupSpec{ID: ids[g.id], Label: label, Contains: contains})
 	}
@@ -518,22 +527,21 @@ func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 }
 
 // groupIDs maps each group's key to its id: an ordinary subgraph's key is
-// its id; a quoted title's group, in declaration order, takes the id
-// titleID derives, made unique against every node and group id with
-// "-2", "-3"….
+// its id; a titled group, in declaration order, takes the id titleID
+// derives, made unique against every node and group id with "-2", "-3"….
 func (p *flowParser) groupIDs(groups []*flowGroup) map[string]string {
 	taken := map[string]bool{}
 	for id := range p.nodes {
 		taken[id] = true
 	}
 	for _, g := range groups {
-		if !g.quoted {
+		if !g.titled {
 			taken[g.id] = true
 		}
 	}
 	ids := make(map[string]string, len(groups))
 	for _, g := range groups {
-		if !g.quoted {
+		if !g.titled {
 			ids[g.id] = g.id
 			continue
 		}
@@ -548,7 +556,7 @@ func (p *flowParser) groupIDs(groups []*flowGroup) map[string]string {
 	return ids
 }
 
-// titleID derives a group id from a quoted subgraph title: lowercased,
+// titleID derives a group id from a subgraph's title: lowercased,
 // each run of characters a flowchart id cannot hold one "-", none at
 // either end, and "group" when nothing is left.
 func titleID(title string) string {
