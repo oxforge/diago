@@ -27,6 +27,49 @@ func TestC2_EdgesPresent(t *testing.T) {
 	assert.True(t, has(check(pg), "C2.1", "a->b#0"), "a one-point route is not drawn")
 }
 
+// TestC2_1_ReportsEveryLayoutEdgeNotInTheSpecOnce pins C2.1's second
+// half: every layout edge is a spec edge, once. Straight wires 20 px apart
+// join a and b, one per id; with the spec's ids given, a layout edge id
+// the spec lacks and an id two layout edges share are each reported once,
+// beside a spec id the layout lacks.
+func TestC2_1_ReportsEveryLayoutEdgeNotInTheSpecOnce(t *testing.T) {
+	joined := func(ids ...string) *model.PositionedGraph {
+		pg := chain()
+		pg.Edges = nil
+		for i, id := range ids {
+			x := 40 + 20*float64(i)
+			e := wire("a", "b", x, 60, x, 120)
+			e.ID = id
+			pg.Edges = append(pg.Edges, e)
+		}
+		return pg
+	}
+	spec := func(ids ...string) Options {
+		return Options{Limits: ScreenLimits(), Direction: model.Down, EdgeIDs: ids}
+	}
+	t.Run("a layout edge the spec lacks", func(t *testing.T) {
+		vs := Check(joined("a->b#0", "a->b#1", "a->b#2"), spec("a->b#0", "a->b#1"))
+		assert.Equal(t, []Violation{{Rule: "C2.1", Subject: "a->b#2", Detail: "layout edge is not in the spec"}}, vs)
+	})
+	t.Run("two layout edges under one id", func(t *testing.T) {
+		vs := Check(joined("a->b#0", "a->b#0", "a->b#1"), spec("a->b#0", "a->b#1"))
+		assert.Equal(t, []Violation{{Rule: "C2.1", Subject: "a->b#0", Detail: "2 layout edges share this id, want 1"}}, vs)
+	})
+	t.Run("a spec edge the layout lacks, and another doubled", func(t *testing.T) {
+		vs := Check(joined("a->b#0", "a->b#0", "a->b#1"), spec("a->b#0", "a->b#1", "a->b#2"))
+		assert.Equal(t, []Violation{
+			{Rule: "C2.1", Subject: "a->b#0", Detail: "2 layout edges share this id, want 1"},
+			{Rule: "C2.1", Subject: "a->b#2", Detail: "spec edge is missing from the layout"},
+		}, vs)
+	})
+	t.Run("control: every layout edge is a spec edge, once", func(t *testing.T) {
+		assert.Empty(t, Check(joined("a->b#0", "a->b#1"), spec("a->b#0", "a->b#1")))
+	})
+	t.Run("without the spec's ids nothing is compared", func(t *testing.T) {
+		assert.Empty(t, Check(joined("a->b#0", "a->b#0", "a->b#1"), spec()))
+	})
+}
+
 func TestC2_Attachment(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -80,6 +123,54 @@ func TestC3_Orthogonal(t *testing.T) {
 	pg.Edges[0].Points[1] = model.Point{X: 70, Y: 120}
 	assert.True(t, has(check(pg), "C3", "a->b#0"))
 	assert.False(t, has(check(chain()), "C3", "a->b#0"))
+}
+
+// TestC3_CleanPolyline pins C3's clean polyline (C0 Routes): consecutive
+// points are distinct, and every interior point is a bend, where the two
+// segments that meet are perpendicular. A self-loop is a polyline like any
+// other, and a two-point route has no interior point.
+func TestC3_CleanPolyline(t *testing.T) {
+	loop := func(xy ...float64) *model.PositionedGraph {
+		return layout(170, 80, []model.PositionedNode{rect("a", 60, 40)}, wire("a", "a", xy...))
+	}
+	route := func(xy ...float64) *model.PositionedGraph {
+		pg := chain()
+		pg.Edges[0] = wire("a", "b", xy...)
+		return pg
+	}
+	for _, tc := range []struct {
+		name string
+		pg   *model.PositionedGraph
+		want int // C3 violations
+	}{
+		// C3 alone is read, so the first two routes need not reach a or b
+		{"a repeated point", route(0, 0, 0, 0, 0, 10), 1},
+		{"a straight interior point", route(0, 0, 0, 5, 0, 10), 1},
+		{"a route that turns back on itself", route(60, 60, 60, 100, 60, 90, 40, 90, 40, 120), 1},
+		{"a bend-only route", route(60, 60, 60, 90, 40, 90, 40, 120), 0},
+		{"a self-loop whose interior points all bend", loop(100, 30, 130, 30, 130, 50, 100, 50), 0},
+		{"a two-point route", chain(), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vs := filter(check(tc.pg), "C3")
+			assert.Len(t, vs, tc.want, "%v", vs)
+		})
+	}
+
+	t.Run("a first segment continued by a collinear one", func(t *testing.T) {
+		// 10 px down from a, then on down 50 px into b: one straight run,
+		// whose stub C7 measures whole
+		vs := check(route(60, 60, 60, 70, 60, 120))
+		assert.Len(t, filter(vs, "C3"), 1, "%v", vs)
+		assert.Empty(t, filter(vs, "C7"), "%v", vs)
+		assert.Len(t, vs, 1, "%v", vs)
+	})
+	t.Run("a last segment preceded by a collinear one", func(t *testing.T) {
+		vs := check(route(60, 60, 60, 110, 60, 120))
+		assert.Len(t, filter(vs, "C3"), 1, "%v", vs)
+		assert.Empty(t, filter(vs, "C7"), "%v", vs)
+		assert.Len(t, vs, 1, "%v", vs)
+	})
 }
 
 func TestC4_NodeInteriors(t *testing.T) {

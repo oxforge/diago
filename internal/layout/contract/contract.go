@@ -98,7 +98,8 @@ type Options struct {
 	// in-vertex and edge kinds); Auto skips those four clauses.
 	Direction model.Direction
 	// EdgeIDs, when non-nil, lists every edge id of the spec; C2.1 reports
-	// the ids missing from the layout.
+	// the ids missing from the layout, and each layout edge id the spec
+	// lacks or two layout edges share, once.
 	EdgeIDs []string
 	// Text marks a text-profile layout, where every shape is a box: the
 	// check reads every node as a rect. With the Limits' cell set
@@ -114,7 +115,7 @@ type Options struct {
 // Tolerances absorb float error only. They are never loosened to make a
 // layout pass. Rule-specific ones live beside their rule.
 const (
-	orthoTol       = 0.01 // C3: axis alignment
+	orthoTol       = 0.01 // C3: axis alignment, a nonzero length and a perpendicular bend
 	attachTol      = 2.0  // C2.2, C8.1: endpoint to outline or vertex
 	penetrationTol = 0.01 // C4, C5, C6: length inside a box, or along a group side
 	slack          = 0.05 // C5, C6, C7, C11, C12, C16: distance floors

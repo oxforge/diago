@@ -55,8 +55,12 @@ const (
 	jogTol    = 1e-6 // Q2: a segment this much under JogMin is JogMin long, up to float noise
 )
 
-// Measure computes pg's metrics.
+// Measure computes pg's metrics. A nil layout has none: the zero Metrics,
+// as contract.Check reports no violations for it.
 func Measure(pg *model.PositionedGraph, o Options) Metrics {
+	if pg == nil {
+		return Metrics{}
+	}
 	m := Metrics{Area: pg.Width * pg.Height}
 	for _, e := range pg.Edges {
 		pts := drawn(e.Points)

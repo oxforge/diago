@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -178,6 +180,18 @@ func TestMeasure_FansReadTheContractsForwardEdges(t *testing.T) {
 		wire("d", "b", 200, 66, 200, 200, 100, 200, 100, 106-0.03),
 		wire("d", "c", 200, 66, 200, 210, 300, 210, 300, 106-0.03))
 	assert.Equal(t, 1, m.Fans)
+}
+
+// TestMeasure_NilLayoutHasNoMetrics: Measure of a nil layout returns the
+// zero metrics, as contract.Check, which it calls, returns no violations
+// for nil; an empty layout measures zero too.
+func TestMeasure_NilLayoutHasNoMetrics(t *testing.T) {
+	opts := ScreenOptions(model.Down, nil)
+	require.Nil(t, contract.Check(nil, opts.Contract), "contract.Check of nil")
+	assert.Equal(t, Metrics{}, Measure(&model.PositionedGraph{}, opts), "an empty layout")
+	var m Metrics
+	require.NotPanics(t, func() { m = Measure(nil, opts) })
+	assert.Equal(t, Metrics{}, m)
 }
 
 // TestMeasure_ARepeatedPointIsNoJog: a point repeated draws nothing; the
