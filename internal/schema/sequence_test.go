@@ -425,3 +425,151 @@ func TestParseSequence_ActorAndColorErrors(t *testing.T) {
 		})
 	}
 }
+
+// SQ4: an actor's kind is participant unless the spec says actor, and any
+// other value is a validation error on the actor's kind.
+func TestParseSequence_ActorKind(t *testing.T) {
+	d, err := schema.ParseSequence([]byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"u","label":"User","kind":"actor"},{"id":"p","label":"P","kind":"participant"}],"interactions":[]}`))
+	require.NoError(t, err)
+	assert.Equal(t, model.ActorParticipant, d.Actors[0].Kind, "no kind is a participant")
+	assert.Equal(t, model.ActorActor, d.Actors[1].Kind)
+	assert.Equal(t, model.ActorParticipant, d.Actors[2].Kind)
+
+	_, err = schema.ParseSequence([]byte(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"u","label":"User","kind":"boundary"}],"interactions":[]}`))
+	var ve schema.ValidationErrors
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve, 1, "%v", ve)
+	assert.Equal(t, "actors[1].kind", ve[0].Field)
+	assert.Equal(t, `unknown actor kind "boundary"`, ve[0].Message)
+}
+
+// SQ3: a note is a step of interactions, over one actor or two, or left or
+// right of one; place defaults to over. Its text keeps its lines.
+func TestParseSequence_Notes(t *testing.T) {
+	const actors = `"actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}]`
+	d, err := schema.ParseSequence([]byte(`{"type":"sequence",` + actors + `,"interactions":[
+		{"from":"a","to":"b","label":"call"},
+		{"note":"checks\nthe cache","actors":["b"]},
+		{"note":"over two","actors":["c","a"],"place":"over"},
+		{"note":"left","actors":["a"],"place":"left"},
+		{"note":"right","actors":["c"],"place":"right"}],
+		"fragments":[{"type":"opt","over":["a"],"sections":[{"label":"x","start":1,"end":2}]}]}`))
+	require.NoError(t, err)
+	require.Len(t, d.Interactions, 5, "a note counts as a step")
+	assert.False(t, d.Interactions[0].IsNote(), "a message is no note")
+	for i, want := range []model.Interaction{
+		{Note: "checks\nthe cache", Actors: []string{"b"}, Place: model.NoteOver},
+		{Note: "over two", Actors: []string{"c", "a"}, Place: model.NoteOver},
+		{Note: "left", Actors: []string{"a"}, Place: model.NoteLeft},
+		{Note: "right", Actors: []string{"c"}, Place: model.NoteRight},
+	} {
+		got := d.Interactions[i+1]
+		assert.True(t, got.IsNote(), "step %d is a note", i+1)
+		assert.Equal(t, want, got, "step %d", i+1)
+	}
+	assert.Equal(t, []string{"over", "left", "right"}, model.NotePlaceValues())
+
+	for _, tc := range []struct {
+		name, step, field, msg string
+	}{
+		{"left of two", `{"note":"n","actors":["a","b"],"place":"left"}`, "interactions[0].actors", "exactly one actor"},
+		{"right of none", `{"note":"n","actors":[],"place":"right"}`, "interactions[0].actors", "exactly one actor"},
+		{"over three", `{"note":"n","actors":["a","b","c"]}`, "interactions[0].actors", "one or two actors"},
+		{"over none", `{"note":"n"}`, "interactions[0].actors", "one or two actors"},
+		{"over one twice", `{"note":"n","actors":["a","a"]}`, "interactions[0].actors[1]", `names actor "a" twice`},
+		{"an unknown actor", `{"note":"n","actors":["a","z"]}`, "interactions[0].actors[1]", `references unknown actor id "z"`},
+		{"an unknown place", `{"note":"n","actors":["a"],"place":"under"}`, "interactions[0].place", `unknown note place "under"`},
+		{"no text", `{"actors":["a"],"place":"left"}`, "interactions[0].note", "must not be empty"},
+		{"both a message and a note", `{"from":"a","to":"b","note":"n","actors":["a"]}`, "interactions[0]", "a message (from, to) or a note (note, actors, place), not both"},
+		{"a message with a place", `{"from":"a","to":"b","place":"left"}`, "interactions[0]", "not both"},
+		{"neither", `{"label":"x"}`, "interactions[0]", "a message (from, to) or a note (note, actors, place)"},
+		{"a note with a label", `{"note":"n","actors":["a"],"label":"x"}`, "interactions[0].label", "a note takes no label"},
+		{"a note with a style", `{"note":"n","actors":["a"],"style":"dashed"}`, "interactions[0].style", "a note takes no style"},
+		{"a note with a color", `{"note":"n","actors":["a"],"color":"red"}`, "interactions[0].color", "a note takes no color"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := schema.ParseSequence([]byte(`{"type":"sequence",` + actors + `,"interactions":[` + tc.step + `]}`))
+			var ve schema.ValidationErrors
+			require.ErrorAs(t, err, &ve)
+			require.Len(t, ve, 1, "%v", ve)
+			assert.Equal(t, tc.field, ve[0].Field)
+			assert.Contains(t, ve[0].Message, tc.msg)
+		})
+	}
+
+	// The control: a message keeps its own errors on from and to.
+	_, err = schema.ParseSequence([]byte(`{"type":"sequence",` + actors + `,"interactions":[{"from":"a"}]}`))
+	var ve schema.ValidationErrors
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve, 1, "%v", ve)
+	assert.Equal(t, "interactions[0].to", ve[0].Field)
+}
+
+// SQ5.2, SQ5.5, SQ5.6: a message's activate and deactivate flags parse
+// onto it, whatever its style, a self-message's included, and a note
+// takes neither. A deactivate on a message whose from actor has no bar
+// open, counting the flags of every step before it in array order, a
+// message's own deactivate before its own activate, is an error on the
+// flag, with the activation bars hidden too. The control: a note between
+// an activation and its deactivation counts for nothing.
+func TestParseSequence_ActivationFlags(t *testing.T) {
+	const actors = `"actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}]`
+	spec := func(steps string) []byte {
+		return []byte(`{"type":"sequence",` + actors + `,"interactions":[` + steps + `]}`)
+	}
+	d, err := schema.ParseSequence(spec(`
+		{"from":"a","to":"b","label":"call","activate":true},
+		{"from":"a","to":"b","label":"again","style":"async","activate":true},
+		{"note":"n","actors":["b"]},
+		{"from":"b","to":"b","label":"self","deactivate":true,"activate":true},
+		{"from":"b","to":"a","label":"done","style":"dashed","deactivate":true},
+		{"from":"b","to":"a","label":"bye","deactivate":true},
+		{"from":"a","to":"b","label":"plain"}`))
+	require.NoError(t, err)
+	type flags struct{ activate, deactivate bool }
+	var got []flags
+	for _, it := range d.Interactions {
+		got = append(got, flags{it.Activate, it.Deactivate})
+	}
+	assert.Equal(t, []flags{{true, false}, {true, false}, {false, false}, {true, true}, {false, true}, {false, true}, {false, false}}, got)
+
+	for _, tc := range []struct {
+		name, steps, field, msg string
+		hidden                  bool
+	}{
+		{name: "no bar open", steps: `{"from":"a","to":"b","deactivate":true}`,
+			field: "interactions[0].deactivate", msg: `deactivates "a", which has no activation open`},
+		{name: "more deactivations than activations", steps: `{"from":"a","to":"b","activate":true},{"from":"b","to":"a","deactivate":true},{"from":"b","to":"a","deactivate":true}`,
+			field: "interactions[2].deactivate", msg: `deactivates "b", which has no activation open`},
+		{name: "the bar is on the other actor", steps: `{"from":"a","to":"b","activate":true},{"from":"a","to":"b","deactivate":true}`,
+			field: "interactions[1].deactivate", msg: `deactivates "a"`},
+		{name: "its own activate comes after", steps: `{"from":"a","to":"a","activate":true,"deactivate":true}`,
+			field: "interactions[0].deactivate", msg: `deactivates "a"`},
+		{name: "with the bars hidden", steps: `{"from":"a","to":"b","deactivate":true}`, hidden: true,
+			field: "interactions[0].deactivate", msg: `deactivates "a"`},
+		{name: "a note's activate", steps: `{"note":"n","actors":["a"],"activate":true}`,
+			field: "interactions[0].activate", msg: "a note takes no activate"},
+		{name: "a note's deactivate", steps: `{"from":"b","to":"a","activate":true},{"note":"n","actors":["a"],"deactivate":true}`,
+			field: "interactions[1].deactivate", msg: "a note takes no deactivate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := spec(tc.steps)
+			if tc.hidden {
+				src = []byte(`{"type":"sequence","activations":false,` + actors + `,"interactions":[` + tc.steps + `]}`)
+			}
+			_, err := schema.ParseSequence(src)
+			var ve schema.ValidationErrors
+			require.ErrorAs(t, err, &ve)
+			require.Len(t, ve, 1, "%v", ve)
+			assert.Equal(t, tc.field, ve[0].Field)
+			assert.Contains(t, ve[0].Message, tc.msg)
+		})
+	}
+
+	// An unknown sender is its own error, and its deactivate adds none.
+	_, err = schema.ParseSequence(spec(`{"from":"z","to":"a","deactivate":true}`))
+	var ve schema.ValidationErrors
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve, 1, "%v", ve)
+	assert.Equal(t, "interactions[0].from", ve[0].Field)
+}

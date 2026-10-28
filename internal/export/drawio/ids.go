@@ -56,11 +56,13 @@ func cardinalityCell(i int, e model.PositionedEdge, side string) string {
 // interactions, activations and fragments, which have none, by their
 // index; a fragment's section k by k after its fragment's: its divider
 // f#<i>s#<k> and its guard f#<i>s#<k>/guard. A self-message's label is a
-// cell of its own, ml#<i>; a straight message's is its edge's value.
+// cell of its own, ml#<i>; a straight message's is its edge's value. A
+// note is the step at its index, note#<i>, its text the cell's value.
 func actorCell(id string) string    { return "a:" + id }
 func lifelineCell(id string) string { return "ll:" + id }
 func messageCell(i int) string      { return fmt.Sprintf("m#%d", i) }
 func messageLabelCell(i int) string { return fmt.Sprintf("ml#%d", i) }
+func noteCell(i int) string         { return fmt.Sprintf("note#%d", i) }
 func activationCell(i int) string   { return fmt.Sprintf("act#%d", i) }
 func fragmentCell(i int) string     { return fmt.Sprintf("f#%d", i) }
 func dividerCell(i, k int) string   { return fmt.Sprintf("f#%ds#%d", i, k) }

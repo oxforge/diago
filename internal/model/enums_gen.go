@@ -314,6 +314,112 @@ func (s *InteractionStyle) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// --- ActorKind ---
+
+// String returns the canonical string representation.
+func (k ActorKind) String() string {
+	switch k {
+	case ActorParticipant:
+		return "participant"
+	case ActorActor:
+		return "actor"
+	default:
+		return "unknown"
+	}
+}
+
+// ParseActorKind converts a string to a ActorKind.
+func ParseActorKind(s string) (ActorKind, error) {
+	switch s {
+	case "participant", "":
+		return ActorParticipant, nil
+	case "actor":
+		return ActorActor, nil
+	default:
+		return ActorParticipant, fmt.Errorf("unknown actor kind: %q", s)
+	}
+}
+
+// ActorKindValues returns every non-empty canonical string, in
+// declaration order: the values a spec may name.
+func ActorKindValues() []string {
+	return []string{"participant", "actor"}
+}
+
+// MarshalJSON encodes ActorKind as its canonical string representation.
+func (k ActorKind) MarshalJSON() ([]byte, error) {
+	return json.Marshal(k.String())
+}
+
+// UnmarshalJSON decodes ActorKind from its string representation.
+func (k *ActorKind) UnmarshalJSON(data []byte) error {
+	var str string
+	if err := json.Unmarshal(data, &str); err != nil {
+		return fmt.Errorf("actor kind: %w", err)
+	}
+	v, err := ParseActorKind(str)
+	if err != nil {
+		return fmt.Errorf("actor kind: %w", err)
+	}
+	*k = v
+	return nil
+}
+
+// --- NotePlace ---
+
+// String returns the canonical string representation.
+func (p NotePlace) String() string {
+	switch p {
+	case NoteOver:
+		return "over"
+	case NoteLeft:
+		return "left"
+	case NoteRight:
+		return "right"
+	default:
+		return "unknown"
+	}
+}
+
+// ParseNotePlace converts a string to a NotePlace.
+func ParseNotePlace(s string) (NotePlace, error) {
+	switch s {
+	case "over", "":
+		return NoteOver, nil
+	case "left":
+		return NoteLeft, nil
+	case "right":
+		return NoteRight, nil
+	default:
+		return NoteOver, fmt.Errorf("unknown note place: %q", s)
+	}
+}
+
+// NotePlaceValues returns every non-empty canonical string, in
+// declaration order: the values a spec may name.
+func NotePlaceValues() []string {
+	return []string{"over", "left", "right"}
+}
+
+// MarshalJSON encodes NotePlace as its canonical string representation.
+func (p NotePlace) MarshalJSON() ([]byte, error) {
+	return json.Marshal(p.String())
+}
+
+// UnmarshalJSON decodes NotePlace from its string representation.
+func (p *NotePlace) UnmarshalJSON(data []byte) error {
+	var str string
+	if err := json.Unmarshal(data, &str); err != nil {
+		return fmt.Errorf("note place: %w", err)
+	}
+	v, err := ParseNotePlace(str)
+	if err != nil {
+		return fmt.Errorf("note place: %w", err)
+	}
+	*p = v
+	return nil
+}
+
 // --- FragmentType ---
 
 // String returns the canonical string representation.

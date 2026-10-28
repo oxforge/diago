@@ -92,3 +92,26 @@ func TestFragmentDepth(t *testing.T) {
 	assert.Equal(t, 3, fragmentDepth(ranges, 3, memo))
 	assert.Equal(t, 1, fragmentDepth(ranges, 4, memo), "a fragment without sections is neither container nor contained")
 }
+
+// SQ3: the label advisories read a note's text, as they read a message's
+// label, naming the note by its place and actors, but vague-message-label
+// is a message's rule: a note that says "calls" says nothing of a message.
+// The control: a message labeled "calls" beside it is vague.
+func TestCheck_NoteAdvisories(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("x ", 31)) // 61 runes, every token short
+	tok := strings.Repeat("y", 25)
+	advs := mustCheck(t, seqSpec(`{"id":"a","label":"A"},{"id":"b","label":"B"}`,
+		`{"from":"a","to":"b","label":"calls"},{"note":"`+long+`","actors":["b"]},{"note":"has `+tok+`","actors":["a","b"]},`+
+			`{"note":"calls","actors":["a"],"place":"left"},{"note":"`+long+`","actors":["b"],"place":"right"}`), CheckOptions{})
+	assert.Equal(t, []string{
+		"long-label interactions[1]",
+		"long-label interactions[4]",
+		"unbreakable-token interactions[2]",
+		"vague-message-label interactions[0]",
+	}, keys(advs))
+	assert.Equal(t, "note over b at interactions[1] text is 61 characters; over 60 reads poorly even wrapped, shorten it or move detail elsewhere", advs[0].Message)
+	assert.True(t, strings.HasPrefix(advs[1].Message, "note right of b at interactions[4] text is 61 characters"), advs[1].Message)
+	assert.True(t, strings.HasPrefix(advs[2].Message, "note over a, b at interactions[2] text has an unbreakable 25-character token"), advs[2].Message)
+	assert.Contains(t, advs[2].Message, "widens the diagram past the cap")
+	assert.True(t, strings.HasPrefix(advs[3].Message, "message a->b at interactions[0] label"), "the control: %s", advs[3].Message)
+}

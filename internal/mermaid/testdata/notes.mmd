@@ -1,0 +1,6 @@
+sequenceDiagram
+    participant A as Client
+    participant B as Server
+    A->>B: ping
+    Note right of B: checks the cache
+    B-->>A: pong

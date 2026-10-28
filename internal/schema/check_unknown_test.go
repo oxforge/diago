@@ -156,3 +156,12 @@ func TestLevenshtein(t *testing.T) {
 	assert.Equal(t, 3, levenshtein("abc", ""))
 	assert.Equal(t, 1, levenshtein("é", "e"))
 }
+
+// A note's keys are a step's fields, so a note draws no unknown-field
+// advisory, and a misspelt one still does.
+func TestUnknownFields_NoteKeysAreKnown(t *testing.T) {
+	spec := `{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[{"note":"n","actors":["a"],"place":"left"},{"note":"m","actor":["a"]}]}`
+	advs, err := unknownFields([]byte(spec), reflect.TypeOf(SequenceSpec{}), nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"interactions[1].actor"}, fieldsOf(advs))
+}

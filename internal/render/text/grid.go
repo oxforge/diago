@@ -239,6 +239,53 @@ func (g *charGrid) writeIn(x, y int, s string, lo, hi int) int {
 	return cx - x
 }
 
+// writeAround writes s along row y from column x as writeText does, but
+// around the cells skip reports: a rune whose cells would take one goes
+// on in the next cells skip leaves free, so each of those cells keeps its
+// ink and every rune of s is written, in order. A zero-width rune goes
+// with the rune before it in s, onto that rune's cell. A rune with a cell
+// off the grid is not written, and its cells on the grid become spaces.
+// skip is never asked about a cell off the grid.
+func (g *charGrid) writeAround(x, y int, s string, skip func(x, y int) bool) {
+	taken := func(cx, w int) bool {
+		for c := cx; c < cx+w; c++ {
+			if _, ok := g.idx(c, y); ok && skip(c, y) {
+				return true
+			}
+		}
+		return false
+	}
+	cx, base := x, -1 // base: the cell of the last rune written, -1 for none
+	for _, r := range s {
+		w := cells.RuneWidth(r)
+		if w == 0 {
+			if base >= 0 {
+				if g.marks == nil {
+					g.marks = map[int][]rune{}
+				}
+				g.marks[base] = append(g.marks[base], r)
+			}
+			continue
+		}
+		for taken(cx, w) {
+			cx++
+		}
+		base = -1
+		if i, ok := g.idx(cx, y); ok && cx+w-1 < g.cols {
+			g.setGlyph(cx, y, r)
+			if w == 2 {
+				g.setGlyph(cx+1, y, cont)
+			}
+			base = i
+		} else {
+			for c := max(cx, 0); c <= min(cx+w-1, g.cols-1); c++ {
+				g.setGlyph(c, y, ' ')
+			}
+		}
+		cx += w
+	}
+}
+
 // fit cuts s to room cells when it is wider: it keeps the runes that end
 // within room, so a wide rune is never split, and pads the cut with
 // spaces to room cells.

@@ -54,6 +54,7 @@
     "stroke_width": 1.0,
     "width": 10
   },
+  "note": { "fill": "#fff4c2", "stroke": "#e67700", "text": "#5c3c00" },
   "class": {
     "member_font": { "family": "Pangolin", "size": 12, "weight": 400, "color": "#3c3c3c" },
     "separator_width": 1.0

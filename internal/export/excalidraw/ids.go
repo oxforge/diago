@@ -59,15 +59,26 @@ func cardinalityID(arrowID, side string) string {
 // index; a fragment's section k by k after its fragment's: its divider
 // f#<i>s#<k> and its guard f#<i>s#<k>/guard. A message's label is ml#<i>,
 // bound to its arrow or, a self-message's, free; never "l" and the arrow's
-// id, where it would meet an edge label's prefix.
+// id, where it would meet an edge label's prefix. A note is the step at
+// its index: its box note#<i> and its text note#<i>/text, bound to it.
 func actorID(actor string) string     { return "a:" + actor }
 func actorTextID(actor string) string { return "at:" + actor }
 func lifelineID(actor string) string  { return "ll:" + actor }
 func messageID(i int) string          { return fmt.Sprintf("m#%d", i) }
 func messageLabelID(i int) string     { return fmt.Sprintf("ml#%d", i) }
+func noteID(i int) string             { return fmt.Sprintf("note#%d", i) }
+func noteTextID(i int) string         { return noteID(i) + "/text" }
 func activationID(i int) string       { return fmt.Sprintf("act#%d", i) }
 func fragmentID(i int) string         { return fmt.Sprintf("f#%d", i) }
 func fragmentTabID(i int) string      { return fragmentID(i) + "/tab" }
 func fragmentOperatorID(i int) string { return fragmentID(i) + "/op" }
 func dividerID(i, k int) string       { return fmt.Sprintf("f#%ds#%d", i, k) }
 func guardID(i, k int) string         { return dividerID(i, k) + "/guard" }
+
+// An actor-kind header's figure: its head is the actor's element, a:<id>,
+// and each of its four lines names its part before the ":", as a record
+// box's parts do.
+func figureBodyID(actor string) string     { return "a/body:" + actor }
+func figureArmsID(actor string) string     { return "a/arms:" + actor }
+func figureLeftLegID(actor string) string  { return "a/left-leg:" + actor }
+func figureRightLegID(actor string) string { return "a/right-leg:" + actor }

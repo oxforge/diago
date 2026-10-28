@@ -3,6 +3,8 @@ package sequence_test
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -1170,3 +1172,193 @@ const multiNestedSpec = `{"type":"sequence","actors":[{"id":"a","label":"A"},{"i
 "interactions":[{"from":"a","to":"b","label":"hello"},{"from":"a","to":"b","label":"one"},{"from":"b","to":"a","label":"two"},{"from":"a","to":"b","label":"three"}],
 "fragments":[{"type":"loop","over":["a","b"],"sections":[{"label":"each\nitem","start":1,"end":3}]},
 {"type":"opt","over":["a","b"],"sections":[{"label":"first\nonly","start":1,"end":2}]}]}`
+
+func TestLayout_ASelfMessageLabelEndsBeforeTheNextLifeline(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "self-label-spacing.json"))
+	require.NoError(t, err)
+	const long = "a fairly long self message label"
+	for _, np := range screenAndText() {
+		t.Run(np.name, func(t *testing.T) {
+			check := func(t *testing.T, spec string) {
+				ps := layOut(t, spec, np.p)
+				lb, ok := messageLabelBox(ps.Interactions[1], np.p)
+				require.True(t, ok)
+				assert.LessOrEqual(t, lb.x1+np.p.ActorPaddingX, ps.Actors[2].LineX,
+					"the label ends ActorPaddingX before the next lifeline")
+			}
+			check(t, string(raw))
+			// A multi-line label takes its widest line.
+			check(t, strings.Replace(string(raw), long, "ok\\na fairly long self message label\\nx", 1))
+
+			// Control: a self-message on the last actor moves no actor.
+			last := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[{"from":"a","to":"b","label":"m"},%s]}`
+			base := layOut(t, fmt.Sprintf(last, `{"from":"a","to":"b","label":"n"}`), np.p)
+			self := layOut(t, fmt.Sprintf(last, `{"from":"b","to":"b","label":"`+long+`"}`), np.p)
+			assert.Equal(t, base.Actors[1].LineX, self.Actors[1].LineX)
+		})
+	}
+}
+
+// SQ2.2: in text, a message that crosses lifelines reserves its label's
+// room, the widest line plus 2·ActorPaddingX, in its label gap: the gap
+// next to its to actor, the last in the direction it travels. Web App to
+// Audit Log crosses Auth Service, so the room lies between Auth Service
+// and Audit Log; Audit Log to Web App puts it between Web App and Auth
+// Service. The screen profile keeps the room between the message's own
+// lifelines, which already hold it here, so the label moves no actor.
+func TestLayout_ALongMessageReservesItsLabelInOneGap(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "crossing-label.json"))
+	require.NoError(t, err)
+	right := string(raw)
+	left := strings.Replace(right, `"from": "web", "to": "audit"`, `"from": "audit", "to": "web"`, 1)
+	require.NotEqual(t, right, left)
+	const widest = "record a failed login"
+
+	t.Run("text", func(t *testing.T) {
+		p := seqlayout.TextProfile()
+		lw, _ := p.MeasureText(widest, p.Fonts.LabelSize, p.Fonts.Family)
+		room := lw + 2*p.ActorPaddingX
+		for _, tc := range []struct {
+			name, spec string
+			gap        int // the label gap lies between actors gap and gap+1
+		}{
+			{"rightward", right, 1},
+			{"leftward", left, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ps := layOut(t, tc.spec, p)
+				assert.GreaterOrEqual(t, ps.Actors[tc.gap+1].LineX-ps.Actors[tc.gap].LineX, room,
+					"the gap next to the message's to actor holds its widest line and the padding")
+			})
+		}
+	})
+
+	t.Run("screen control", func(t *testing.T) {
+		p := seqlayout.ScreenProfile(fragFonts)
+		lw, _ := p.MeasureText(widest, p.Fonts.LabelSize, p.Fonts.Family)
+		room := lw + 2*p.ActorPaddingX
+		unlabelled := layOut(t, strings.Replace(right, `record a failed login\nattempt`, "", 1), p)
+		for _, spec := range []string{right, left} {
+			ps := layOut(t, spec, p)
+			assert.GreaterOrEqual(t, ps.Actors[2].LineX-ps.Actors[0].LineX, room, "the message's own lifelines hold the room")
+			assert.Less(t, ps.Actors[2].LineX-ps.Actors[1].LineX, room, "no single gap is widened for it")
+			for i := range ps.Actors {
+				assert.Equal(t, unlabelled.Actors[i].LineX, ps.Actors[i].LineX, "the label moves no actor on screen")
+			}
+		}
+	})
+}
+
+// SQ2.2 with SQ1.1: in text, a message across three gaps, from its first
+// actor to its fourth or back, reserves its label's room, the widest line
+// plus 2·ActorPaddingX, in the gap next to its to actor and no other: the
+// other two gaps are the unlabelled message's. Inside a frame over all four
+// actors the room is the same, and the frame's sides keep two blank
+// columns from every lifeline.
+func TestLayout_ACrossingLabelOverThreeGaps(t *testing.T) {
+	p := seqlayout.TextProfile()
+	const label = "a label wider than any gap"
+	lw, _ := p.MeasureText(label, p.Fonts.LabelSize, p.Fonts.Family)
+	room := lw + 2*p.ActorPaddingX
+	spec := func(from, to, label, fragments string) string {
+		return fmt.Sprintf(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"},{"id":"d","label":"D"}],
+"interactions":[{"from":%q,"to":%q,"label":%q},{"from":"b","to":"c","label":"next"}],"fragments":[%s]}`, from, to, label, fragments)
+	}
+	gaps := func(ps *model.PositionedSequence) []float64 {
+		var out []float64
+		for i := 1; i < len(ps.Actors); i++ {
+			out = append(out, ps.Actors[i].LineX-ps.Actors[i-1].LineX)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name, from, to string
+		gap            int // the label gap lies between actors gap and gap+1
+	}{
+		{"rightward", "a", "d", 2},
+		{"leftward", "d", "a", 0},
+	} {
+		for _, frame := range []string{"", `{"type":"opt","over":["a","d"],"sections":[{"label":"once","start":0,"end":0}]}`} {
+			name := tc.name
+			if frame != "" {
+				name += " in a frame"
+			}
+			t.Run(name, func(t *testing.T) {
+				ps := layOut(t, spec(tc.from, tc.to, label, frame), p)
+				plain := layOut(t, spec(tc.from, tc.to, "", frame), p)
+				got, want := gaps(ps), gaps(plain)
+				require.Less(t, want[tc.gap], room, "the unlabelled gap is too narrow for the label")
+				assert.GreaterOrEqual(t, got[tc.gap], room, "the gap next to the to actor holds the label and its padding")
+				for i := range got {
+					if i != tc.gap {
+						assert.InDelta(t, want[i], got[i], 1e-9, "gap %d is the unlabelled message's", i)
+					}
+				}
+				for fi, f := range ps.Fragments {
+					for _, side := range []float64{f.X, f.X + f.Width - p.CellW} {
+						for _, a := range ps.Actors {
+							assert.GreaterOrEqual(t, math.Abs(a.LineX-side), 3*p.CellW,
+								"fragment %d: a side at column %g, the %s lifeline at %g", fi, side/p.CellW, a.ID, a.LineX/p.CellW)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+// --- Actor kind (SQ4) ---
+
+// actorKindSpec is a participant Client, an actor labelled User of the
+// given kind and a participant labelled gateway, a message between each
+// pair of neighbors.
+func actorKindSpec(kind, gateway string) string {
+	return fmt.Sprintf(`{"type":"sequence","actors":[{"id":"c","label":"Client"},{"id":"u","label":"User","kind":%q},{"id":"g","label":%q}],
+"interactions":[{"from":"u","to":"c","label":"open"},{"from":"c","to":"g","label":"call"}]}`, kind, gateway)
+}
+
+// SQ4, SQ4.1, SQ4.2 and SQ2.1: an actor-kind header is as wide as a
+// participant's box with the same label, so the actors are spaced as for
+// participants, and its own height is the figure's, the gap and its label
+// block's: three rows and one per label line in text. Every header takes
+// the tallest header's height, the figure's beside one-line participants
+// and a taller participant's beside the figure, so every lifeline starts
+// level, under the headers.
+func TestLayout_ActorKindSharesTheHeaderHeight(t *testing.T) {
+	for _, np := range screenAndText() {
+		t.Run(np.name, func(t *testing.T) {
+			p := np.p
+			block := func(label string) float64 {
+				_, h := p.MeasureText(label, p.Fonts.HeaderSize, p.Fonts.Family)
+				return h
+			}
+			box := func(label string) float64 { return max(block(label)+2*p.ActorPaddingY, p.ActorMinHeight) }
+			figure := p.FigureHeight + p.FigureGap + block("User")
+			if p.TextMode() {
+				assert.InDelta(t, 4*p.CellH, figure, 1e-9, "a figure of three rows over a one-line label")
+			}
+			require.Greater(t, figure, box("Gateway"), "the figure is taller than a one-line box")
+
+			ps := layOut(t, actorKindSpec("actor", "Gateway"), p)
+			plain := layOut(t, actorKindSpec("participant", "Gateway"), p)
+			assert.Equal(t, []model.ActorKind{model.ActorParticipant, model.ActorActor, model.ActorParticipant},
+				[]model.ActorKind{ps.Actors[0].Kind, ps.Actors[1].Kind, ps.Actors[2].Kind})
+			for i, a := range ps.Actors {
+				assert.InDelta(t, figure, a.BoxH, 1e-9, "%s's header takes the figure's height", a.ID)
+				assert.InDelta(t, a.BoxY+a.BoxH, a.LineTop, 1e-9, "%s's lifeline starts under its header", a.ID)
+				assert.InDelta(t, ps.Actors[0].LineTop, a.LineTop, 1e-9, "%s's lifeline starts level", a.ID)
+				assert.InDelta(t, plain.Actors[i].BoxW, a.BoxW, 1e-9, "%s's header is as wide as a participant's", a.ID)
+				assert.InDelta(t, plain.Actors[i].LineX, a.LineX, 1e-9, "%s's lifeline is where a participant's is", a.ID)
+			}
+			assert.InDelta(t, plain.Actors[0].BoxH, box("Client"), 1e-9, "the control: participants alone keep their boxes' height")
+
+			tall := layOut(t, actorKindSpec("actor", "API\nGateway\nService"), p)
+			want := box("API\nGateway\nService")
+			require.Greater(t, want, figure, "the three-line box is taller than the figure")
+			for _, a := range tall.Actors {
+				assert.InDelta(t, want, a.BoxH, 1e-9, "%s's header takes the three-line box's height", a.ID)
+				assert.InDelta(t, tall.Actors[0].LineTop, a.LineTop, 1e-9, "%s's lifeline starts level", a.ID)
+			}
+		})
+	}
+}

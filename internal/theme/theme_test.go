@@ -1,7 +1,13 @@
 package theme
 
 import (
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/oxforge/diago/themes"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,4 +65,56 @@ func TestTheme_Accent(t *testing.T) {
 	} {
 		assert.Equal(t, tc.want, th.Accent(tc.color), "%q", tc.color)
 	}
+}
+
+// SQ3.6: every built-in theme sets its note block, and a theme without
+// one, or with part of one, loads with the colors it leaves out derived
+// from colors.yellow as an accented node's are.
+func TestTheme_NoteFallsBackToYellow(t *testing.T) {
+	for _, name := range []string{"default", "dark", "midnight", "sketch"} {
+		raw, err := themes.FS.ReadFile(name + ".json")
+		require.NoError(t, err)
+		var file map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(raw, &file))
+		_, ok := file["note"]
+		assert.True(t, ok, "%s sets its note block", name)
+		th, err := Load(name)
+		require.NoError(t, err)
+		assert.NotEqual(t, NoteStyle{}, th.Note, name)
+	}
+
+	def, err := themes.FS.ReadFile("default.json")
+	require.NoError(t, err)
+	var file map[string]any
+	require.NoError(t, json.Unmarshal(def, &file))
+	dir := t.TempDir()
+	write := func(name string, note any) {
+		f := maps.Clone(file)
+		f["name"] = name
+		if note == nil {
+			delete(f, "note")
+		} else {
+			f["note"] = note
+		}
+		data, err := json.Marshal(f)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".json"), data, 0o644))
+	}
+	write("nonote", nil)
+	write("halfnote", map[string]string{"fill": "#123456"})
+	write("badnote", map[string]string{"fill": "yellowish"})
+	t.Setenv("DIAGO_THEME_DIR", dir)
+
+	th, err := Load("nonote")
+	require.NoError(t, err, "a theme without a note block loads")
+	dc := DeriveColors(th.Colors["yellow"], th.Background, ElementNode)
+	assert.Equal(t, NoteStyle(dc), th.Note, "colors derived from colors.yellow")
+
+	th, err = Load("halfnote")
+	require.NoError(t, err)
+	assert.Equal(t, NoteStyle{Fill: "#123456", Stroke: dc.Stroke, Text: dc.Text}, th.Note, "a partial block falls back per key")
+
+	_, err = Load("badnote")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "note.fill")
 }

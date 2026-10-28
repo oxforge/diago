@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/oxforge/diago/internal/model"
@@ -23,17 +24,27 @@ type SequenceSpec struct {
 // ActorSpec is the JSON representation of a sequence diagram actor.
 type ActorSpec struct {
 	ID    string `json:"id"`
-	Label string `json:"label" jsonschema:"description=Text shown in the actor's header box. A \\n starts a new line."`
+	Label string `json:"label" jsonschema:"description=Text shown in the actor's header (its box\\, or under its figure). A \\n starts a new line."`
+	Kind  string `json:"kind,omitempty" jsonschema:"enum=participant,enum=actor,description=How the header is drawn: participant (the default) a box with the label in it; actor a stick figure with the label under it."`
 	Color string `json:"color,omitempty"`
 }
 
-// InteractionSpec is the JSON representation of a sequence diagram interaction.
+// InteractionSpec is the JSON representation of a step of a sequence
+// diagram's timeline: a message (from, to and its fields) or a note (note,
+// actors, place), never both.
 type InteractionSpec struct {
-	From  string `json:"from"`
-	To    string `json:"to"`
+	From  string `json:"from,omitempty" jsonschema:"description=A message's sender: an actor id."`
+	To    string `json:"to,omitempty" jsonschema:"description=A message's receiver: an actor id\\, the sender's own for a self-message."`
 	Label string `json:"label,omitempty" jsonschema:"description=Text shown on the message's arrow. A \\n starts a new line."`
 	Style string `json:"style,omitempty" jsonschema:"enum=solid,enum=dashed,enum=async"` // solid (default), dashed, async
 	Color string `json:"color,omitempty"`
+	// Activate and Deactivate set a message's activation bars (SQ5.2).
+	Activate   bool   `json:"activate,omitempty" jsonschema:"description=Activates the message's receiver at this message\\, opening an activation bar on its lifeline\\, nested in one already open. When any message sets activate or deactivate\\, the bars come from these flags only."`
+	Deactivate bool   `json:"deactivate,omitempty" jsonschema:"description=Deactivates the message's sender at this message\\, closing the innermost bar open on it\\, before activate opens one. The sender must be active."`
+	Note       string `json:"note,omitempty" jsonschema:"description=A note's text\\, drawn in a box on the timeline instead of a message. A \\n starts a new line."`
+	// Actors is the actors a note lies on.
+	Actors []string `json:"actors,omitempty" jsonschema:"description=The actors a note lies on: one or two for over (spanning both)\\, exactly one for left and right."`
+	Place  string   `json:"place,omitempty" jsonschema:"enum=over,enum=left,enum=right,description=Where a note lies: over its actors' lifelines (the default)\\, or left or right of its actor's."`
 }
 
 // FragmentSpec is the JSON representation of a sequence diagram fragment.
@@ -74,6 +85,7 @@ func ParseSequence(data []byte) (*model.SequenceDiagram, error) {
 
 	interactions, interactionErrs := validateInteractions(spec.Interactions, actorIDs)
 	errs = append(errs, interactionErrs...)
+	errs = append(errs, validateDeactivations(interactions, actorIDs)...)
 
 	fragments, fragmentErrs := validateFragments(spec.Fragments, sectionBounds(data), actorIDs, len(spec.Interactions))
 	errs = append(errs, fragmentErrs...)
@@ -163,6 +175,14 @@ func validateActors(specs []ActorSpec) ([]model.Actor, map[string]bool, Validati
 			})
 		}
 
+		kind, kindErr := model.ParseActorKind(a.Kind)
+		if kindErr != nil {
+			errs = append(errs, ValidationError{
+				Field:   field + ".kind",
+				Message: fmt.Sprintf("unknown actor kind %q", a.Kind),
+			})
+		}
+
 		if err := validateColor(field+".color", a.Color); err != nil {
 			errs = append(errs, *err)
 		}
@@ -170,19 +190,38 @@ func validateActors(specs []ActorSpec) ([]model.Actor, map[string]bool, Validati
 		actors = append(actors, model.Actor{
 			ID:    a.ID,
 			Label: multiLine(a.Label),
+			Kind:  kind,
 			Color: a.Color,
 		})
 	}
 	return actors, actorIDs, errs
 }
 
-// validateInteractions validates the interactions against the actor ids
-// and returns them, an unknown style read as solid.
+// validateInteractions validates the steps against the actor ids and
+// returns them, an unknown style read as solid: each is a message or a
+// note (SQ3), and a step that is both, or neither, is an error on the step.
 func validateInteractions(specs []InteractionSpec, actorIDs map[string]bool) ([]model.Interaction, ValidationErrors) {
 	var errs ValidationErrors
 	interactions := make([]model.Interaction, 0, len(specs))
 	for i, it := range specs {
 		field := fmt.Sprintf("interactions[%d]", i)
+
+		message, note := it.From != "" || it.To != "", it.Note != "" || it.Actors != nil || it.Place != ""
+		if message == note {
+			msg := "must be a message (from, to) or a note (note, actors, place)"
+			if message {
+				msg += ", not both"
+			}
+			errs = append(errs, ValidationError{Field: field, Message: msg})
+			interactions = append(interactions, model.Interaction{})
+			continue
+		}
+		if note {
+			n, noteErrs := validateNote(field, it, actorIDs)
+			errs = append(errs, noteErrs...)
+			interactions = append(interactions, n)
+			continue
+		}
 
 		for _, end := range [...]struct{ key, id string }{{"from", it.From}, {"to", it.To}} {
 			if end.id == "" {
@@ -212,14 +251,101 @@ func validateInteractions(specs []InteractionSpec, actorIDs map[string]bool) ([]
 		}
 
 		interactions = append(interactions, model.Interaction{
-			From:  it.From,
-			To:    it.To,
-			Label: optionalLines(it.Label),
-			Style: style,
-			Color: it.Color,
+			From:       it.From,
+			To:         it.To,
+			Label:      optionalLines(it.Label),
+			Style:      style,
+			Color:      it.Color,
+			Activate:   it.Activate,
+			Deactivate: it.Deactivate,
 		})
 	}
 	return interactions, errs
+}
+
+// validateDeactivations reports every message that deactivates its from
+// actor while no activation of it is open, counting the flags of every
+// step before it in array order, and a message's own deactivation before
+// its own activation (SQ5.2, SQ5.6), on the message's deactivate. A
+// message from an unknown actor has its own error and adds none.
+func validateDeactivations(interactions []model.Interaction, actorIDs map[string]bool) ValidationErrors {
+	var errs ValidationErrors
+	open := map[string]int{}
+	for i, it := range interactions {
+		if it.Deactivate && actorIDs[it.From] {
+			if open[it.From] == 0 {
+				errs = append(errs, ValidationError{
+					Field:   fmt.Sprintf("interactions[%d].deactivate", i),
+					Message: fmt.Sprintf("deactivates %q, which has no activation open: an earlier message's activate opens one", it.From),
+				})
+			} else {
+				open[it.From]--
+			}
+		}
+		if it.Activate {
+			open[it.To]++
+		}
+	}
+	return errs
+}
+
+// validateNote validates the note step it, at field, against the actor
+// ids and returns it: its text is not empty; left and right take exactly
+// one actor and over one or two, each a known actor named once; the
+// message fields, the activation flags among them (SQ3.7), are not set.
+func validateNote(field string, it InteractionSpec, actorIDs map[string]bool) (model.Interaction, ValidationErrors) {
+	var errs ValidationErrors
+	if it.Note == "" {
+		errs = append(errs, ValidationError{Field: field + ".note", Message: "must not be empty"})
+	}
+
+	place, placeErr := model.ParseNotePlace(it.Place)
+	if placeErr != nil {
+		errs = append(errs, ValidationError{
+			Field:   field + ".place",
+			Message: fmt.Sprintf("unknown note place %q", it.Place),
+		})
+	}
+	switch n := len(it.Actors); {
+	case placeErr != nil:
+	case place == model.NoteOver && (n < 1 || n > 2):
+		errs = append(errs, ValidationError{
+			Field:   field + ".actors",
+			Message: fmt.Sprintf("a note over actors takes one or two actors, got %d", n),
+		})
+	case place != model.NoteOver && n != 1:
+		errs = append(errs, ValidationError{
+			Field:   field + ".actors",
+			Message: fmt.Sprintf("a note %s of an actor takes exactly one actor, got %d", place, n),
+		})
+	}
+	for j, id := range it.Actors {
+		f := fmt.Sprintf("%s.actors[%d]", field, j)
+		switch {
+		case !actorIDs[id]:
+			errs = append(errs, ValidationError{Field: f, Message: fmt.Sprintf("references unknown actor id %q", id)})
+		case slices.Contains(it.Actors[:j], id):
+			errs = append(errs, ValidationError{Field: f, Message: fmt.Sprintf("names actor %q twice", id)})
+		}
+	}
+
+	for _, set := range [...]struct {
+		key string
+		set bool
+	}{{"label", it.Label != ""}, {"style", it.Style != ""}, {"color", it.Color != ""}, {"activate", it.Activate}, {"deactivate", it.Deactivate}} {
+		if set.set {
+			errs = append(errs, ValidationError{
+				Field:   field + "." + set.key,
+				Message: fmt.Sprintf("a note takes no %s: it is a message's field", set.key),
+			})
+		}
+	}
+
+	return model.Interaction{
+		Note:   multiLine(it.Note),
+		Actors: it.Actors,
+		Place:  place,
+	}, errs
 }
 
 // validateFragments validates the fragments against the actor ids, the

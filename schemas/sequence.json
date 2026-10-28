@@ -10,7 +10,15 @@
         },
         "label": {
           "type": "string",
-          "description": "Text shown in the actor's header box. A \\n starts a new line."
+          "description": "Text shown in the actor's header (its box, or under its figure). A \\n starts a new line."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "participant",
+            "actor"
+          ],
+          "description": "How the header is drawn: participant (the default) a box with the label in it; actor a stick figure with the label under it."
         },
         "color": {
           "type": "string"
@@ -77,12 +85,131 @@
       ]
     },
     "InteractionSpec": {
+      "oneOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "properties": {
+                  "note": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "note"
+                ]
+              },
+              {
+                "required": [
+                  "actors"
+                ]
+              },
+              {
+                "properties": {
+                  "place": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "place"
+                ]
+              }
+            ]
+          },
+          "required": [
+            "from",
+            "to"
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "properties": {
+                  "from": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "from"
+                ]
+              },
+              {
+                "properties": {
+                  "to": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "to"
+                ]
+              },
+              {
+                "properties": {
+                  "label": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              },
+              {
+                "properties": {
+                  "style": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "style"
+                ]
+              },
+              {
+                "properties": {
+                  "color": {
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "color"
+                ]
+              },
+              {
+                "properties": {
+                  "activate": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "activate"
+                ]
+              },
+              {
+                "properties": {
+                  "deactivate": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "deactivate"
+                ]
+              }
+            ]
+          },
+          "required": [
+            "note",
+            "actors"
+          ]
+        }
+      ],
       "properties": {
         "from": {
-          "type": "string"
+          "type": "string",
+          "description": "A message's sender: an actor id."
         },
         "to": {
-          "type": "string"
+          "type": "string",
+          "description": "A message's receiver: an actor id, the sender's own for a self-message."
         },
         "label": {
           "type": "string",
@@ -98,14 +225,38 @@
         },
         "color": {
           "type": "string"
+        },
+        "activate": {
+          "type": "boolean",
+          "description": "Activates the message's receiver at this message, opening an activation bar on its lifeline, nested in one already open. When any message sets activate or deactivate, the bars come from these flags only."
+        },
+        "deactivate": {
+          "type": "boolean",
+          "description": "Deactivates the message's sender at this message, closing the innermost bar open on it, before activate opens one. The sender must be active."
+        },
+        "note": {
+          "type": "string",
+          "description": "A note's text, drawn in a box on the timeline instead of a message. A \\n starts a new line."
+        },
+        "actors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "The actors a note lies on: one or two for over (spanning both), exactly one for left and right."
+        },
+        "place": {
+          "type": "string",
+          "enum": [
+            "over",
+            "left",
+            "right"
+          ],
+          "description": "Where a note lies: over its actors' lifelines (the default), or left or right of its actor's."
         }
       },
       "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "from",
-        "to"
-      ]
+      "type": "object"
     },
     "SequenceSpec": {
       "properties": {

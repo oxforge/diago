@@ -63,8 +63,7 @@ func RenderSequenceWithOptions(seq *model.PositionedSequence, th theme.Theme, op
 	doc.Defs = sequenceMarkers(seq.Interactions, th, opts, sketch)
 
 	// Fragments behind everything, then lifelines and activation bars, then
-	// interactions, then the actor header boxes, covering the lifelines'
-	// tops.
+	// interactions, then the actor headers.
 	doc.Children = append(doc.Children, renderFragments(seq.Fragments, th, opts)...)
 	doc.Children = append(doc.Children, renderLifelines(seq, th, opts)...)
 	doc.Children = append(doc.Children, renderInteractions(seq.Interactions, th, opts, sketch)...)
@@ -80,7 +79,8 @@ func RenderSequenceWithOptions(seq *model.PositionedSequence, th theme.Theme, op
 }
 
 // sequenceMarkers returns a sequence render's marker defs: the base filled
-// and open arrowheads, then the markerSet the interactions use.
+// and open arrowheads, then the markerSet the messages use. A note has no
+// arrowhead.
 func sequenceMarkers(its []model.PositionedInteraction, th theme.Theme, opts *RenderOptions, sketch bool) []Element {
 	size, stroke := th.Edge.ArrowSize, th.Edge.Stroke
 	pair := func(suffix, fill string) []Element {
@@ -95,6 +95,9 @@ func sequenceMarkers(its []model.PositionedInteraction, th theme.Theme, opts *Re
 	}
 	var set markerSet
 	for i, it := range its {
+		if it.IsNote() {
+			continue
+		}
 		set.add(ownAccent(it.Color, th, opts), opts.class("interaction", strconv.Itoa(i)), false, th, opts)
 	}
 	return append(defs, set.defs(pair, nil)...)
@@ -118,9 +121,11 @@ func renderFragments(fragments []model.PositionedFragment, th theme.Theme, opts 
 	return out
 }
 
-// renderLifelines renders the dashed lifelines, then the activation bars.
-// A status-aware render instead groups each lifeline with its actor's bars,
-// so the lifeline's status also carries them.
+// renderLifelines renders the dashed lifelines, then the activation bars,
+// each at its box and in the layout's order, by depth, so a nested bar,
+// which the layout offsets, is drawn over the one it nests in (SQ5.3). A
+// status-aware render instead groups each lifeline with its actor's bars,
+// in the same order, so the lifeline's status also carries them.
 func renderLifelines(seq *model.PositionedSequence, th theme.Theme, opts *RenderOptions) []Element {
 	var out []Element
 	if opts == nil {
@@ -148,19 +153,25 @@ func renderLifelines(seq *model.PositionedSequence, th theme.Theme, opts *Render
 	return out
 }
 
-// renderInteractions renders the interactions, in order, each with the
-// arrowheads of its markerSuffix. A status-aware render gives each its
-// class and its label's backing the class "backing", which the status
-// stroke skips.
+// renderInteractions renders the steps, in order: each message with the
+// arrowheads of its markerSuffix, each note as its folded box (renderNote).
+// A status-aware render gives each its class and a message label's backing
+// the class "backing", which the status stroke skips.
 func renderInteractions(its []model.PositionedInteraction, th theme.Theme, opts *RenderOptions, sketch bool) []Element {
 	out := make([]Element, 0, len(its))
 	for i, it := range its {
-		accent := ownAccent(it.Color, th, opts)
 		var cls, backingClass string
 		if opts != nil {
 			cls = opts.class("interaction", strconv.Itoa(i))
 			backingClass = "backing"
 		}
+		if it.IsNote() {
+			grp := renderNote(i, it, th, sketch)
+			grp.Class = cls
+			out = append(out, grp)
+			continue
+		}
+		accent := ownAccent(it.Color, th, opts)
 		var filled, open string
 		if suffix := markerSuffix(opts, cls, accent); suffix != "" {
 			filled, open = statusMarkerID(suffix, false), openStatusMarkerID(suffix)
@@ -174,7 +185,7 @@ func renderInteractions(its []model.PositionedInteraction, th theme.Theme, opts 
 	return out
 }
 
-// renderActors renders the actor header boxes. An actor's accent sets its
+// renderActors renders the actor headers. An actor's accent sets its
 // fill and, unless the render paints status, its stroke and text color.
 func renderActors(actors []model.PositionedActor, th theme.Theme, opts *RenderOptions, sketch bool) []Element {
 	out := make([]Element, 0, len(actors))

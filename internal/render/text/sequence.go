@@ -45,7 +45,8 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 		g.vline(px2row(a.LineTop), px2row(a.LineBottom)-1, colOf[a.ID], styleOf(opts.RemovedActors, a.ID, styleSolid))
 	}
 
-	// 2. Activation bars.
+	// 2. Activation bars, every depth in its lifeline's column: text art
+	// has no half cells (SQ5.3).
 	active := map[string]map[int]bool{}
 	if showActivations {
 		for _, act := range ps.Activations {
@@ -70,18 +71,29 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 		drawFragment(g, f, colOf)
 	}
 
-	// 4. Messages.
+	// 4. Messages and notes, a note over the lifelines and bars it covers.
 	for i, m := range ps.Interactions {
+		if m.IsNote() {
+			drawNote(g, m, opts.RemovedMessages[i])
+			continue
+		}
 		drawMessage(g, m, colOf, active, opts.RemovedMessages[i])
 	}
 
 	// 5. Actor headers top and bottom, last so they win, each label's
-	// lines broken at "\n" (SQ2.1).
+	// lines broken at "\n" (SQ2.1): a box, or an actor-kind header's
+	// figure (SQ4.2, SQ4.3), which has no border for a removed actor to
+	// dash.
 	for _, a := range ps.Actors {
 		w := px2col(a.BoxX+a.BoxW) - px2col(a.BoxX)
 		h := px2row(a.BoxY+a.BoxH) - px2row(a.BoxY)
 		left := colOf[a.ID] - w/2
 		lines := strings.Split(a.Label, "\n")
+		if a.Kind == model.ActorActor {
+			drawFigure(g, colOf[a.ID], w, px2row(a.BoxY)+h-len(stickFigure)-len(lines), lines, false)
+			drawFigure(g, colOf[a.ID], w, px2row(a.LineBottom), lines, true)
+			continue
+		}
 		st := styleOf(opts.RemovedActors, a.ID, styleSolid)
 		g.box(left, px2row(a.BoxY), w, h, lines, boxFrame{}, st)
 		g.box(left, px2row(a.LineBottom), w, h, lines, boxFrame{}, st)
@@ -90,6 +102,32 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 	art, top := g.render()
 	titledArt, titleLines := withTitle(art, ps.Title)
 	return Result{Art: titledArt, TopRow: top - titleLines}
+}
+
+// stickFigure is an actor-kind header's figure in text art, row by row,
+// its middle column on the lifeline (SQ4.2).
+var stickFigure = [...]string{" o ", `/|\`, `/ \`}
+
+// drawFigure paints an actor-kind header or footer from row top: the
+// figure's three rows on column col, then the label's lines, or for a
+// footer the lines first and the figure, upright, under them (SQ4.3).
+// Each line, cut to the header's w columns less one on either side, is
+// centered on the figure's axis by display width: its middle cell, the
+// right-hand one of the two middle cells for an even width, on column col
+// (SQ4.2). The header's spare rows, above a header's figure and below a
+// footer's, stay as they are.
+func drawFigure(g *charGrid, col, w, top int, lines []string, footer bool) {
+	figTop, labelTop := top, top+len(stickFigure)
+	if footer {
+		figTop, labelTop = top+len(lines), top
+	}
+	for i, row := range stickFigure {
+		g.writeText(col-1, figTop+i, row)
+	}
+	for i, line := range lines {
+		line = fit(line, max(0, w-2))
+		g.writeText(col-cells.Width(line)/2, labelTop+i, line)
+	}
 }
 
 // drawFragment paints the double-line frame, ╪ at every lifeline on frame
@@ -173,15 +211,40 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 	}
 }
 
+// drawNote paints a note (SQ3.6) at its layout box: rounded corners ╭╮╰╯
+// joined by ─ and │, dashed sides for a removed note, the interior
+// cleared over the lifelines and activation bars it covers, and its
+// text's lines, broken at "\n", each without the zero-width runes that
+// open it (cells.TrimMarks), one row each between the border rows,
+// centered by display width as an actor's label is in its box.
+func drawNote(g *charGrid, n model.PositionedInteraction, removed bool) {
+	left, top := px2col(n.NoteX), px2row(n.NoteY)
+	w, h := px2col(n.NoteX+n.NoteW)-left, px2row(n.NoteY+n.NoteH)-top
+	lines := strings.Split(n.Note, "\n")
+	for i := range lines {
+		lines[i] = cells.TrimMarks(lines[i])
+	}
+	st := styleSolid
+	if removed {
+		st = styleDashed
+	}
+	g.box(left, top, w, h, lines, boxFrame{Rounded: true}, st)
+}
+
 // drawMessage paints one message: a run between the two columns, dashed
 // for a dashed message and for a removed one whatever its style, a head at
-// the destination, a ┠/┨ departure when leaving an active bar, and the
-// label's lines (labelBlock), each centered on the run by its display width
-// and strictly between the two lifelines: the line on the wire row written
-// over the wire between a blank on each side, the others on the rows above
-// and below it. A self-message's lines go right of its loop after a blank,
-// centered on its middle row. A zero-width rune that opens a line is
-// dropped (cells.TrimMarks), not put on the blank before it.
+// the destination, a ┠/┨ departure when leaving an active bar, a ╂ on
+// each bar it crosses between its two actors (SQ5.3), and the label's
+// lines (labelBlock), each centered by its display width in the
+// message's label gap (labelGap), which the layout keeps wide enough for
+// them: the line on the wire row written over the wire between a blank on
+// each side, the others on the rows above and below it. A self-message's
+// lines go right of its loop after a blank, centered on its middle row. A
+// zero-width rune that opens a line is dropped (cells.TrimMarks), not put
+// on the blank before it. Every line is written around a lifeline, an
+// activation bar or a frame's side it still meets on a layout that left it
+// no room (upright, writeAround), so the glyph stays and no letter is lost
+// (SQ2.2).
 func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool, removed bool) {
 	filled := m.Style != model.InteractionAsync
 	st := styleSolid
@@ -203,7 +266,7 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		top, lines := labelBlock(m.Label, (yTop+yBottom)/2)
 		for i, line := range lines {
 			if line != "" {
-				g.writeText(xRight+1, top+i, " "+line)
+				g.writeAround(xRight+1, top+i, " "+line, g.upright)
 			}
 		}
 		return
@@ -232,6 +295,14 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 			g.setGlyph(fromCol, y, '┨')
 		}
 	}
+	// a bar the wire crosses between its two actors shows the crossing,
+	// as a lifeline with no bar shows ┼ (SQ5.3)
+	for id, c := range colOf {
+		if (c-fromCol)*(c-toCol) < 0 && active[id][y] {
+			g.setGlyph(c, y, '╂')
+		}
+	}
+	lo, hi := labelGap(fromCol, toCol, colOf)
 	top, lines := labelBlock(m.Label, y)
 	for i, line := range lines {
 		if line == "" {
@@ -240,10 +311,44 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		if top+i == y {
 			line = " " + line + " "
 		}
-		start := (fromCol+toCol)/2 - cells.Width(line)/2
-		// the label never covers the wire's ends: the source junction and the head
-		g.writeIn(start, top+i, line, min(fromCol, toCol)+1, max(fromCol, toCol)-1)
+		// the wire's ends, the source junction and the head, are on their
+		// lifelines, so the line keeps them too
+		g.writeAround(max(0, (lo+hi)/2-cells.Width(line)/2), top+i, line, g.upright)
 	}
+}
+
+// labelGap is the columns of the two lifelines around a straight
+// message's label gap (SQ2.2), the lower first: its to actor's and the
+// nearest one toward its from actor, the from actor's own when no
+// lifeline lies between them.
+func labelGap(fromCol, toCol int, colOf map[string]int) (lo, hi int) {
+	near := fromCol
+	for _, c := range colOf {
+		if (c-near)*(c-toCol) < 0 { // c lies strictly between near and to
+			near = c
+		}
+	}
+	return min(near, toCol), max(near, toCol)
+}
+
+// upright reports whether cell (x, y) holds a lifeline, an activation bar
+// or a frame's side, which a label line keeps (SQ2.2): ink running north
+// or south, whatever glyph covers it there (a bar, a head, a junction, a
+// letter), or the frame's double-line border, which is drawn in glyphs
+// only.
+func (g *charGrid) upright(x, y int) bool {
+	i, ok := g.idx(x, y)
+	if !ok {
+		return false
+	}
+	if g.flags[i]&(flagN|flagS) != 0 {
+		return true
+	}
+	switch g.resolve(i) {
+	case '║', '╟', '╢', '╔', '╗', '╚', '╝':
+		return true
+	}
+	return false
 }
 
 // labelBlock is a message label's lines, broken at "\n", each without the

@@ -363,7 +363,7 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	orig := model.PositionedSequence{
 		Actors: []model.PositionedActor{
 			{ID: "client", Label: "Client", BoxX: 10, BoxY: 10, BoxW: 80, BoxH: 30, LineX: 50, LineTop: 40, LineBottom: 300},
-			{ID: "server", Label: "Server", BoxX: 200, BoxY: 10, BoxW: 80, BoxH: 30, LineX: 240, LineTop: 40, LineBottom: 300},
+			{ID: "server", Label: "Server", BoxX: 200, BoxY: 10, BoxW: 80, BoxH: 30, LineX: 240, LineTop: 40, LineBottom: 300, Kind: model.ActorActor},
 		},
 		Interactions: []model.PositionedInteraction{
 			{From: "client", To: "server", Label: "GET /", Style: model.InteractionSolid, Y: 80, FromX: 50, ToX: 240},
@@ -403,6 +403,9 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	assert.True(t, strings.Contains(js, `"style":"dashed"`), "InteractionDashed should marshal as \"dashed\"")
 	assert.True(t, strings.Contains(js, `"style":"async"`), "InteractionAsync should marshal as \"async\"")
 	assert.True(t, strings.Contains(js, `"type":"alt"`), "FragmentAlt should marshal as \"alt\"")
+	// An actor kind marshals as its string, the default participant not at all.
+	assert.Equal(t, 1, strings.Count(js, `"kind":`), "only the actor-kind actor writes its kind")
+	assert.True(t, strings.Contains(js, `"kind":"actor"`), "ActorActor should marshal as \"actor\"")
 
 	var got model.PositionedSequence
 	require.NoError(t, json.Unmarshal(data, &got))
@@ -414,6 +417,7 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 		assert.Equal(t, a.ID, got.Actors[i].ID)
 		assert.Equal(t, a.BoxX, got.Actors[i].BoxX)
 		assert.Equal(t, a.LineBottom, got.Actors[i].LineBottom)
+		assert.Equal(t, a.Kind, got.Actors[i].Kind)
 	}
 	require.Len(t, got.Interactions, len(orig.Interactions))
 	for i, ia := range orig.Interactions {
@@ -426,4 +430,74 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	assert.Equal(t, orig.Fragments[0].Sections, got.Fragments[0].Sections)
 	require.Len(t, got.Activations, 1)
 	assert.Equal(t, orig.Activations[0].ActorID, got.Activations[0].ActorID)
+}
+
+// An actor kind is participant by default, its zero value, so an actor
+// that names no kind is a participant.
+func TestParseActorKind(t *testing.T) {
+	tests := []struct {
+		input   string
+		want    model.ActorKind
+		wantErr bool
+	}{
+		{"participant", model.ActorParticipant, false},
+		{"", model.ActorParticipant, false},
+		{"actor", model.ActorActor, false},
+		{"boundary", model.ActorParticipant, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got, err := model.ParseActorKind(tt.input)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+	var zero model.ActorKind
+	assert.Equal(t, model.ActorParticipant, zero)
+	assert.Equal(t, "participant", model.ActorParticipant.String())
+	assert.Equal(t, "actor", model.ActorActor.String())
+	assert.Equal(t, []string{"participant", "actor"}, model.ActorKindValues())
+}
+
+// A note's place is over by default, its zero value, so a note that names
+// no place lies over its actors (SQ3).
+func TestParseNotePlace(t *testing.T) {
+	tests := []struct {
+		input   string
+		want    model.NotePlace
+		wantErr bool
+	}{
+		{"over", model.NoteOver, false},
+		{"", model.NoteOver, false},
+		{"left", model.NoteLeft, false},
+		{"right", model.NoteRight, false},
+		{"under", model.NoteOver, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got, err := model.ParseNotePlace(tt.input)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+	var zero model.NotePlace
+	assert.Equal(t, model.NoteOver, zero)
+	assert.Equal(t, []string{"over", "left", "right"}, model.NotePlaceValues())
+}
+
+// A step with a note is a note, and a message is none; a positioned step
+// says the same.
+func TestInteraction_IsNote(t *testing.T) {
+	assert.True(t, model.Interaction{Note: "n", Actors: []string{"a"}}.IsNote())
+	assert.False(t, model.Interaction{From: "a", To: "b"}.IsNote())
+	assert.True(t, model.PositionedInteraction{Note: "n"}.IsNote())
+	assert.False(t, model.PositionedInteraction{From: "a", To: "b"}.IsNote())
 }

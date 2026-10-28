@@ -101,6 +101,16 @@ func TestAlignSequences_ColorChangeIsChanged(t *testing.T) {
 	assert.Equal(t, [][3]any{{Changed, 0, 0}}, steps(alignSequences(before, after)))
 }
 
+// SQ5.2: a message whose activation flags change aligns on its strong
+// key and is changed, as for a color change.
+func TestAlignSequences_FlagChangeIsChanged(t *testing.T) {
+	before := parseSeq(t, `{"type":"sequence","actors":[{"id":"u","label":"U"},{"id":"w","label":"W"}],
+ "interactions":[{"from":"u","to":"w","label":"ping"},{"from":"w","to":"u","label":"pong"},{"from":"u","to":"w","label":"bye"}]}`)
+	after := parseSeq(t, `{"type":"sequence","actors":[{"id":"u","label":"U"},{"id":"w","label":"W"}],
+ "interactions":[{"from":"u","to":"w","label":"ping","activate":true},{"from":"w","to":"u","label":"pong","deactivate":true},{"from":"u","to":"w","label":"bye"}]}`)
+	assert.Equal(t, [][3]any{{Changed, 0, 0}, {Changed, 1, 1}, {Same, 2, 2}}, steps(alignSequences(before, after)))
+}
+
 func TestAlignSequences_RemovedActorSplicedBesideLeftNeighbour(t *testing.T) {
 	before := parseSeq(t, `{"type":"sequence",
  "actors":[{"id":"x","label":"X"},{"id":"u","label":"User"},{"id":"m","label":"Mail"},{"id":"n","label":"Notify"},{"id":"w","label":"Web"}],

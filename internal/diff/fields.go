@@ -110,15 +110,36 @@ func groupFields(o, n model.Group) []FieldChange {
 func actorFields(o, n model.Actor) []FieldChange {
 	var f fieldDiffer
 	f.add("label", quotedValue(o.Label), quotedValue(n.Label))
+	f.add("kind", o.Kind.String(), n.Kind.String())
 	f.add("color", wordValue(o.Color), wordValue(n.Color))
 	return f
 }
 
-// messageFields lists a changed message's differing fields.
+// stepFields lists a changed step's differing fields: a note's
+// (noteFields) or a message's (messageFields).
+func stepFields(o, n model.Interaction) []FieldChange {
+	if n.IsNote() {
+		return noteFields(o, n)
+	}
+	return messageFields(o, n)
+}
+
+// noteFields lists a changed note's differing fields: its text, the one
+// field its weak key leaves out (SQ3).
+func noteFields(o, n model.Interaction) []FieldChange {
+	var f fieldDiffer
+	f.add("note", quotedValue(o.Note), quotedValue(n.Note))
+	return f
+}
+
+// messageFields lists a changed message's differing fields, its
+// activation flags among them (SQ5.2).
 func messageFields(o, n model.Interaction) []FieldChange {
 	var f fieldDiffer
 	f.add("label", quotedValue(o.Label), quotedValue(n.Label))
 	f.add("style", o.Style.String(), n.Style.String())
 	f.add("color", wordValue(o.Color), wordValue(n.Color))
+	f.add("activate", strconv.FormatBool(o.Activate), strconv.FormatBool(n.Activate))
+	f.add("deactivate", strconv.FormatBool(o.Deactivate), strconv.FormatBool(n.Deactivate))
 	return f
 }

@@ -100,6 +100,13 @@ func TestMessageFields(t *testing.T) {
 	assert.Equal(t, []FieldChange{{"label", `"a"`, `"b"`}, {"style", "solid", "async"}, {"color", "none", "blue"}},
 		messageFields(seq.Interactions[0], seq.Interactions[1]))
 	assert.Empty(t, messageFields(seq.Interactions[0], seq.Interactions[0]))
+
+	// SQ5.2: the activation flags are message fields.
+	seq = parseSeq(t, `{"type":"sequence","actors":[{"id":"u","label":"U"},{"id":"w","label":"W"}],"interactions":[
+	 {"from":"u","to":"w","label":"a"},{"from":"u","to":"w","label":"a","activate":true},
+	 {"from":"w","to":"u","label":"b"},{"from":"w","to":"u","label":"b","deactivate":true}]}`)
+	assert.Equal(t, []FieldChange{{"activate", "false", "true"}}, messageFields(seq.Interactions[0], seq.Interactions[1]))
+	assert.Equal(t, []FieldChange{{"deactivate", "true", "false"}}, messageFields(seq.Interactions[3], seq.Interactions[2]))
 }
 
 func TestDiffGraphs_RelationCardsInSpecOrientation(t *testing.T) {

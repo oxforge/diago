@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/oxforge/diago/internal/diff"
+	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
@@ -265,24 +267,28 @@ func TestExportSequence_Deterministic(t *testing.T) {
 
 func TestExportSequence_EveryElementIDIsUniqueAndEveryReferenceResolves(t *testing.T) {
 	th := themetest.Default()
-	ps := laidOut(t, loginSpec, th)
-	ps.Title = "Login"
-	data, err := ExportSequence(ps, th, nil)
-	require.NoError(t, err)
-	doc := parseDoc(t, data)
-	ids := map[string]bool{}
-	for _, el := range doc.Elements {
-		assert.False(t, ids[el.ID], "duplicate id %q", el.ID)
-		ids[el.ID] = true
-		assert.NotRegexp(t, "^le", el.ID, "le is the edge labels' prefix")
-	}
-	for _, el := range doc.Elements {
-		if el.ContainerID != nil {
-			assert.True(t, ids[*el.ContainerID], "%q's container %q", el.ID, *el.ContainerID)
-		}
-		for _, b := range el.BoundElements {
-			assert.True(t, ids[b.ID], "%q binds %q", el.ID, b.ID)
-		}
+	for name, spec := range map[string]string{"login": loginSpec, "notes": notesSpec} {
+		t.Run(name, func(t *testing.T) {
+			ps := laidOut(t, spec, th)
+			ps.Title = "Login"
+			data, err := ExportSequence(ps, th, nil)
+			require.NoError(t, err)
+			doc := parseDoc(t, data)
+			ids := map[string]bool{}
+			for _, el := range doc.Elements {
+				assert.False(t, ids[el.ID], "duplicate id %q", el.ID)
+				ids[el.ID] = true
+				assert.NotRegexp(t, "^le", el.ID, "le is the edge labels' prefix")
+			}
+			for _, el := range doc.Elements {
+				if el.ContainerID != nil {
+					assert.True(t, ids[*el.ContainerID], "%q's container %q", el.ID, *el.ContainerID)
+				}
+				for _, b := range el.BoundElements {
+					assert.True(t, ids[b.ID], "%q binds %q", el.ID, b.ID)
+				}
+			}
+		})
 	}
 }
 
@@ -331,4 +337,172 @@ func TestExportSequence_FollowsTheThemeStyle(t *testing.T) {
 			assert.Equal(t, 1, el.FontFamily, id)
 		}
 	}
+}
+
+// actorKindSpec is an actor-kind User beside a participant Server.
+const actorKindSpec = `{"type":"sequence","actors":[{"id":"u","label":"User","kind":"actor"},{"id":"s","label":"Server"}],
+	"interactions":[{"from":"u","to":"s","label":"request"}]}`
+
+// SQ4.1: an actor-kind header exports as the SVG's figure, an ellipse for
+// its head and four lines for its body, its arms and its legs, centered on
+// the lifeline, with its label free under it, centered on the lifeline
+// and ending where it starts; every part shares the group a:<id> with the
+// lifeline, so they move as one. The participant beside it keeps its box.
+// A diff paints every part in its actor's status, as it paints a box.
+func TestExportSequence_AStickFigureHeader(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, actorKindSpec, th)
+	els := sequenceElements(t, ps, th)
+	u := ps.Actors[0]
+	lh := font.LineHeight(th.Actor.Font.Size)
+	f := model.FigureAbove(u, lh)
+	assert.InDelta(t, u.LineTop-lh-model.FigureGap, f.Feet(), 1e-9, "the feet a gap above the label")
+
+	head, ok := els[actorID("u")]
+	require.True(t, ok, "the head")
+	assert.Equal(t, "ellipse", head.Type)
+	assert.Equal(t, at(f.HeadX-f.HeadR, f.HeadY-f.HeadR, 2*f.HeadR, 2*f.HeadR), rect(head))
+	assert.InDelta(t, u.LineX, f.HeadX, 1e-9, "the head on the lifeline")
+	parts := []testElement{head}
+	for i, id := range []string{figureBodyID("u"), figureArmsID("u"), figureLeftLegID("u"), figureRightLegID("u")} {
+		limb, ok := els[id]
+		require.True(t, ok, id)
+		assert.Equal(t, "line", limb.Type, id)
+		assert.Equal(t, []model.Point{pt(f.Limbs()[i][0].X, f.Limbs()[i][0].Y), pt(f.Limbs()[i][1].X, f.Limbs()[i][1].Y)}, absPoints(limb), id)
+		parts = append(parts, limb)
+	}
+	label, ok := els[actorTextID("u")]
+	require.True(t, ok, "the label")
+	assert.Nil(t, label.ContainerID, "a free label: the figure holds none")
+	assert.Equal(t, "User", label.Text)
+	assert.Equal(t, "center", label.TextAlign)
+	assert.InDelta(t, u.LineTop-lh/2, label.Y+label.Height/2, 0.5, "the label ends where the lifeline starts")
+	assert.InDelta(t, u.LineX, label.X+label.Width/2, 0.5, "the label centered on the lifeline")
+	parts = append(parts, label, els[lifelineID("u")])
+	for _, p := range parts {
+		assert.Equal(t, []string{actorID("u")}, p.GroupIDs, "%s moves with the figure", p.ID)
+	}
+	assert.Equal(t, "rectangle", els[actorID("s")].Type, "a participant keeps its box")
+	_, ok = els[figureBodyID("s")]
+	assert.False(t, ok, "and draws no figure")
+
+	data, err := ExportSequence(ps, th, &export.Diff{Actors: map[string]diff.Status{"u": diff.Removed}})
+	require.NoError(t, err)
+	removed := map[string]testElement{}
+	for _, el := range parseDoc(t, data).Elements {
+		removed[el.ID] = el
+	}
+	for _, id := range []string{actorID("u"), figureBodyID("u"), figureArmsID("u"), figureLeftLegID("u"), figureRightLegID("u")} {
+		assertShape(t, removed[id], diff.Removed, th)
+	}
+	assertText(t, removed[actorTextID("u")], diff.Removed, th)
+}
+
+// notesSpec has a note over one actor, one over two (on two lines), one
+// left of the first actor and one right of the last, between two
+// messages.
+const notesSpec = `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}],
+	"interactions":[{"from":"a","to":"b","label":"hello"},{"note":"checks","actors":["b"]},{"note":"spans\nall","actors":["c","a"]},
+	{"note":"left","actors":["a"],"place":"left"},{"note":"right","actors":["c"],"place":"right"},{"from":"b","to":"a","label":"bye"}]}`
+
+// SQ3: a note exports as a rectangle at its laid-out box, square-cornered,
+// filled and stroked in the theme's note colors, with its text bound to
+// it, centered, its lines kept, in the message label size and the note's
+// text color; the two share the group note#<i>, its step's index, draw no
+// message and lie over the lifelines they cover. A diff paints both in
+// the step's status; a same note keeps the note's stroke, faded. The
+// control: the messages beside the notes keep their arrows.
+func TestExportSequence_Notes(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, notesSpec, th)
+	data, err := ExportSequence(ps, th, nil)
+	require.NoError(t, err)
+	els := map[string]testElement{}
+	order := map[string]int{}
+	for k, el := range parseDoc(t, data).Elements {
+		els[el.ID], order[el.ID] = el, k
+	}
+	lf := th.Edge.LabelFont
+	for i, it := range ps.Interactions {
+		if !it.IsNote() {
+			assert.Contains(t, els, messageID(i), "the control: message %d keeps its arrow", i)
+			continue
+		}
+		t.Run(it.Note, func(t *testing.T) {
+			box, ok := els[noteID(i)]
+			require.True(t, ok, "the note's rectangle")
+			assert.NotContains(t, els, messageID(i), "a note draws no message")
+			assert.Equal(t, "rectangle", box.Type)
+			assert.Equal(t, at(it.NoteX, it.NoteY, it.NoteW, it.NoteH), rect(box))
+			assert.Nil(t, box.Roundness, "square corners")
+			assert.Equal(t, th.Note.Fill, box.BackgroundColor)
+			assert.Equal(t, th.Note.Stroke, box.StrokeColor)
+			assert.Equal(t, []boundRef{{ID: noteTextID(i), Type: "text"}}, box.BoundElements)
+
+			text, ok := els[noteTextID(i)]
+			require.True(t, ok, "the note's text")
+			require.NotNil(t, text.ContainerID)
+			assert.Equal(t, noteID(i), *text.ContainerID, "bound to its box")
+			assert.Equal(t, it.Note, text.Text, "its lines kept")
+			assert.Equal(t, "center", text.TextAlign)
+			assert.Equal(t, fontSize(lf.Size), text.FontSize)
+			assert.Equal(t, th.Note.Text, text.StrokeColor)
+			assert.InDelta(t, it.NoteY+it.NoteH/2, text.Y+text.Height/2, 0.5, "centered on the box")
+			assert.InDelta(t, it.NoteX+it.NoteW/2, text.X+text.Width/2, 0.5, "centered on the box")
+			for _, el := range []testElement{box, text} {
+				assert.Equal(t, []string{noteID(i)}, el.GroupIDs, "%s moves with its note", el.ID)
+			}
+			for _, a := range ps.Actors {
+				assert.Greater(t, order[noteID(i)], order[lifelineID(a.ID)], "over %s's lifeline", a.ID)
+			}
+		})
+	}
+
+	d := &export.Diff{Interactions: []diff.Status{diff.Same, diff.Added, diff.Changed, diff.Removed, diff.Same, diff.Same}}
+	data, err = ExportSequence(ps, th, d)
+	require.NoError(t, err)
+	painted := map[string]testElement{}
+	for _, el := range parseDoc(t, data).Elements {
+		painted[el.ID] = el
+	}
+	for i, s := range []diff.Status{1: diff.Added, 2: diff.Changed, 3: diff.Removed} {
+		if s != "" {
+			assertShape(t, painted[noteID(i)], s, th)
+			assertText(t, painted[noteTextID(i)], s, th)
+		}
+	}
+	same := painted[noteID(4)]
+	assert.Equal(t, th.Note.Stroke, same.StrokeColor, "a same note keeps its stroke")
+	assert.Equal(t, 50, same.Opacity, "and fades")
+}
+
+// nestedSpec activates b twice and deactivates it twice (SQ5.3): an
+// outer bar at depth 0 and an inner one at depth 1.
+const nestedSpec = `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"}],
+	"interactions":[{"from":"a","to":"b","label":"call","activate":true},{"from":"a","to":"b","label":"again","activate":true},
+	{"from":"b","to":"a","label":"back","deactivate":true},{"from":"b","to":"a","label":"done","deactivate":true}]}`
+
+// SQ5.3: a nested bar exports where the layout put it, half a bar right
+// of the outer one, and after it, so it is drawn over it.
+func TestExportSequence_NestedActivations(t *testing.T) {
+	th := themetest.Default()
+	ps := laidOut(t, nestedSpec, th)
+	require.Len(t, ps.Activations, 2)
+	outer, inner := ps.Activations[0], ps.Activations[1]
+	require.Equal(t, []int{0, 1}, []int{outer.Depth, inner.Depth})
+
+	data, err := ExportSequence(ps, th, nil)
+	require.NoError(t, err)
+	order := map[string]int{}
+	els := map[string]testElement{}
+	for i, el := range parseDoc(t, data).Elements {
+		order[el.ID], els[el.ID] = i, el
+	}
+	for i, act := range ps.Activations {
+		el, ok := els[fmt.Sprintf("act#%d", i)]
+		require.True(t, ok, "activation %d", i)
+		assert.Equal(t, at(act.X, act.Y, act.Width, act.Height), rect(el))
+	}
+	assert.Equal(t, round(outer.X+th.Activation.Width/2), els["act#1"].X, "half a bar right of the outer one")
+	assert.Less(t, order["act#0"], order["act#1"], "the inner bar is drawn over the outer one")
 }

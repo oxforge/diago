@@ -1,0 +1,13 @@
+{
+  "type": "sequence",
+  "actors": [
+    {"id": "web", "label": "Web App"},
+    {"id": "auth", "label": "Auth Service"},
+    {"id": "audit", "label": "Audit Log"},
+    {"id": "db", "label": "Database"}
+  ],
+  "interactions": [
+    {"from": "web", "to": "audit", "label": "record a failed login\nattempt"},
+    {"from": "audit", "to": "db", "label": "INSERT"}
+  ]
+}

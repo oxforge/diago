@@ -25,7 +25,8 @@ var requiredSamples = map[string]string{
 		"ignore":["isolated-node"]}`,
 	"sequence": `{"type":"sequence","title":"T","theme":"default","activations":true,
 		"actors":[{"id":"a","label":"A","color":"red"},{"id":"b","label":"B"}],
-		"interactions":[{"from":"a","to":"b","label":"hi","style":"solid","color":"blue"},{"from":"b","to":"a","label":"ok"}],
+		"interactions":[{"from":"a","to":"b","label":"hi","style":"solid","color":"blue"},{"from":"b","to":"a","label":"ok"},
+			{"note":"n","actors":["a"],"place":"left"}],
 		"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"yes","start":0,"end":0},{"label":"no","start":1,"end":1}]}],
 		"ignore":["vague-edge-label"]}`,
 	"class": `{"type":"class","title":"T","theme":"default","direction":"DOWN",
@@ -157,10 +158,52 @@ func errorsOn(err error, field string) []string {
 	return out
 }
 
+// requiredOf is the properties def requires of obj: those its required
+// list names, and those of each oneOf alternative whose required
+// properties obj all sets, the alternative obj is.
+func requiredOf(def, obj map[string]any) map[string]bool {
+	required := map[string]bool{}
+	reqList, _ := def["required"].([]any)
+	for _, r := range reqList {
+		required[r.(string)] = true
+	}
+	alts, _ := def["oneOf"].([]any)
+	for _, a := range alts {
+		altList, _ := a.(map[string]any)["required"].([]any)
+		all := true
+		for _, r := range altList {
+			_, present := obj[r.(string)]
+			all = all && present
+		}
+		for _, r := range altList {
+			if all {
+				required[r.(string)] = true
+			}
+		}
+	}
+	return required
+}
+
+// requiredLists is every list of required properties def holds: its own
+// and each oneOf alternative's.
+func requiredLists(def map[string]any) [][]any {
+	reqList, _ := def["required"].([]any)
+	lists := [][]any{reqList}
+	alts, _ := def["oneOf"].([]any)
+	for _, a := range alts {
+		altList, _ := a.(map[string]any)["required"].([]any)
+		lists = append(lists, altList)
+	}
+	return lists
+}
+
 // TestJSONSchema_RequiredMatchesValidation: the schema marks a property
 // required exactly when diago rejects a spec without it. Every object of a
 // sample spec loses each of its properties in turn: a required one must
-// draw a validation error on its field, an optional one none.
+// draw a validation error on its field, an optional one none. A property
+// a oneOf alternative requires is required of an object that is that
+// alternative, one setting every property it requires: a sequence step's
+// from and to for a message, its note and actors for a note.
 func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 	for _, specType := range []string{"flow", "sequence", "class"} {
 		t.Run(specType, func(t *testing.T) {
@@ -180,26 +223,22 @@ func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 			seen := map[string]bool{}
 			for _, o := range objs {
 				def := defs[o.def].(map[string]any)
-				required := map[string]bool{}
-				reqList, _ := def["required"].([]any)
-				for _, r := range reqList {
-					required[r.(string)] = true
+				obj := doc
+				for _, p := range o.path {
+					switch p := p.(type) {
+					case int:
+						obj = obj.([]any)[p]
+					case string:
+						obj = obj.(map[string]any)[p]
+					}
 				}
+				required := requiredOf(def, obj.(map[string]any))
 				var keys []string
 				for k := range def["properties"].(map[string]any) {
 					keys = append(keys, k)
 				}
 				sort.Strings(keys)
 				for _, key := range keys {
-					obj := doc
-					for _, p := range o.path {
-						switch p := p.(type) {
-						case int:
-							obj = obj.([]any)[p]
-						case string:
-							obj = obj.(map[string]any)[p]
-						}
-					}
 					if _, present := obj.(map[string]any)[key]; !present {
 						continue
 					}
@@ -214,9 +253,10 @@ func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 				}
 			}
 			for name, d := range defs {
-				reqList, _ := d.(map[string]any)["required"].([]any)
-				for _, r := range reqList {
-					assert.True(t, seen[name+"."+r.(string)], "the %s sample never sets required %s.%s", specType, name, r)
+				for _, reqList := range requiredLists(d.(map[string]any)) {
+					for _, r := range reqList {
+						assert.True(t, seen[name+"."+r.(string)], "the %s sample never sets required %s.%s", specType, name, r)
+					}
 				}
 			}
 		})
@@ -232,5 +272,105 @@ func TestJSONSchema_FilesAreCurrent(t *testing.T) {
 		got, err := os.ReadFile(filepath.Join("..", "..", "schemas", specType+".json"))
 		require.NoError(t, err)
 		assert.Equal(t, string(want)+"\n", string(got), "schemas/%s.json is stale: run just schemas", specType)
+	}
+}
+
+// matches reports whether obj, a JSON object, matches s under the
+// keywords the step alternatives use: required, properties (minLength and
+// const), not and anyOf. Any other keyword fails the test, so the check
+// cannot pass by ignoring one.
+func matches(t *testing.T, s map[string]any, obj map[string]any) bool {
+	t.Helper()
+	ok := true
+	for key, val := range s {
+		switch key {
+		case "required":
+			for _, r := range val.([]any) {
+				_, present := obj[r.(string)]
+				ok = ok && present
+			}
+		case "properties":
+			for name, prop := range val.(map[string]any) {
+				v, present := obj[name]
+				if !present {
+					continue
+				}
+				for kw, want := range prop.(map[string]any) {
+					switch kw {
+					case "minLength":
+						str, isString := v.(string)
+						ok = ok && isString && float64(len([]rune(str))) >= want.(float64)
+					case "const":
+						ok = ok && v == want
+					default:
+						t.Fatalf("matches does not evaluate %s in properties.%s", kw, name)
+					}
+				}
+			}
+		case "not":
+			ok = ok && !matches(t, val.(map[string]any), obj)
+		case "anyOf":
+			some := false
+			for _, alt := range val.([]any) {
+				some = some || matches(t, alt.(map[string]any), obj)
+			}
+			ok = ok && some
+		default:
+			t.Fatalf("matches does not evaluate %s", key)
+		}
+	}
+	return ok
+}
+
+// TestJSONSchema_AStepIsAMessageOrANote: the schema takes a sequence step
+// exactly when diago does, the step matching one alternative of its oneOf:
+// a message (from and to) that sets none of a note's fields, or a note
+// (note and actors) that sets none of a message's. A note with from, a
+// label or an activation flag, and a message with a place, are rejected by
+// both; an empty string or a false flag sets nothing, in both.
+func TestJSONSchema_AStepIsAMessageOrANote(t *testing.T) {
+	data, err := GenerateJSONSchema("sequence")
+	require.NoError(t, err)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(data, &raw))
+	alts := raw["$defs"].(map[string]any)["InteractionSpec"].(map[string]any)["oneOf"].([]any)
+	require.Len(t, alts, 2)
+	for _, tc := range []struct {
+		step  string
+		valid bool
+	}{
+		{`{"from":"a","to":"b"}`, true},
+		{`{"from":"a","to":"b","label":"x","style":"dashed","color":"red","activate":true}`, true},
+		{`{"from":"a","to":"b","note":""}`, true},
+		{`{"note":"n","actors":["a"]}`, true},
+		{`{"note":"n","actors":["a","b"],"place":"over"}`, true},
+		{`{"note":"n","actors":["a"],"from":"","label":"","activate":false,"deactivate":false}`, true},
+		{`{"note":"n","actors":["a"],"from":"a"}`, false},
+		{`{"note":"n","actors":["a"],"to":"b"}`, false},
+		{`{"note":"n","actors":["a"],"label":"x"}`, false},
+		{`{"note":"n","actors":["a"],"style":"dashed"}`, false},
+		{`{"note":"n","actors":["a"],"color":"red"}`, false},
+		{`{"note":"n","actors":["a"],"activate":true}`, false},
+		{`{"note":"n","actors":["a"],"deactivate":true}`, false},
+		{`{"from":"a","to":"b","note":"n"}`, false},
+		{`{"from":"a","to":"b","actors":["a"]}`, false},
+		{`{"from":"a","to":"b","actors":[]}`, false},
+		{`{"from":"a","to":"b","place":"left"}`, false},
+		{`{"label":"x"}`, false},
+		{`{}`, false},
+	} {
+		t.Run(tc.step, func(t *testing.T) {
+			spec := `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[` + tc.step + `]}`
+			assert.Equal(t, tc.valid, errorsOn(parseFor("sequence", []byte(spec)), "interactions[0]") == nil, "diago's verdict")
+			var obj map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tc.step), &obj))
+			n := 0
+			for _, alt := range alts {
+				if matches(t, alt.(map[string]any), obj) {
+					n++
+				}
+			}
+			assert.Equal(t, tc.valid, n == 1, "the schema's verdict: the step matches %d alternatives", n)
+		})
 	}
 }

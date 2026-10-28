@@ -80,6 +80,7 @@ embedded faces, positive separator width). It also bounds the paddings:
 clearance a group's own wires keep to its border).
 
 An optional `"diff": {"added", "changed", "removed"}` block sets the diff palette; a key it leaves out falls back to `colors.green` / `colors.blue` / `colors.red`.
+An optional `"note": {"fill", "stroke", "text"}` block colors a sequence diagram's notes; a key it leaves out is derived from `colors.yellow`, as an accented node's colors are. The built-in themes set both blocks.
 
 **Built-in themes:** `default` (light), `dark` (dark neutral), `midnight` (dark vibrant), `sketch` (hand-drawn feel)
 

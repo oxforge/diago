@@ -1,6 +1,10 @@
 package diff
 
-import "github.com/oxforge/diago/internal/model"
+import (
+	"slices"
+
+	"github.com/oxforge/diago/internal/model"
+)
 
 // AlignedStep is one row of the union timeline: which before and after
 // interaction it comes from (-1 for an absent side) and its status.
@@ -23,15 +27,44 @@ type SeqAlignment struct {
 	Actors []ActorStatus
 }
 
-func strongKey(it model.Interaction) string {
-	return it.From + "|" + it.To + "|" + it.Label + "|" + it.Style.String()
+// stepKey is what alignSequences pairs two steps on: a message's from and
+// to and, in its strong key, its label and style; a note's place and
+// actors and, in its strong key, its text (SQ3). note keeps the two kinds
+// apart, so a message and a note never pair.
+type stepKey struct {
+	note bool
+	f    [4]string
 }
 
-func weakKey(it model.Interaction) string { return it.From + "|" + it.To }
+// strongKey is a message's from|to|label|style, or a note's
+// note|place|actors|text.
+func strongKey(it model.Interaction) stepKey {
+	k := weakKey(it)
+	if it.IsNote() {
+		k.f[3] = it.Note
+		return k
+	}
+	k.f[2], k.f[3] = it.Label, it.Style.String()
+	return k
+}
+
+// weakKey is a message's from|to, or a note's note|place|actors. A note's
+// actors are taken in order of their ids, so a note over two actors keys
+// the same whichever the spec names first: its box spans both either way.
+func weakKey(it model.Interaction) stepKey {
+	if it.IsNote() {
+		actors := slices.Sorted(slices.Values(it.Actors))
+		k := stepKey{note: true, f: [4]string{0: it.Place.String()}}
+		copy(k.f[1:3], actors)
+		return k
+	}
+	return stepKey{f: [4]string{it.From, it.To}}
+}
 
 // alignActors takes after's order and splices each removed before actor
 // after its nearest surviving left neighbour (consecutive removed actors
-// keep before order; none puts it at the front).
+// keep before order; none puts it at the front). A surviving actor whose
+// label, kind or color differs is changed.
 func alignActors(before, after *model.SequenceDiagram) []ActorStatus {
 	afterByID := make(map[string]model.Actor, len(after.Actors))
 	for _, a := range after.Actors {
@@ -60,7 +93,7 @@ func alignActors(before, after *model.SequenceDiagram) []ActorStatus {
 		s := Added
 		if o, ok := beforeByID[a.ID]; ok {
 			s = Same
-			if o.Label != a.Label || o.Color != a.Color {
+			if o.Label != a.Label || o.Kind != a.Kind || o.Color != a.Color {
 				s = Changed
 			}
 		}
@@ -73,8 +106,9 @@ func alignActors(before, after *model.SequenceDiagram) []ActorStatus {
 }
 
 // alignSequences aligns two interaction lists by an LCS over the strong key
-// from|to|label|style, then pairs leftovers inside each gap on from|to, in
-// order, as changed. Ties prefer the earliest before index.
+// (strongKey), then pairs leftovers inside each gap on the weak key
+// (weakKey), in order, as changed. Ties prefer the earliest before index.
+// A strong pair whose color or activation flags differ is changed too.
 func alignSequences(before, after *model.SequenceDiagram) SeqAlignment {
 	b, a := before.Interactions, after.Interactions
 	n, m := len(b), len(a)
@@ -118,7 +152,7 @@ func alignSequences(before, after *model.SequenceDiagram) SeqAlignment {
 	var steps []AlignedStep
 	bi, ai := 0, 0
 	for _, mt := range matches {
-		// Gap: b[bi:mt.bi] and a[ai:mt.ai]. Pair it on from|to without
+		// Gap: b[bi:mt.bi] and a[ai:mt.ai]. Pair it on the weak key without
 		// crossing pairs, then emit both sides in order: before's leftovers,
 		// after's, then the pair, for each pair in turn.
 		x, y := bi, ai
@@ -140,7 +174,7 @@ func alignSequences(before, after *model.SequenceDiagram) SeqAlignment {
 		}
 		if mt.bi < n {
 			s := Same
-			if b[mt.bi].Color != a[mt.ai].Color {
+			if bs, as := b[mt.bi], a[mt.ai]; bs.Color != as.Color || bs.Activate != as.Activate || bs.Deactivate != as.Deactivate {
 				s = Changed
 			}
 			steps = append(steps, AlignedStep{s, mt.bi, mt.ai})
@@ -150,7 +184,7 @@ func alignSequences(before, after *model.SequenceDiagram) SeqAlignment {
 	return SeqAlignment{Steps: steps, Actors: alignActors(before, after)}
 }
 
-// gapPairs pairs b's and a's items on from|to by a longest common
+// gapPairs pairs b's and a's items on the weak key by a longest common
 // subsequence, so no two pairs cross, preferring the earliest before index
 // on a tie. Each pair is an index into b and one into a.
 func gapPairs(b, a []model.Interaction) [][2]int {

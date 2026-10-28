@@ -17,8 +17,8 @@ type fragmentPlan struct {
 	frag        model.Fragment
 	first, last int // the interaction range across all sections
 	// leftIdx and rightIdx are the leftmost and rightmost actors the frame
-	// spans: "over", every actor a message in its range touches, and the
-	// span of every fragment it contains.
+	// spans: "over", every actor a message or a note in its range touches
+	// (SQ3.5), and the span of every fragment it contains.
 	leftIdx, rightIdx int
 	tabW, tabH        float64   // the operator tab; zero in text art
 	guardW            []float64 // each section's guard ("[label]") width; zero without a label and in text art
@@ -65,9 +65,9 @@ func planFragments(fragments []model.Fragment, interactions []model.Interaction,
 		pl := &plans[i]
 		f := pl.frag
 
-		// The actor span: "over", widened to every actor a message in the
-		// range touches, so no message runs out of its frame, and to every
-		// inner frame's span.
+		// The actor span: "over", widened to every actor a message or a
+		// note in the range touches, so no message runs out of its frame,
+		// and to every inner frame's span.
 		pl.leftIdx, pl.rightIdx = actorIndex[f.Over[0]], actorIndex[f.Over[0]]
 		widen := func(idx int) {
 			pl.leftIdx, pl.rightIdx = min(pl.leftIdx, idx), max(pl.rightIdx, idx)
@@ -76,6 +76,12 @@ func planFragments(fragments []model.Fragment, interactions []model.Interaction,
 			widen(actorIndex[id])
 		}
 		for k := pl.first; k <= pl.last; k++ {
+			if it := interactions[k]; it.IsNote() {
+				lo, hi := noteSpan(it, actorIndex)
+				widen(lo)
+				widen(hi)
+				continue
+			}
 			widen(actorIndex[interactions[k].From])
 			widen(actorIndex[interactions[k].To])
 		}
@@ -199,11 +205,12 @@ func guardRoom(label string, p Profile) float64 {
 // spaceForFragmentHeaders moves actors right until every frame's sides keep
 // frameClearance from the lifelines beside its span, which the frame does
 // not cover: its left side out in the gutter its header rows need left of
-// its leftmost lifeline on screen, its right side out past the
-// self-message loops and labels in its range. Text art has no gutter, and
-// a header wider than the span moves the frame's right side instead
+// its leftmost lifeline on screen, and past the box of a note on that
+// lifeline, its right side out past the self-message loops and labels and
+// the note boxes in its range (SQ3.5). Text art has no gutter, and a
+// header wider than the span moves the frame's right side instead
 // (computeFragments). In text art every shift is whole cells.
-func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interaction, actorIndex map[string]int, boxW, centerX []float64, p Profile) {
+func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interaction, notes []noteSize, actorIndex map[string]int, boxW, centerX []float64, p Profile) {
 	if len(centerX) < 2 {
 		return
 	}
@@ -212,7 +219,9 @@ func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interact
 	// leftExt is how far a frame's left side reaches left of its leftmost
 	// lifeline, as computeFragments places it once no frame crosses the
 	// lifeline left of its span; needLeft is the room an actor needs from
-	// its left neighbor's lifeline for the frames it starts.
+	// its left neighbor's lifeline for the frames it starts. A note on a
+	// lifeline right of the leftmost one lies right of it (SQ3.4), so only
+	// the notes on the leftmost one reach past it.
 	leftExt := make([]float64, len(plans))
 	needLeft := make([]float64, len(centerX))
 	for i, pl := range plans {
@@ -223,6 +232,14 @@ func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interact
 		for _, j := range pl.inner {
 			if plans[j].leftIdx == pl.leftIdx {
 				e = max(e, leftExt[j]+p.FragmentPaddingX)
+			}
+		}
+		for k := pl.first; k <= pl.last; k++ {
+			if it := interactions[k]; it.IsNote() {
+				if lo, hi := noteSpan(it, actorIndex); lo == pl.leftIdx {
+					left, _ := noteReach(it, notes[k], lo, hi, p)
+					e = max(e, left+p.FragmentPaddingX)
+				}
 			}
 		}
 		leftExt[i] = e
@@ -244,7 +261,11 @@ func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interact
 		pl := plans[i]
 		r := centerX[pl.rightIdx] + boxW[pl.rightIdx]/2 + p.FragmentPaddingX
 		for k := pl.first; k <= pl.last; k++ {
-			if it := interactions[k]; it.From == it.To {
+			switch it := interactions[k]; {
+			case it.IsNote():
+				_, x1 := noteBox(it, notes[k], actorIndex, centerX, p)
+				r = max(r, x1+p.FragmentPaddingX)
+			case it.From == it.To:
 				r = max(r, selfMessageRight(it, centerX[actorIndex[it.From]], p)+p.FragmentPaddingX)
 			}
 		}
@@ -278,10 +299,11 @@ func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interact
 
 // computeFragments positions the planned fragments and returns them in
 // declaration order (layout rule SQ1). A frame spans its plan's actors and
-// the self-message loops and labels in its range, runs from
-// SectionTopInset above its first message to FragmentPaddingY below its
-// last (or below that message's loop), both further by the reach of a
-// multi-line label's block (labelReach), and contains its inner frames,
+// the self-message loops and labels and the note boxes in its range, the
+// frame's padding past each (SQ3.5), runs from SectionTopInset above its
+// first step to FragmentPaddingY below its last (below that message's
+// loop, or that note's bottom), both further by the reach of a multi-line
+// label's block (labelReach), and contains its inner frames,
 // which the plans list before it. On screen its header sits in the gutter
 // left of its leftmost lifeline, which spaceForFragmentHeaders made room
 // for; text art writes the header on the frame's rows and leaves the tab
@@ -292,6 +314,7 @@ func spaceForFragmentHeaders(plans []fragmentPlan, interactions []model.Interact
 func computeFragments(
 	plans []fragmentPlan,
 	interactions []model.Interaction,
+	notes []noteSize,
 	interactionY []float64,
 	actorIndex map[string]int,
 	centerX []float64,
@@ -312,7 +335,12 @@ func computeFragments(
 		}
 		rightEdge := posActors[pl.rightIdx].BoxX + posActors[pl.rightIdx].BoxW + p.FragmentPaddingX
 		for k := pl.first; k <= pl.last; k++ {
-			if it := interactions[k]; it.From == it.To {
+			switch it := interactions[k]; {
+			case it.IsNote():
+				x0, x1 := noteBox(it, notes[k], actorIndex, centerX, p)
+				leftEdge = min(leftEdge, x0-p.FragmentPaddingX)
+				rightEdge = max(rightEdge, x1+p.FragmentPaddingX)
+			case it.From == it.To:
 				rightEdge = max(rightEdge, selfMessageRight(it, centerX[actorIndex[it.From]], p)+p.FragmentPaddingX)
 			}
 		}
@@ -323,7 +351,7 @@ func computeFragments(
 		// one-line label's (SQ2.2), and a line further by the room its
 		// guard's further lines take below it (SQ2.3).
 		lineAbove := func(k int) float64 {
-			above, _ := labelReach(interactions[k].Label, p)
+			above, _ := stepReach(interactions[k], p)
 			return interactionY[k] - p.SectionTopInset - above
 		}
 		guards := make([]float64, len(f.Sections))
@@ -332,9 +360,12 @@ func computeFragments(
 		}
 		topY := lineAbove(pl.first) - guards[0]
 		last := interactions[pl.last]
-		_, below := labelReach(last.Label, p)
+		_, below := stepReach(last, p)
 		bottomY := interactionY[pl.last] + p.FragmentPaddingY + below
-		if last.From == last.To {
+		switch {
+		case last.IsNote():
+			bottomY += noteDepth(notes[pl.last], p)
+		case last.From == last.To:
 			bottomY += p.SelfLoopHeight
 		}
 		lineY := make([]float64, len(f.Sections))

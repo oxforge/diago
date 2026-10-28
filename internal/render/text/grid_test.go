@@ -275,6 +275,35 @@ func TestGrid_ALineInitialMarkIsDropped(t *testing.T) {
 	}
 }
 
+// writeAround never splits a wide rune around a cell it skips: a rune
+// whose second cell would take the skipped one goes on whole past it. A
+// zero-width rune after a rune written past a skipped cell goes onto that
+// rune's new cell, never onto the skipped glyph, and one after a rune that
+// went off the grid is dropped with it.
+func TestGrid_WriteAroundSkipsACellWhole(t *testing.T) {
+	bar := func(g *charGrid) func(x, y int) bool {
+		return func(x, y int) bool { return g.glyphAt(x, y) == '│' }
+	}
+	for _, tc := range []struct {
+		name      string
+		cols, bar int
+		at        int
+		s, want   string
+	}{
+		{"a wide rune's second cell", 6, 2, 1, "数a", "  │数a\n"},
+		{"a wide rune's first cell", 6, 1, 1, "数a", " │数a\n"},
+		{"a mark after a rune past the cell", 5, 1, 0, "ae\u0301", "a│e\u0301\n"},
+		{"a mark after a rune off the grid", 3, 2, 1, "ab\u0301", " a│\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newCharGrid(tc.cols, 1)
+			g.setGlyph(tc.bar, 0, '│')
+			g.writeAround(tc.at, 0, tc.s, bar(g))
+			assert.Equal(t, tc.want, g.String())
+		})
+	}
+}
+
 // Truncation never splits a wide rune: it stops before one that does not
 // fit and pads with a space.
 func TestGrid_TruncationNeverSplitsAWideRune(t *testing.T) {

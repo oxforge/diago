@@ -13,8 +13,8 @@ const inkColor = "#1e1e1e"
 // ExportSequence converts a PositionedSequence to an Excalidraw v2 JSON
 // file, ending in a newline. It draws what the SVG draws, where the layout
 // put it, back to front as the SVG does: the fragments, the lifelines, the
-// activation bars, the messages, then the actor header boxes, and the title
-// above. The arrows are free: a sequence has no shape for them to bind to.
+// activation bars, the steps (messages and notes), then the actor headers,
+// and the title above. The arrows are free: a sequence has no shape for them to bind to.
 // d is nil for a plain export; a diff export paints each element in its
 // status, as the SVG does (an actor's lifeline and activation bars in the
 // actor's, a same section in its fragment's), and draws the change list
@@ -31,6 +31,10 @@ func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff
 		b.addActivation(i, act)
 	}
 	for i, it := range ps.Interactions {
+		if it.IsNote() {
+			b.addNote(i, it)
+			continue
+		}
 		b.addMessage(i, it)
 	}
 	for _, a := range ps.Actors {
@@ -42,9 +46,14 @@ func ExportSequence(ps *model.PositionedSequence, th theme.Theme, d *export.Diff
 }
 
 // addActor emits an actor's header box, its corners of radius 4 as the
-// SVG's, and its label bound to it, centered, in the actor font. The box,
-// its label and its lifeline share the group a:<id>, so they move as one.
+// SVG's, and its label bound to it, centered, in the actor font, or an
+// actor-kind header's figure (addFigure). The box, its label and its
+// lifeline share the group a:<id>, so they move as one.
 func (b *builder) addActor(a model.PositionedActor) {
+	if a.Kind == model.ActorActor {
+		b.addFigure(a)
+		return
+	}
 	stroke, fill, text := b.colors(a.Color, theme.ElementNode)
 	status := b.d.Actor(a.ID)
 	box, label := actorID(a.ID), actorTextID(a.ID)
@@ -76,6 +85,50 @@ func (b *builder) addActor(a model.PositionedActor) {
 	b.elements = append(b.elements, rect, t)
 }
 
+// addFigure emits an actor-kind header as the SVG draws it
+// (model.FigureAbove): an ellipse for the head, filled as a box is, and
+// four lines for the body, the arms and the legs, then the label, free,
+// centered on the lifeline under the figure and ending where the lifeline
+// starts. Every part shares the group a:<id> with the lifeline, the head
+// taking the actor's own id.
+func (b *builder) addFigure(a model.PositionedActor) {
+	stroke, fill, text := b.colors(a.Color, theme.ElementNode)
+	status := b.d.Actor(a.ID)
+	gids := []string{actorID(a.ID)}
+	af := b.th.Actor.Font
+	_, labelH := font.MeasureText(a.Label, af.Size, af.Family)
+	f := model.FigureAbove(a, labelH)
+	_, rough := b.textStyle()
+	head := element{
+		Type:            "ellipse",
+		ID:              actorID(a.ID),
+		X:               round(f.HeadX - f.HeadR),
+		Y:               round(f.HeadY - f.HeadR),
+		Width:           round(2 * f.HeadR),
+		Height:          round(2 * f.HeadR),
+		StrokeColor:     stroke,
+		BackgroundColor: fill,
+		FillStyle:       "solid",
+		StrokeWidth:     2,
+		Roughness:       rough,
+		Opacity:         100,
+		Seed:            1,
+		Version:         1,
+		GroupIDs:        gids,
+	}
+	b.paintShape(&head, status)
+	b.elements = append(b.elements, head)
+	ids := [4]string{figureBodyID(a.ID), figureArmsID(a.ID), figureLeftLegID(a.ID), figureRightLegID(a.ID)}
+	for i, l := range f.Limbs() {
+		limb := b.linear("line", ids[i], l[:], stroke, "solid", gids)
+		b.paintShape(&limb, status)
+		b.elements = append(b.elements, limb)
+	}
+	t := b.centeredText(actorTextID(a.ID), a.Label, a.BoxX, a.LineTop-labelH/2, a.BoxW, af.Size, "center", text, gids)
+	b.paintText(&t, status)
+	b.elements = append(b.elements, t)
+}
+
 // addLifeline emits an actor's dashed lifeline from LineTop down to
 // LineBottom, in its accent's stroke when it has one, as the SVG's, or in
 // a diff its actor's status.
@@ -89,7 +142,9 @@ func (b *builder) addLifeline(a model.PositionedActor) {
 
 // addActivation emits an activation bar: a rectangle at its box, filled in
 // the canvas color so the lifeline does not show through it, in a diff in
-// its actor's status.
+// its actor's status. The layout offsets a nested bar and lists the bars by
+// depth (SQ5.3), so in list order a nested one lies over the one it nests
+// in.
 func (b *builder) addActivation(i int, act model.PositionedActivation) {
 	_, rough := b.textStyle()
 	bar := element{
@@ -160,6 +215,42 @@ func (b *builder) addMessage(i int, it model.PositionedInteraction) {
 	label.ContainerID = &arrowKey
 	b.paintText(&label, status)
 	b.elements = append(b.elements, arrow, label)
+}
+
+// addNote emits a note (SQ3): a square-cornered rectangle at its laid-out
+// box, filled and stroked in the theme's note colors, and its text bound
+// to it, centered, its lines kept, in the message label size and the
+// note's text color; Excalidraw has no folded corner. The two share the
+// group note#<i>, so they move as one. A diff paints both in the step's
+// status, as the SVG does.
+func (b *builder) addNote(i int, it model.PositionedInteraction) {
+	status := b.d.Interaction(i)
+	box, label := noteID(i), noteTextID(i)
+	gids := []string{box}
+	_, rough := b.textStyle()
+	rect := element{
+		Type:            "rectangle",
+		ID:              box,
+		X:               round(it.NoteX),
+		Y:               round(it.NoteY),
+		Width:           round(it.NoteW),
+		Height:          round(it.NoteH),
+		StrokeColor:     b.th.Note.Stroke,
+		BackgroundColor: b.th.Note.Fill,
+		FillStyle:       "solid",
+		StrokeWidth:     2,
+		Roughness:       rough,
+		Opacity:         100,
+		Seed:            1,
+		Version:         1,
+		GroupIDs:        gids,
+		BoundElements:   []boundRef{{ID: label, Type: "text"}},
+	}
+	b.paintShape(&rect, status)
+	t := b.centeredText(label, it.Note, it.NoteX, it.NoteY+it.NoteH/2, it.NoteW, b.th.Edge.LabelFont.Size, "center", b.th.Note.Text, gids)
+	t.ContainerID = &box
+	b.paintText(&t, status)
+	b.elements = append(b.elements, rect, t)
 }
 
 // addFragment emits a fragment: its frame, a rectangle at its box dashed
