@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
@@ -83,6 +84,7 @@ func Export(pg *model.PositionedGraph, th theme.Theme) []byte {
 	cells = buildNodeCells(cells, pg, th, nodeMembership, groupByID)
 	cells = buildEdgeCells(cells, pg, th)
 	cells = buildTitleCells(cells, pg, th)
+	cells = appendDiagramTitle(cells, pg.Title, pg.Width, th.Node.Font)
 
 	doc := mxFile{
 		Diagram: mxDiagram{
@@ -384,4 +386,29 @@ func htmlValue(text string) string {
 		lines[i] = html.EscapeString(l)
 	}
 	return strings.Join(lines, "<br>")
+}
+
+// appendDiagramTitle appends the diagram's title as a text cell above the
+// diagram, as the SVG draws it in a band: centered over width, its top
+// edge the band's height above the origin, bold, in the base font size
+// plus 3. The value keeps its "\n". An empty title adds nothing.
+func appendDiagramTitle(cells []mxCell, title string, width float64, base theme.FontStyle) []mxCell {
+	size, height, w := font.TitleBand(title, base.Size, base.Family)
+	if title == "" {
+		return cells
+	}
+	return append(cells, mxCell{
+		ID:     diagramTitleCell,
+		Value:  title,
+		Style:  fmt.Sprintf("text;align=center;verticalAlign=middle;fontStyle=1;fontSize=%g;", size),
+		Vertex: "1",
+		Parent: layerCell,
+		Geometry: &mxGeometry{
+			X:      round((width - w) / 2),
+			Y:      round(-height),
+			Width:  round(w),
+			Height: round(height),
+			As:     "geometry",
+		},
+	})
 }

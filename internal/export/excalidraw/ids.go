@@ -9,6 +9,10 @@ import (
 // Element ids. Every kind of element has its own prefix, so no user id
 // meets an exporter-made one or another kind's.
 
+// diagramTitleID is the diagram title's element; every other id has a
+// prefix.
+const diagramTitleID = "title"
+
 func shapeID(node string) string         { return "n:" + node }
 func nodeTextID(node string) string      { return "nt:" + node }
 func groupBackingID(group string) string { return "gb:" + group }

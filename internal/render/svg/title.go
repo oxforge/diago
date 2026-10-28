@@ -14,22 +14,14 @@ import (
 // it. An empty title emits nothing, so plain renders are byte-identical.
 const (
 	titleSizeDelta  = 3.0   // added to the base font size
-	titleBandPad    = 16.0  // vertical padding, 8 above and 8 below the text
-	titleSidePad    = 20.0  // width reserved around the measured title
 	titleFontWeight = "600" // semibold, one step above the node label weight
 )
 
 // titleBand returns the band height and the canvas width the title needs;
 // both are 0 for an empty title.
 func titleBand(title string, f theme.FontStyle) (height, width float64) {
-	if title == "" {
-		return 0, 0
-	}
-	size := f.Size + titleSizeDelta
-	w, _ := font.MeasureText(title, size, f.Family)
-	// One line keeps size + pad; each further line adds a line height.
-	extra := float64(strings.Count(title, "\n")) * font.LineHeight(size)
-	return size + titleBandPad + extra, w + titleSidePad
+	_, height, width = font.TitleBand(title, f.Size, f.Family)
+	return height, width
 }
 
 // withTitleBand inserts the title element after the background rect

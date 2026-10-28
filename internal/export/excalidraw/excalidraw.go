@@ -84,6 +84,8 @@ func Export(pg *model.PositionedGraph, th theme.Theme) ([]byte, error) {
 		}
 	}
 
+	b.addDiagramTitle(pg.Title, pg.Width)
+
 	// Patch shapes with arrow boundElements.
 	for idx := range b.elements {
 		el := &b.elements[idx]

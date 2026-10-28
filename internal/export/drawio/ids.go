@@ -11,6 +11,10 @@ import (
 const (
 	rootCell  = "root"
 	layerCell = "layer"
+
+	// diagramTitleCell is the diagram title's cell; group title cells
+	// are "t:" + id, so it meets none.
+	diagramTitleCell = "title"
 )
 
 func nodeCell(id string) string  { return "n:" + id }

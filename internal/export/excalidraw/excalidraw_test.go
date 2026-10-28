@@ -2,9 +2,11 @@ package excalidraw
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme/themetest"
 	"github.com/stretchr/testify/assert"
@@ -698,4 +700,28 @@ func TestEdgeLabel_ATwoLineLabelKeepsItsNewline(t *testing.T) {
 	require.NotNil(t, l)
 	assert.Equal(t, "first\nsecond", l.Text)
 	assert.Equal(t, [4]float64{70, 115, 60, 40}, [4]float64{l.X, l.Y, l.Width, l.Height}, "two 20 px lines, centered on the label position")
+}
+
+func TestExport_DrawsTheTitle(t *testing.T) {
+	f := themetest.Default().Node.Font
+	for _, tc := range []struct{ title string }{{"Pipeline"}, {"A\nB"}} {
+		t.Run(tc.title, func(t *testing.T) {
+			data, err := Export(&model.PositionedGraph{Title: tc.title, Width: 400, Height: 200}, themetest.Default())
+			require.NoError(t, err)
+			el := findElement(parseDoc(t, data).Elements, "title")
+			require.NotNil(t, el, "a titled graph has a title element")
+			size, height, width := font.TitleBand(tc.title, f.Size, f.Family)
+			assert.Equal(t, "text", el.Type)
+			assert.Equal(t, tc.title, el.Text, "the linefeed is kept")
+			assert.InDelta(t, (400-width)/2, el.X, 1)
+			assert.InDelta(t, -height, el.Y, 1)
+			assert.InDelta(t, width, el.Width, 1)
+			assert.InDelta(t, height, el.Height, 1)
+			assert.Contains(t, string(data), fmt.Sprintf(`"fontSize": %d`, int(size)))
+			assert.Contains(t, string(data), `"textAlign": "center"`)
+		})
+	}
+	data, err := Export(&model.PositionedGraph{Width: 400}, themetest.Default())
+	require.NoError(t, err)
+	assert.Nil(t, findElement(parseDoc(t, data).Elements, "title"), "an untitled graph has none")
 }

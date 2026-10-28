@@ -2,9 +2,11 @@ package drawio
 
 import (
 	"encoding/xml"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 	"github.com/oxforge/diago/internal/theme/themetest"
@@ -654,4 +656,43 @@ func TestExport_ANodeLabelIsEscaped(t *testing.T) {
 		}
 	}
 	t.Error("node 'g' not found")
+}
+
+func titleOf(t *testing.T, pg *model.PositionedGraph) (mxCell, bool) {
+	t.Helper()
+	var doc mxFile
+	require.NoError(t, xml.Unmarshal(Export(pg, themetest.Default()), &doc))
+	for _, c := range doc.Diagram.GraphModel.Root.Cells {
+		if c.ID == "title" {
+			return c, true
+		}
+	}
+	return mxCell{}, false
+}
+
+func TestExport_DrawsTheTitle(t *testing.T) {
+	pg := &model.PositionedGraph{Title: "Pipeline", Width: 400, Height: 200}
+	c, ok := titleOf(t, pg)
+	require.True(t, ok, "a titled graph has a title cell")
+	size, height, width := font.TitleBand("Pipeline", themetest.Default().Node.Font.Size, themetest.Default().Node.Font.Family)
+	assert.Equal(t, "Pipeline", c.Value)
+	assert.Equal(t, "1", c.Vertex)
+	assert.Contains(t, c.Style, "text;align=center;verticalAlign=middle;fontStyle=1;")
+	assert.Contains(t, c.Style, fmt.Sprintf("fontSize=%g", size))
+	assert.InDelta(t, (400-width)/2, c.Geometry.X, 1)
+	assert.InDelta(t, -height, c.Geometry.Y, 1)
+	assert.InDelta(t, width, c.Geometry.Width, 1)
+	assert.InDelta(t, height, c.Geometry.Height, 1)
+
+	_, ok = titleOf(t, &model.PositionedGraph{Width: 400})
+	assert.False(t, ok, "an untitled graph has none")
+}
+
+func TestExportTitle_MultiLine(t *testing.T) {
+	c, ok := titleOf(t, &model.PositionedGraph{Title: "A\nB", Width: 400})
+	require.True(t, ok)
+	f := themetest.Default().Node.Font
+	_, height, _ := font.TitleBand("A\nB", f.Size, f.Family)
+	assert.Equal(t, "A\nB", c.Value)
+	assert.InDelta(t, height, c.Geometry.Height, 1)
 }

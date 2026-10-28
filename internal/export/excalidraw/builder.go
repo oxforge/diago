@@ -1,8 +1,10 @@
 package excalidraw
 
 import (
+	"math"
 	"strings"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
@@ -248,4 +250,38 @@ func (b *builder) addEdge(e model.PositionedEdge, arrowID, labelID string) {
 	}
 
 	b.elements = append(b.elements, arrow)
+}
+
+// addDiagramTitle emits the diagram's title as a centered text element above
+// the diagram, as the SVG draws it in a band: centered over width, its top
+// edge the band's height above the origin, in the base font size plus 3
+// (Excalidraw takes whole sizes). The text keeps its "\n". An empty title
+// emits nothing.
+func (b *builder) addDiagramTitle(title string, width float64) {
+	if title == "" {
+		return
+	}
+	base := b.th.Node.Font
+	size, height, w := font.TitleBand(title, base.Size, base.Family)
+	b.elements = append(b.elements, element{
+		Type:            "text",
+		ID:              diagramTitleID,
+		X:               round((width - w) / 2),
+		Y:               round(-height),
+		Width:           round(w),
+		Height:          round(height),
+		Text:            title,
+		FontSize:        int(math.Round(size)),
+		FontFamily:      1,
+		TextAlign:       "center",
+		VerticalAlign:   "middle",
+		StrokeColor:     "#1e1e1e",
+		BackgroundColor: "transparent",
+		FillStyle:       "solid",
+		StrokeWidth:     0,
+		Roughness:       1,
+		Opacity:         100,
+		Seed:            1,
+		Version:         1,
+	})
 }

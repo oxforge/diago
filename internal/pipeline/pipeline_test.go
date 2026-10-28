@@ -944,3 +944,17 @@ func TestRender_ADrawioNodeLabelShowsAsWritten(t *testing.T) {
 	assert.Equal(t, "of <T>", values["e:gen->list#0"])
 	assert.Equal(t, "Map&lt;K,V&gt;", values["n:gen"])
 }
+
+// An export draws the diagram's title above the diagram. The control in
+// each format is that the first node's label is in the document.
+func TestRender_AnExportDrawsTheTitle(t *testing.T) {
+	spec := []byte(`{"type":"flow","title":"Pipeline v2","nodes":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta"}],"edges":[{"from":"a","to":"b"}]}`)
+	for _, format := range []string{"drawio", "excalidraw"} {
+		t.Run(format, func(t *testing.T) {
+			out, err := RenderWithOptions(context.Background(), spec, Options{Format: format})
+			require.NoError(t, err)
+			assert.Contains(t, string(out), "Alpha", "the nodes are exported")
+			assert.Contains(t, string(out), "Pipeline v2", "the title is exported")
+		})
+	}
+}
