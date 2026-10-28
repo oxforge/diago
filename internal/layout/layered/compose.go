@@ -196,11 +196,13 @@ func (n *nesting) expand(c, le int) []model.Point {
 	return pts
 }
 
-// simplify snaps a coordinate within a millionth of a unit of the previous
-// point's to its value, once, then drops repeated points and the middle of
-// three collinear ones as the router does within a level (S8): the two
-// sides of a border, and two anchored ports on one column, compute one x
-// along different sums.
+// simplify joins a route's pieces (S9, Joined routes): it snaps a
+// coordinate within a millionth of a unit of the previous point's to its
+// value, once, then drops repeated points and the middle of three
+// collinear ones as the router does within a level (S8): the two sides of
+// a border, and two anchored ports on one column, compute one x along
+// different sums. Last it drops every jog C3 reads as a repeated point
+// (dropJogs), and what that leaves repeated or collinear.
 func simplify(pts []model.Point) []model.Point {
 	for i := 1; i < len(pts); i++ {
 		if math.Abs(pts[i].X-pts[i-1].X) < noise {
@@ -210,5 +212,38 @@ func simplify(pts []model.Point) []model.Point {
 			pts[i].Y = pts[i-1].Y
 		}
 	}
-	return route.Simplify(pts)
+	out := route.Simplify(pts)
+	if dropJogs(out) {
+		out = route.Simplify(out)
+	}
+	return out
+}
+
+// jogTol is C3's tolerance (C0): a segment no longer than it on either
+// axis is a repeated point to C3.
+const jogTol = 0.01
+
+// dropJogs drops, in place, every segment of pts no longer than jogTol on
+// either axis, a jog S8's stops keep, however short, against an end that
+// never moves when two levels compute one x along different sums (S8,
+// Stops): the point after it takes the coordinates of the point before it,
+// and so does, on each axis it moves along, every next point that shares
+// its old coordinate there, the run it starts, which so stays straight. It
+// reports whether it moved a point; the jog is then a repeated point.
+func dropJogs(pts []model.Point) bool {
+	moved := false
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		if b == a || math.Abs(b.X-a.X) > jogTol || math.Abs(b.Y-a.Y) > jogTol {
+			continue
+		}
+		for j := i; j < len(pts) && pts[j].X == b.X; j++ {
+			pts[j].X = a.X
+		}
+		for j := i; j < len(pts) && pts[j].Y == b.Y; j++ {
+			pts[j].Y = a.Y
+		}
+		moved = true
+	}
+	return moved
 }
