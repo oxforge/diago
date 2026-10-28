@@ -20,7 +20,7 @@ func hasControl(s string) bool { return strings.ContainsFunc(s, escaped) }
 
 // multiLine is singleLine for a field whose "\n" (or "\r\n") breaks it into
 // lines: a node's, an edge's or a group's label, a relation's label and its
-// cardinalities, a package's label. Every line is kept, a blank or a
+// cardinalities, a package's label, a diagram title. Every line is kept, a blank or a
 // trailing one included.
 func multiLine(s string) string {
 	return escapeControls(strings.ReplaceAll(s, "\r\n", "\n"), true)

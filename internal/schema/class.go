@@ -118,7 +118,7 @@ func ParseClass(data []byte) (*model.Graph, error) {
 		return nil, errs
 	}
 	return &model.Graph{
-		Title:     singleLine(strings.TrimSpace(spec.Title)),
+		Title:     multiLine(strings.TrimSpace(spec.Title)),
 		Direction: direction,
 		Nodes:     nodes,
 		Edges:     edges,

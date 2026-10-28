@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 	"github.com/stretchr/testify/assert"
@@ -52,4 +53,14 @@ func TestRenderSequence_TitleBand(t *testing.T) {
 	assert.Contains(t, got, `height="`+ff(100+band)+`"`)
 	ps.Title = ""
 	assert.NotContains(t, RenderSequence(ps, th), "translate(0,")
+}
+
+func TestTitleBand_GrowsPerLine(t *testing.T) {
+	th, err := theme.Load("default")
+	require.NoError(t, err)
+	f := th.Node.Font
+	one, _ := titleBand("A", f)
+	two, _ := titleBand("A\nB", f)
+	assert.InDelta(t, font.LineHeight(f.Size+3), two-one, 1e-9)
+	assert.Contains(t, Render(titledGraph("A\nB"), th), "<tspan")
 }

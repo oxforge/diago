@@ -48,3 +48,10 @@ func TestWithTitle_CentersByDisplayWidth(t *testing.T) {
 	got, _ = withTitle(wide, "ab")
 	assert.Equal(t, "    ab\n\n"+wide, got, "the art is ten cells wide")
 }
+
+func TestWithTitle_OneRowPerLine(t *testing.T) {
+	art := "0123456789012\nxx"
+	got, n := withTitle(art, "Top\nline two")
+	assert.Equal(t, 3, n)
+	assert.Equal(t, "     Top\n  line two\n\n"+art, got)
+}

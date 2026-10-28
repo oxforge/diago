@@ -90,7 +90,7 @@ func ParseSequence(data []byte) (*model.SequenceDiagram, error) {
 	}
 
 	return &model.SequenceDiagram{
-		Title:        singleLine(strings.TrimSpace(spec.Title)),
+		Title:        multiLine(strings.TrimSpace(spec.Title)),
 		Actors:       actors,
 		Interactions: interactions,
 		Fragments:    fragments,

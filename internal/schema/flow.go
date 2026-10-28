@@ -96,7 +96,7 @@ func ParseFlow(data []byte) (*model.Graph, error) {
 	}
 
 	return &model.Graph{
-		Title:     singleLine(strings.TrimSpace(spec.Title)),
+		Title:     multiLine(strings.TrimSpace(spec.Title)),
 		Direction: direction,
 		Nodes:     nodes,
 		Edges:     edges,
