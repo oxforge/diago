@@ -176,12 +176,16 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 // drawMessage paints one message: a run between the two columns, dashed
 // for a dashed message and for a removed one whatever its style, a head at
 // the destination, a ┠/┨ departure when leaving an active bar, and the
-// label's lines (labelBlock), each centered on the run by its display width
-// and strictly between the two lifelines: the line on the wire row written
-// over the wire between a blank on each side, the others on the rows above
-// and below it. A self-message's lines go right of its loop after a blank,
-// centered on its middle row. A zero-width rune that opens a line is
-// dropped (cells.TrimMarks), not put on the blank before it.
+// label's lines (labelBlock), each centered by its display width in the
+// message's label gap (labelGap), which the layout keeps wide enough for
+// them: the line on the wire row written over the wire between a blank on
+// each side, the others on the rows above and below it. A self-message's
+// lines go right of its loop after a blank, centered on its middle row. A
+// zero-width rune that opens a line is dropped (cells.TrimMarks), not put
+// on the blank before it. Every line is written around a lifeline, an
+// activation bar or a frame's side it still meets on a layout that left it
+// no room (upright, writeAround), so the glyph stays and no letter is lost
+// (SQ2.2).
 func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]int, active map[string]map[int]bool, removed bool) {
 	filled := m.Style != model.InteractionAsync
 	st := styleSolid
@@ -203,7 +207,7 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		top, lines := labelBlock(m.Label, (yTop+yBottom)/2)
 		for i, line := range lines {
 			if line != "" {
-				g.writeText(xRight+1, top+i, " "+line)
+				g.writeAround(xRight+1, top+i, " "+line, g.upright)
 			}
 		}
 		return
@@ -232,6 +236,7 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 			g.setGlyph(fromCol, y, '┨')
 		}
 	}
+	lo, hi := labelGap(fromCol, toCol, colOf)
 	top, lines := labelBlock(m.Label, y)
 	for i, line := range lines {
 		if line == "" {
@@ -240,10 +245,44 @@ func drawMessage(g *charGrid, m model.PositionedInteraction, colOf map[string]in
 		if top+i == y {
 			line = " " + line + " "
 		}
-		start := (fromCol+toCol)/2 - cells.Width(line)/2
-		// the label never covers the wire's ends: the source junction and the head
-		g.writeIn(start, top+i, line, min(fromCol, toCol)+1, max(fromCol, toCol)-1)
+		// the wire's ends, the source junction and the head, are on their
+		// lifelines, so the line keeps them too
+		g.writeAround(max(0, (lo+hi)/2-cells.Width(line)/2), top+i, line, g.upright)
 	}
+}
+
+// labelGap is the columns of the two lifelines around a straight
+// message's label gap (SQ2.2), the lower first: its to actor's and the
+// nearest one toward its from actor, the from actor's own when no
+// lifeline lies between them.
+func labelGap(fromCol, toCol int, colOf map[string]int) (lo, hi int) {
+	near := fromCol
+	for _, c := range colOf {
+		if (c-near)*(c-toCol) < 0 { // c lies strictly between near and to
+			near = c
+		}
+	}
+	return min(near, toCol), max(near, toCol)
+}
+
+// upright reports whether cell (x, y) holds a lifeline, an activation bar
+// or a frame's side, which a label line keeps (SQ2.2): ink running north
+// or south, whatever glyph covers it there (a bar, a head, a junction, a
+// letter), or the frame's double-line border, which is drawn in glyphs
+// only.
+func (g *charGrid) upright(x, y int) bool {
+	i, ok := g.idx(x, y)
+	if !ok {
+		return false
+	}
+	if g.flags[i]&(flagN|flagS) != 0 {
+		return true
+	}
+	switch g.resolve(i) {
+	case '║', '╟', '╢', '╔', '╗', '╚', '╝':
+		return true
+	}
+	return false
 }
 
 // labelBlock is a message label's lines, broken at "\n", each without the

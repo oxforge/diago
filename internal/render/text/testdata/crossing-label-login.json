@@ -1,0 +1,31 @@
+{
+  "type": "sequence",
+  "actors": [
+    {"id": "user", "label": "User"},
+    {"id": "web", "label": "Web App"},
+    {"id": "auth", "label": "Auth Service"},
+    {"id": "db", "label": "Database"},
+    {"id": "audit", "label": "Audit Log"}
+  ],
+  "interactions": [
+    {"from": "user", "to": "web", "label": "submit credentials"},
+    {"from": "web", "to": "auth", "label": "check credentials"},
+    {"from": "auth", "to": "db", "label": "lookup user"},
+    {"from": "db", "to": "auth", "label": "user record", "style": "dashed"},
+    {"from": "auth", "to": "web", "label": "ok", "style": "dashed"},
+    {"from": "web", "to": "audit", "label": "record login", "style": "async"},
+    {"from": "web", "to": "user", "label": "welcome", "style": "dashed"},
+    {"from": "auth", "to": "web", "label": "denied", "style": "dashed"},
+    {"from": "web", "to": "user", "label": "error", "style": "dashed"}
+  ],
+  "fragments": [
+    {
+      "type": "alt",
+      "over": ["user", "web", "auth"],
+      "sections": [
+        {"label": "valid", "start": 4, "end": 6},
+        {"label": "invalid", "start": 7, "end": 8}
+      ]
+    }
+  ]
+}

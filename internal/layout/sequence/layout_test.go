@@ -1198,3 +1198,53 @@ func TestLayout_ASelfMessageLabelEndsBeforeTheNextLifeline(t *testing.T) {
 		})
 	}
 }
+
+// SQ2.2: in text, a message that crosses lifelines reserves its label's
+// room, the widest line plus 2·ActorPaddingX, in its label gap: the gap
+// next to its to actor, the last in the direction it travels. Web App to
+// Audit Log crosses Auth Service, so the room lies between Auth Service
+// and Audit Log; Audit Log to Web App puts it between Web App and Auth
+// Service. The screen profile keeps the room between the message's own
+// lifelines, which already hold it here, so the label moves no actor.
+func TestLayout_ALongMessageReservesItsLabelInOneGap(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "crossing-label.json"))
+	require.NoError(t, err)
+	right := string(raw)
+	left := strings.Replace(right, `"from": "web", "to": "audit"`, `"from": "audit", "to": "web"`, 1)
+	require.NotEqual(t, right, left)
+	const widest = "record a failed login"
+
+	t.Run("text", func(t *testing.T) {
+		p := seqlayout.TextProfile()
+		lw, _ := p.MeasureText(widest, p.Fonts.LabelSize, p.Fonts.Family)
+		room := lw + 2*p.ActorPaddingX
+		for _, tc := range []struct {
+			name, spec string
+			gap        int // the label gap lies between actors gap and gap+1
+		}{
+			{"rightward", right, 1},
+			{"leftward", left, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ps := layOut(t, tc.spec, p)
+				assert.GreaterOrEqual(t, ps.Actors[tc.gap+1].LineX-ps.Actors[tc.gap].LineX, room,
+					"the gap next to the message's to actor holds its widest line and the padding")
+			})
+		}
+	})
+
+	t.Run("screen control", func(t *testing.T) {
+		p := seqlayout.ScreenProfile(fragFonts)
+		lw, _ := p.MeasureText(widest, p.Fonts.LabelSize, p.Fonts.Family)
+		room := lw + 2*p.ActorPaddingX
+		unlabelled := layOut(t, strings.Replace(right, `record a failed login\nattempt`, "", 1), p)
+		for _, spec := range []string{right, left} {
+			ps := layOut(t, spec, p)
+			assert.GreaterOrEqual(t, ps.Actors[2].LineX-ps.Actors[0].LineX, room, "the message's own lifelines hold the room")
+			assert.Less(t, ps.Actors[2].LineX-ps.Actors[1].LineX, room, "no single gap is widened for it")
+			for i := range ps.Actors {
+				assert.Equal(t, unlabelled.Actors[i].LineX, ps.Actors[i].LineX, "the label moves no actor on screen")
+			}
+		}
+	})
+}

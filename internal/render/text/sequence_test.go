@@ -1,13 +1,19 @@
 package text
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/cells"
+	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // twoActorSeq: A at col 3 (box cols 0-6), B at col 15 (box cols 12-18);
@@ -395,4 +401,180 @@ func TestRenderText_ARemovedActorIsDashed(t *testing.T) {
 	assert.NotContains(t, plain.Art, "╌")
 	assert.Equal(t, plain, RenderSequenceWithOptions(ps, true, nil))
 	assert.Equal(t, plain, RenderSequenceWithOptions(ps, true, &Options{}))
+}
+
+// sequenceArt is the text art of the sequence spec testdata/name, laid out
+// under the text profile as the pipeline lays it out, one string per line.
+func sequenceArt(t *testing.T, name string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", name))
+	require.NoError(t, err)
+	d, err := schema.ParseSequence(raw)
+	require.NoError(t, err)
+	p := seqlayout.TextProfile()
+	ps := seqlayout.LayoutWithProfile(*d, p)
+	seqlayout.NormalizeSequenceWithProfile(ps, p)
+	return strings.Split(RenderSequence(ps, d.Activations).Art, "\n")
+}
+
+// crossings are the glyphs a lifeline, an activation bar or a frame's side
+// shows on a row a wire or a frame line crosses, and on any other row.
+const crossings = "│┃┼╪╫╬║┿"
+
+// SQ2.2: a message's label keeps the glyphs it crosses, on its wire and,
+// for a label of several lines, above it: every lifeline the message
+// crosses shows its glyph on the label's rows, and the label lies in its
+// label gap, between its to actor's lifeline and the one before it.
+//
+// On the wire: in testdata/crossing-label-login.json "record login" runs
+// from Web App to Audit Log across the Auth Service and Database
+// lifelines, inside the alt frame, which spans Audit Log too and whose
+// right side survives past the arrowhead.
+//
+// Above the wire: in testdata/crossing-label-lines.json "record a failed
+// login\nattempt" runs from Web App to Audit Log across the Auth Service
+// lifeline; its first line goes on the row above the wire, and the
+// Database lifeline, past the message, stays on that row.
+func TestRenderText_AMessageLabelKeepsTheGlyphsItCrosses(t *testing.T) {
+	// lifelines are the columns of the lifeline glyphs on the row just
+	// under the headers, one row each.
+	lifelines := func(t *testing.T, art []string, n int) []int {
+		var cols []int
+		for i, r := range []rune(art[3]) {
+			if r == '│' {
+				cols = append(cols, i)
+			}
+		}
+		require.Len(t, cols, n, "%d actors: %q", n, art[3])
+		return cols
+	}
+	// rowOf is the last row of art holding s, and the column s starts in.
+	rowOf := func(t *testing.T, art []string, s string) ([]rune, int) {
+		var row []rune
+		at := -1
+		for _, line := range art {
+			if i := strings.Index(line, s); i >= 0 {
+				row, at = []rune(line), len([]rune(line[:i]))
+			}
+		}
+		require.NotNil(t, row, "no row holds %q", s)
+		return row, at
+	}
+	t.Run("on the wire", func(t *testing.T) {
+		art := sequenceArt(t, "crossing-label-login.json")
+		cols := lifelines(t, art, 5)
+		const label = "record login"
+		row, at := rowOf(t, art, label)
+		auth, db, audit := cols[2], cols[3], cols[4]
+		for _, c := range []int{auth, db} {
+			assert.Contains(t, crossings, string(row[c]), "the lifeline on column %d is crossed intact: %q", c, string(row))
+		}
+		assert.Greater(t, at, db, "the label starts right of the Database lifeline: %q", string(row))
+		assert.Less(t, at+len(label), audit, "the label ends left of the Audit Log lifeline: %q", string(row))
+		altRight := strings.LastIndex(string(row), "║")
+		require.GreaterOrEqual(t, altRight, 0, "the alt frame's right side is on the record login row: %q", string(row))
+		assert.Greater(t, len([]rune(string(row)[:altRight])), audit, "the alt frame's right side lies past the arrowhead")
+	})
+	t.Run("above the wire", func(t *testing.T) {
+		art := sequenceArt(t, "crossing-label-lines.json")
+		cols := lifelines(t, art, 4)
+		const first = "record a failed login"
+		row, at := rowOf(t, art, first)
+		auth, audit, db := cols[1], cols[2], cols[3]
+		require.Greater(t, len(row), db, "the first line's row reaches the Database lifeline: %q", string(row))
+		for _, c := range []int{auth, audit, db} {
+			assert.Contains(t, crossings, string(row[c]), "the lifeline on column %d is intact on the first line's row: %q", c, string(row))
+		}
+		assert.Greater(t, at, auth, "the first line starts right of the Auth Service lifeline: %q", string(row))
+		assert.Less(t, at+len(first), audit, "the first line ends left of the Audit Log lifeline: %q", string(row))
+	})
+}
+
+// threeActorSeq: A on column 3, B on column 15, C on column 27, headers
+// on rows 1-3, lifelines from row 4 to row 11; no message.
+func threeActorSeq() *model.PositionedSequence {
+	actor := func(id string, x float64) model.PositionedActor {
+		return model.PositionedActor{ID: id, Label: strings.ToUpper(id), BoxX: x - 28, BoxY: 16, BoxW: 56, BoxH: 48, LineX: x, LineTop: 64, LineBottom: 192}
+	}
+	return &model.PositionedSequence{
+		Actors: []model.PositionedActor{actor("a", 28), actor("b", 124), actor("c", 220)},
+		Width:  336, Height: 272,
+	}
+}
+
+// SQ2.2: a message that crosses a lifeline centers each line of its label
+// in its label gap, the gap next to its to actor: between B and C (columns
+// 15 and 27, middle 21) for A to C, between A and B (columns 3 and 15,
+// middle 9) for C to A. The line on the wire row is padded by a blank on
+// either side.
+func TestRenderText_ACrossingLabelIsCenteredInItsLabelGap(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to string
+		mid            int
+	}{
+		{"rightward", "a", "c", 21},
+		{"leftward", "c", "a", 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := threeActorSeq()
+			ps.Interactions = []model.PositionedInteraction{{From: tc.from, To: tc.to, Label: "save\nretry", Style: model.InteractionSolid, Y: 128}}
+			r := RenderSequence(ps, true)
+			lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+			// the wire is grid row 8, art line 7
+			assert.Equal(t, tc.mid-2, lineAt(lines, 6, "save"), "save above the wire\n%s", r.Art)
+			assert.Equal(t, tc.mid-3+1, lineAt(lines, 7, "retry"), "retry on the wire\n%s", r.Art)
+			assert.Equal(t, '┼', []rune(lines[7])[15], "B's lifeline crosses the wire\n%s", r.Art)
+		})
+	}
+}
+
+// SQ2.2's fallback: on a layout that leaves a line no room in its label
+// gap, the line is written around every glyph it meets, a lifeline, an
+// activation bar, a frame's side or the head, skipping the glyph's cell,
+// so every letter is drawn, in order, and every glyph stays. B's lifeline
+// carries a bar over the message's rows, an opt frame's right side lies on
+// column 20, and the message runs from A to C on row 8 with a line above
+// it on row 7, both centered on column 21.
+func TestRenderText_AWriteAroundLineLosesNoLetter(t *testing.T) {
+	ps := threeActorSeq()
+	ps.Activations = []model.PositionedActivation{{ActorID: "b", X: 120, Y: 80, Width: 8, Height: 80}}
+	ps.Fragments = []model.PositionedFragment{{
+		Type: model.FragmentOpt, X: 0, Y: 80, Width: 168, Height: 64,
+		Sections: []model.PositionedFragmentSection{{Label: "", Y: 80}},
+	}}
+	const above, wire = "a label wider than one gap", "more than one gap too"
+	ps.Interactions = []model.PositionedInteraction{{From: "a", To: "c", Label: above + "\n" + wire, Style: model.InteractionSolid, Y: 128}}
+	r := RenderSequence(ps, true)
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	// without reads row without the cells of columns cols
+	without := func(row []rune, cols ...int) string {
+		var b strings.Builder
+		for i, r := range row {
+			if !slices.Contains(cols, i) {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	for _, tc := range []struct {
+		name   string
+		line   int // art line
+		text   string
+		glyphs map[int]rune
+	}{
+		{"above the wire", 6, above, map[int]rune{15: '┃', 20: '║', 27: '│'}},
+		// the blank after the wire's line ends the row, which is trimmed
+		{"on the wire", 7, " " + wire, map[int]rune{3: '├', 15: '┃', 20: '║', 27: '►'}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := []rune(lines[tc.line])
+			var cols []int
+			for c, g := range tc.glyphs {
+				require.Greater(t, len(row), c, "the row reaches column %d: %q", c, lines[tc.line])
+				assert.Equal(t, string(g), string(row[c]), "the glyph on column %d stays\n%s", c, r.Art)
+				cols = append(cols, c)
+			}
+			assert.Contains(t, without(row, cols...), tc.text, "every letter is drawn, in order, around the glyphs\n%s", r.Art)
+		})
+	}
 }

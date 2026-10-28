@@ -78,8 +78,8 @@ type actorSize struct {
 }
 
 // layoutActors computes the header box sizes and X-coordinates for each
-// actor: far enough apart for their boxes, the labels of the messages
-// between neighbors and the fragment headers (plans).
+// actor: far enough apart for their boxes, the labels of their messages
+// (SQ2.2) and the fragment headers (plans).
 func layoutActors(
 	diagram model.SequenceDiagram,
 	actorIndex map[string]int,
@@ -157,19 +157,26 @@ func layoutActors(
 		}
 	}
 
-	// A message across several actors needs its label's room between its
-	// own lifelines; the room goes into its last gap.
+	// A message across several actors needs its label's room, its widest
+	// line plus the padding on either side (SQ2.2). On screen the room lies
+	// between its own lifelines, the shortfall going into the span's last
+	// gap; in text it lies in its label gap, between its to actor and the
+	// next actor toward its from actor, so no line crosses a lifeline.
 	for _, it := range diagram.Interactions {
 		fi, ti := actorIndex[it.From], actorIndex[it.To]
-		if fi > ti {
-			fi, ti = ti, fi
-		}
-		if ti-fi < 2 {
+		lo, hi := min(fi, ti), max(fi, ti)
+		if hi-lo < 2 {
 			continue
 		}
+		if p.TextMode() {
+			lo, hi = ti-1, ti
+			if ti < fi {
+				lo, hi = ti, ti+1
+			}
+		}
 		lw, _ := p.MeasureText(it.Label, p.Fonts.LabelSize, p.Fonts.Family)
-		if short := centerX[fi] + lw + p.ActorPaddingX*2 - centerX[ti]; short > 0 {
-			for j := ti; j < len(centerX); j++ {
+		if short := centerX[lo] + lw + p.ActorPaddingX*2 - centerX[hi]; short > 0 {
+			for j := hi; j < len(centerX); j++ {
 				centerX[j] += short
 			}
 		}
