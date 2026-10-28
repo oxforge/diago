@@ -116,7 +116,7 @@ diff diagram is `diago diff` of two specs, see `SKILL.md`'s *Showing a change*).
 What `diago import` and every verb do with a Mermaid source (`SKILL.md`,
 *Mermaid*):
 
-- **Exact, no warning.** Flowchart: the brackets `[ ]`, `( )`, `(( ))`,
+- **Exact, no import warning.** Flowchart: the brackets `[ ]`, `( )`, `(( ))`,
   `{ }`, `{{ }}`, `[( )]` and `[/ /]`; the links `-->`, `---`, `-.->`, `-.-`,
   `==>`, `===` and `<-->`, labelled by `|text|` or by text inside the link
   (`-- text -->`, `-. text .->`, `== text ==>`); edge ids (`a e1@--> b`),
@@ -126,10 +126,11 @@ What `diago import` and every verb do with a Mermaid source (`SKILL.md`,
   `activate`/`deactivate` lines; `loop`, `opt`, `alt`/`else`, `par`/`and` and
   `break`. Class: class blocks and declarations with `~T~` generics,
   `<<stereotype>>`, members with visibility and `*` or `$`; the relations
-  `<|--`, `<|..`, `*--`, `o--`, `-->`, `..>`, their mirrors, `--` and `..`
-  (an undirected `dependency`), with cardinalities and labels; `direction`.
+  `<|--`, `<|..`, `*--`, `o--`, `-->`, `..>`, their mirrors, `--` (an
+  association) and `..` (an undirected `dependency`), with cardinalities and
+  labels; `direction`.
   Every dialect: Unicode ids and a frontmatter `title:`.
-- **Approximated, with a warning.** A stadium becomes `rounded`, a
+- **Approximated, with an import warning.** A stadium becomes `rounded`, a
   subroutine `rect`, a double circle `circle`, every trapezoid and `[\x\]` a
   `parallelogram`; a long link (`---->`) keeps its style, not its length; a
   fourth subgraph level is flattened into the third; edge properties
@@ -140,14 +141,16 @@ What `diago import` and every verb do with a Mermaid source (`SKILL.md`,
   `<br>` (`<br/>`, `<br />`) becomes `\n` in every text that breaks into
   lines (above), and a space in a class's type params and members.
 - **Fails on its line.** Flowchart: `classDef`, `class`, `style`, `linkStyle`,
-  `click`, `accTitle`, `accDescr`, `direction`, `~~~`, a cross or circle end
-  (`--x`, `--o`) and any other link, an edge to a subgraph, a subgraph
-  reusing the id of one that encloses it. Sequence: `critical`, `autonumber`,
-  `create`, `destroy`, `rect`, `box`, `link`, `links`, `properties`,
-  `details`, `-x` and any other arrow, deactivating an actor that is not
-  active. Class: `<-->`, `()--`, `note`, `namespace`, `cssClass`, `click`, a
-  dashed aggregation or composition (`..o`, `..*`). Every dialect: a header
-  with no statement after it.
+  `click`, `accTitle`, `accDescr`, `direction`, a header direction other than
+  `TD`, `TB`, `LR`, `BT` or `RL`, `~~~`, a cross or circle end (`--x`, `--o`)
+  and any other link, an edge to a subgraph, a subgraph reusing the id of one
+  that encloses it. Sequence: `critical`, `autonumber`, `create`, `destroy`,
+  `rect`, `box`, `link`, `links`, `properties`, `details`, `-x` and any other
+  arrow, a participant declared twice, a `left of` or `right of` note on two
+  actors, deactivating an actor that is not active. Class: `<-->`, `()--`,
+  `note`, `namespace`, `cssClass`, `click`, a dashed aggregation or
+  composition (`..o`, `o..`, `..*`, `*..`). Every dialect: a frontmatter key
+  other than `title:`, a header with no statement after it.
 
 ## Advisories you will hit
 

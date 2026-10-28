@@ -473,7 +473,7 @@ func TestSequence_ActivationsNeverMakeAnInvalidSpec(t *testing.T) {
 func TestSequence_BreakTags(t *testing.T) {
 	spec, reports := parseSeqSource(t, strings.Join([]string{
 		"---", "title: Log<br>in", "---", "sequenceDiagram",
-		"participant A as Web<br>App", "actor U as End<br/>user",
+		"participant A as Web <br> App", "actor U as End<br/>user",
 		"U->>A: sign<br>in<br>now", "Note over A,U: checks<BR>the cache",
 		"alt valid<br />token", "  A-->>U: ok", "else bad<br>token", "  A-->>U: 401<br>retry", "end",
 		"par one<br>way", "  A->>U: x", "and other<br>way", "  A->>U: y", "end",

@@ -7,8 +7,9 @@ import (
 )
 
 // breakTagRE is an HTML line break as Mermaid labels write one: <br>,
-// <br/> or <br />, in any case.
-var breakTagRE = regexp.MustCompile(`(?i)<br\s*/?>`)
+// <br/> or <br />, in any case, with the spaces and tabs beside it, which
+// Mermaid's HTML labels collapse.
+var breakTagRE = regexp.MustCompile(`(?i)[ \t]*<br\s*/?>[ \t]*`)
 
 // breakTags rewrites every <br> tag of s as "\n", where diago breaks a
 // text into lines, and reports whether s had one.
