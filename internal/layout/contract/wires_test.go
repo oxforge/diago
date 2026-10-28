@@ -157,6 +157,19 @@ func TestC3_CleanPolyline(t *testing.T) {
 		})
 	}
 
+	// a C3 break at an end is C3's alone: C7 measures the stub as the
+	// straight run the route leaves its end by, and C5 exempts that run at
+	// its own node
+	t.Run("a repeated first point", func(t *testing.T) {
+		vs := check(route(60, 60, 60, 60, 60, 120))
+		assert.Len(t, filter(vs, "C3"), 1, "%v", vs)
+		assert.Len(t, vs, 1, "%v", vs)
+	})
+	t.Run("a repeated last point", func(t *testing.T) {
+		vs := check(route(60, 60, 60, 120, 60, 120))
+		assert.Len(t, filter(vs, "C3"), 1, "%v", vs)
+		assert.Len(t, vs, 1, "%v", vs)
+	})
 	t.Run("a first segment continued by a collinear one", func(t *testing.T) {
 		// 10 px down from a, then on down 50 px into b: one straight run,
 		// whose stub C7 measures whole
@@ -209,6 +222,37 @@ func TestC5_NodeClearance(t *testing.T) {
 			pg := layout(180, 280, []model.PositionedNode{rect("a", 60, 40), rect("m", tt.mx, 140), rect("b", 60, 240)},
 				wire("a", "b", 60, 60, 60, 220))
 			assert.Equal(t, tt.want, has(check(pg), "C5", "a->b#0"))
+		})
+	}
+}
+
+// TestC5_ANonTerminalSegmentKeepsClearOfItsOwnNode pins C5's one
+// exemption, C4's: the terminal segment at an edge's own endpoint node
+// starts on its outline, and every other segment keeps the clearance from
+// that node as from any other.
+func TestC5_ANonTerminalSegmentKeepsClearOfItsOwnNode(t *testing.T) {
+	// a spans (20,20) to (100,60), b (20,180) to (100,220); each route
+	// leaves or enters a right side by a short terminal segment, which C7
+	// reports and C5 leaves alone
+	for _, tc := range []struct {
+		name string
+		xy   []float64
+		want []string // the C5 details
+	}{
+		{"the second segment 6 px beside its source", []float64{100, 40, 106, 40, 106, 120, 60, 120, 60, 180},
+			[]string{"segment 1 comes within 12 px of node a"}},
+		{"the second segment 13 px beside its source", []float64{100, 40, 113, 40, 113, 120, 60, 120, 60, 180}, nil},
+		{"the last but one segment 6 px beside its target", []float64{60, 60, 60, 120, 106, 120, 106, 200, 100, 200},
+			[]string{"segment 2 comes within 12 px of node b"}},
+		{"the last but one segment 13 px beside its target", []float64{60, 60, 60, 120, 113, 120, 113, 200, 100, 200}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pg := layout(200, 260, []model.PositionedNode{rect("a", 60, 40), rect("b", 60, 200)}, wire("a", "b", tc.xy...))
+			var got []string
+			for _, v := range filter(check(pg), "C5") {
+				got = append(got, v.Detail)
+			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

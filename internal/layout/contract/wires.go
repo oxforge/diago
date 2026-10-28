@@ -148,15 +148,23 @@ func (c *checker) checkNodeInteriors() {
 }
 
 // checkNodeClearance verifies C5: every segment keeps the node clearance from
-// every node box but the edge's own endpoints.
+// every node box, but the terminal segment at the edge's own endpoint node,
+// which starts on its outline (C4's exemption). Each terminal segment is
+// read as the straight run it starts (stubRun), so a route that breaks C3
+// near an end is not also read as a wire beside its own node.
 func (c *checker) checkNodeClearance() {
 	for _, e := range c.pg.Edges {
+		if !routed(e) {
+			continue
+		}
+		first, last := stubRuns(e.Points)
+		segs := len(e.Points) - 1
 		for _, n := range c.pg.Nodes {
-			if n.ID == e.From || n.ID == e.To {
-				continue
-			}
 			b := nodeBox(n).inflate(c.lim.NodeClearance - slack)
-			for i := 0; i+1 < len(e.Points); i++ {
+			for i := range segs {
+				if (n.ID == e.From && i < first.segs) || (n.ID == e.To && i >= segs-last.segs) {
+					continue
+				}
 				if pen := penetration(e.Points[i], e.Points[i+1], b); pen > penetrationTol {
 					c.add("C5", e.ID, "segment %d comes within %.0f px of node %s", i, c.lim.NodeClearance, n.ID)
 				}
@@ -253,18 +261,15 @@ func (c *checker) checkStubs() {
 			continue
 		}
 		last := len(e.Points) - 1
-		back := slices.Clone(e.Points)
-		slices.Reverse(back)
-		firstEnd, firstLen := stubRun(e.Points)
-		lastEnd, lastLen := stubRun(back)
+		firstRun, lastRun := stubRuns(e.Points)
 		for _, end := range []struct {
 			node      string
 			at, next  model.Point
 			whichEnd  string
 			segLength float64
 		}{
-			{e.From, e.Points[0], firstEnd, "first", firstLen},
-			{e.To, e.Points[last], lastEnd, "last", lastLen},
+			{e.From, e.Points[0], firstRun.end, "first", firstRun.length},
+			{e.To, e.Points[last], lastRun.end, "last", lastRun.length},
 		} {
 			n, ok := c.nodes[end.node]
 			if !ok {
@@ -292,24 +297,43 @@ func (c *checker) checkStubs() {
 	}
 }
 
-// stubRun returns the end and the length of the straight run a route
-// leaves pts[0] by (C7): its first segment of nonzero length, continued
-// through every next segment that goes on the same way. A repeated point
-// and a point in the middle of the run (both C3) neither turn nor shorten
-// it. A route with no segment of nonzero length returns pts[0] and 0.
-func stubRun(pts []model.Point) (model.Point, float64) {
-	end, length := pts[0], 0.0
-	for _, p := range pts[1:] {
-		if horizontal(end, p) && vertical(end, p) {
+// run is the straight run a route leaves an end by (stubRun): where it
+// ends, its length, and how many of the route's segments it takes from
+// that end.
+type run struct {
+	end    model.Point
+	length float64
+	segs   int
+}
+
+// stubRuns returns the straight runs a route of at least one point leaves
+// its first point by and its last point by (stubRun), the second read
+// from the last point back.
+func stubRuns(pts []model.Point) (first, last run) {
+	back := slices.Clone(pts)
+	slices.Reverse(back)
+	return stubRun(pts), stubRun(back)
+}
+
+// stubRun returns the straight run a route leaves pts[0] by (C7, C5): its
+// first segment of nonzero length, continued through every next segment
+// that goes on the same way. A repeated point and a point in the middle of
+// the run (both C3) neither turn nor shorten it, and a repeated point
+// before the run's first segment of nonzero length is part of it. A route
+// with no segment of nonzero length returns pts[0], 0 and no segment.
+func stubRun(pts []model.Point) run {
+	r := run{end: pts[0]}
+	for i, p := range pts[1:] {
+		if horizontal(r.end, p) && vertical(r.end, p) {
 			continue // a repeated point
 		}
-		if collinear, onward := straightAt(pts[0], end, p); length > 0 && (!collinear || !onward) {
+		if collinear, onward := straightAt(pts[0], r.end, p); r.length > 0 && (!collinear || !onward) {
 			break // the run's first bend, or where it turns back
 		}
-		length += dist(end, p)
-		end = p
+		r.length += dist(r.end, p)
+		r.end, r.segs = p, i+1
 	}
-	return end, length
+	return r
 }
 
 // checkSelfRetrace verifies C10: an edge revisits no waypoint and no two of
