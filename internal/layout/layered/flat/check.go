@@ -13,7 +13,9 @@ import (
 // Flat edges): C3, C10, C4, C5, C6.1, C6.2 against the sides of a group
 // holding an end, C7, C8, and C9 against every wire drawn so far. Each
 // floor is the Config's distance, with no tolerance beyond float noise,
-// so a kept route meets the contract's (Part 1).
+// so a kept route meets the contract's (Part 1). Of C3 only the axes
+// need a check: a candidate's points are distinct and each interior one
+// a bend by construction (S9, Flat edges, Checks).
 func (s *scene) check(c candidate) string {
 	pts := c.pts
 	last := len(pts) - 2
@@ -25,26 +27,22 @@ func (s *scene) check(c candidate) string {
 	if retraces(pts) {
 		return "C10"
 	}
+	// the terminal segment at its own end starts on the outline, inside
+	// the box for some shapes, and C7 sends it outward: C4 and C5 leave it
+	// alone there, and bind every other segment at the edge's own nodes too
+	own := func(i, n int) bool { return (i == 0 && n == s.a) || (i == last && n == s.b) }
 	for n, nd := range s.pg.Nodes {
 		b := s.box(n)
 		for i := 0; i <= last; i++ {
-			// the terminal segment at its own end starts on the outline,
-			// inside the box for some shapes, and C7 sends it outward
-			if (i == 0 && n == s.a) || (i == last && n == s.b) {
-				continue
-			}
-			if through(pts[i], pts[i+1], b) {
+			if !own(i, n) && through(pts[i], pts[i+1], b) {
 				return "C4 node " + nd.ID
 			}
 		}
 	}
 	for n, nd := range s.pg.Nodes {
-		if n == s.a || n == s.b {
-			continue
-		}
 		b := s.box(n).grow(s.o.Clearance)
 		for i := 0; i <= last; i++ {
-			if through(pts[i], pts[i+1], b) {
+			if !own(i, n) && through(pts[i], pts[i+1], b) {
 				return "C5 node " + nd.ID
 			}
 		}
