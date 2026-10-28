@@ -1,0 +1,13 @@
+{
+  "type": "class",
+  "title": "Catalog v2",
+  "classes": [
+    {"id": "book", "label": "Book", "attributes": [{"visibility": "-", "text": "isbn: string"}]},
+    {"id": "author", "label": "Author"},
+    {"id": "loan", "label": "Loan"}
+  ],
+  "relations": [
+    {"id": "wrote", "from": "author", "to": "book", "label": "wrote"},
+    {"id": "lends", "from": "loan", "to": "book", "kind": "dependency"}
+  ]
+}

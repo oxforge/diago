@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,7 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/diff"
+	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/schema"
+	"github.com/oxforge/diago/internal/theme"
 )
 
 // example reads the fixture name under testdata/.
@@ -339,13 +342,18 @@ func withoutTitle(t *testing.T, spec []byte) []byte {
 	return []byte(strings.Join(out, "\n"))
 }
 
+// The diff draws the after spec's title and never the before one's, in
+// every format and every diagram type. Each before title is a prefix of
+// its after title, so the titled run may hold it only inside the after
+// one.
 func TestRenderDiff_TitleIsTheAfterOne(t *testing.T) {
-	pairs := []struct{ kind, before, after, beforeTitle, afterTitle string }{
-		{"flow", "diff-title-flow-v1.json", "diff-title-flow-v2.json", "Pipeline\"", "Pipeline v2"},
-		{"sequence", "diff-title-sequence-v1.json", "diff-title-sequence-v2.json", "Checkout\"", "Checkout v2"},
+	pairs := []struct{ kind, beforeTitle, afterTitle string }{
+		{"flow", "Pipeline", "Pipeline v2"},
+		{"sequence", "Checkout", "Checkout v2"},
+		{"class", "Catalog", "Catalog v2"},
 	}
 	for _, p := range pairs {
-		before, after := example(t, p.before), example(t, p.after)
+		before, after := example(t, "diff-title-"+p.kind+"-v1.json"), example(t, "diff-title-"+p.kind+"-v2.json")
 		for _, format := range []string{"svg", "text", "drawio", "excalidraw"} {
 			t.Run(p.kind+"/"+format, func(t *testing.T) {
 				run := func(b, a []byte) string {
@@ -360,14 +368,17 @@ func TestRenderDiff_TitleIsTheAfterOne(t *testing.T) {
 				require.Contains(t, string(plain), p.afterTitle)
 				got := run(before, after)
 				assert.Contains(t, got, p.afterTitle)
-				// The before title is never drawn.
-				assert.NotContains(t, got, strings.TrimSuffix(p.beforeTitle, `"`)+"\"", "before title")
+				// The before title is never drawn: it shows only as the
+				// after title's prefix.
+				assert.Equal(t, strings.Count(got, p.afterTitle), strings.Count(got, p.beforeTitle), "before title")
 				if format == "text" {
-					assert.Contains(t, strings.SplitN(got, "\n", 3)[0]+strings.SplitN(got, "\n", 3)[1], p.afterTitle, "first rows")
+					rows := strings.SplitN(got, "\n", 3)
+					require.GreaterOrEqual(t, len(rows), 2, got)
+					assert.Contains(t, rows[0]+rows[1], p.afterTitle, "first rows")
 				}
 				// Asymmetric: an untitled after has no title, though before has one.
 				untitled := run(before, withoutTitle(t, after))
-				assert.NotContains(t, untitled, strings.TrimSuffix(p.beforeTitle, `"`), "no title when after has none")
+				assert.NotContains(t, untitled, p.beforeTitle, "no title when after has none")
 				// And a titled after has it, though before has none.
 				assert.Contains(t, run(withoutTitle(t, before), after), p.afterTitle)
 			})
@@ -375,23 +386,51 @@ func TestRenderDiff_TitleIsTheAfterOne(t *testing.T) {
 	}
 }
 
+// svgHeight is the height attribute of an SVG document's root element.
+func svgHeight(t *testing.T, svg string) float64 {
+	t.Helper()
+	_, root, ok := strings.Cut(svg, "<svg ")
+	require.True(t, ok, "an svg root")
+	_, rest, ok := strings.Cut(root, ` height="`)
+	require.True(t, ok, "a root height")
+	v, _, _ := strings.Cut(rest, `"`)
+	h, err := strconv.ParseFloat(v, 64)
+	require.NoError(t, err)
+	return h
+}
+
+// An untitled diff draws no title band: in SVG it is shorter than the
+// same diff with the after title by exactly the band, and in text its
+// first row is the art. It renders the same on every run.
 func TestRenderDiff_AnUntitledDiffIsUnchanged(t *testing.T) {
-	for _, kind := range []string{"flow", "sequence"} {
-		before := withoutTitle(t, example(t, "diff-title-"+kind+"-v1.json"))
-		after := withoutTitle(t, example(t, "diff-title-"+kind+"-v2.json"))
-		run := func(format string) string {
-			out, err := RenderDiff(context.Background(), before, after, DiffOptions{Format: format})
+	th, err := theme.Load("default")
+	require.NoError(t, err)
+	for _, c := range []struct {
+		kind, afterTitle string
+		font             theme.FontStyle
+	}{
+		{"flow", "Pipeline v2", th.Node.Font},
+		{"sequence", "Checkout v2", th.Actor.Font},
+		{"class", "Catalog v2", th.Node.Font},
+	} {
+		titledAfter := example(t, "diff-title-"+c.kind+"-v2.json")
+		before := withoutTitle(t, example(t, "diff-title-"+c.kind+"-v1.json"))
+		after := withoutTitle(t, titledAfter)
+		run := func(format string, a []byte) string {
+			out, err := RenderDiff(context.Background(), before, a, DiffOptions{Format: format})
 			require.NoError(t, err)
 			return string(out)
 		}
-		svg := run("svg")
-		assert.NotContains(t, svg, `id="title"`, kind)
-		assert.Equal(t, svg, run("svg"), kind)
-		text := run("text")
+		svg := run("svg", after)
+		_, band, _ := font.TitleBand(c.afterTitle, c.font.Size, c.font.Family)
+		require.Positive(t, band, c.kind)
+		assert.InDelta(t, svgHeight(t, run("svg", titledAfter))-band, svgHeight(t, svg), 1e-9, "%s: no title band", c.kind)
+		assert.Equal(t, svg, run("svg", after), c.kind)
+		text := run("text", after)
 		first := strings.SplitN(text, "\n", 2)[0]
-		assert.NotEmpty(t, strings.TrimSpace(first), kind)
-		assert.True(t, strings.ContainsAny(first, "┌╭─│┐╮"), "%s: the first row is the art: %q", kind, first)
-		assert.Equal(t, text, run("text"), kind)
+		assert.NotEmpty(t, strings.TrimSpace(first), c.kind)
+		assert.True(t, strings.ContainsAny(first, "┌╭─│┐╮"), "%s: the first row is the art: %q", c.kind, first)
+		assert.Equal(t, text, run("text", after), c.kind)
 	}
 }
 
