@@ -226,8 +226,10 @@ func TestExportSequence_MultiLineGuard(t *testing.T) {
 	assert.InDelta(t, sec.LabelY, guard.Geometry.Y+guard.Geometry.Height/2, 0.1, "centered on LabelY")
 }
 
+// draw.io multiplies a dashPattern by the stroke width unless fixDash=1,
+// where the SVG's stroke-dasharray is in px whatever the width.
 func TestDashed_SpacesTheSVGPattern(t *testing.T) {
-	assert.Equal(t, "dashed=1;dashPattern=6 4;", dashed("6,4"))
+	assert.Equal(t, "dashed=1;dashPattern=6 4;fixDash=1;", dashed("6,4"))
 }
 
 func TestExportSequence_ActorsOnly(t *testing.T) {

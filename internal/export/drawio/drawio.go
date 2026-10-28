@@ -370,7 +370,7 @@ func edgeStyle(s model.EdgeStyle, d model.EdgeDirection) string {
 	case model.EdgeDashed:
 		style += "dashed=1;"
 	case model.EdgeDotted:
-		style += "dashed=1;dashPattern=1 3;"
+		style += dashed("1,3")
 	case model.EdgeThick:
 		style += "strokeWidth=3;"
 	}
@@ -387,6 +387,14 @@ func edgeStyle(s model.EdgeStyle, d model.EdgeDirection) string {
 	}
 
 	return style
+}
+
+// dashed is the style of a stroke dashed in pattern, an SVG
+// stroke-dasharray ("6,4"): draw.io takes the same lengths apart by
+// spaces, and fixDash=1 keeps them in px, as the SVG does, where draw.io
+// would multiply them by the stroke width.
+func dashed(pattern string) string {
+	return "dashed=1;dashPattern=" + strings.ReplaceAll(pattern, ",", " ") + ";fixDash=1;"
 }
 
 // portRelative computes the relative (0–1) position of a port point on a node.

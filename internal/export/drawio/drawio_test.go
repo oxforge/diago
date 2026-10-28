@@ -267,7 +267,7 @@ func TestExport_EdgeStyles(t *testing.T) {
 	}{
 		{model.EdgeSolid, "endArrow=block;"},
 		{model.EdgeDashed, "dashed=1;"},
-		{model.EdgeDotted, "dashPattern=1 3;"},
+		{model.EdgeDotted, "dashPattern=1 3;fixDash=1;"},
 		{model.EdgeThick, "strokeWidth=3;"},
 	}
 

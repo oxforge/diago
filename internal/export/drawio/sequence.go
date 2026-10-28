@@ -2,7 +2,6 @@ package drawio
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/font"
@@ -205,12 +204,6 @@ func freeEdge(id, value, style string, pts []model.Point) mxCell {
 // and height.
 func vertexGeometry(x, y, w, h float64) *mxGeometry {
 	return &mxGeometry{X: round(x), Y: round(y), Width: round(w), Height: round(h), As: "geometry"}
-}
-
-// dashed is the style of a stroke dashed in pattern, an SVG
-// stroke-dasharray ("6,4"): draw.io takes the same lengths apart by spaces.
-func dashed(pattern string) string {
-	return "dashed=1;dashPattern=" + strings.ReplaceAll(pattern, ",", " ") + ";"
 }
 
 // bold is the fontStyle of a font drawn at weight 600 or more, "" for a

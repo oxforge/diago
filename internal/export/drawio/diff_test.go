@@ -92,6 +92,8 @@ func assertPaint(t *testing.T, style string, s diff.Status, th theme.Theme) {
 		assert.Equal(t, th.Diff.Removed, stroke, "%s", style)
 		assert.Equal(t, th.Diff.Removed, font, "%s", style)
 		assert.Equal(t, "6 4", pattern, "%s", style)
+		fixed, _ := styleOf(style, "fixDash")
+		assert.Equal(t, "1", fixed, "the dashes in px, whatever the width: %s", style)
 		assert.Equal(t, "60", opacity, "%s", style)
 		assert.Equal(t, "60", textOpacity, "%s", style)
 		assert.NotZero(t, fontStyleOf(t, style)&8, "struck through: %s", style)
@@ -234,6 +236,44 @@ func TestExportDiff_Sequence(t *testing.T) {
 	assert.Empty(t, self, "a text cell fades its text only")
 	selfText, _ := styleOf(cells[messageLabelCell(1)].Style, "textOpacity")
 	assert.Equal(t, "50", selfText, "the same self-message's label fades")
+}
+
+// Every dash pattern a diff export writes keeps the SVG's lengths in px
+// (fixDash=1), where draw.io would multiply it by the stroke width: a
+// removed thick edge 3 wide, a changed actor's lifeline and an added
+// section's divider 2.5 wide, a changed fragment's frame.
+func TestExportDiff_DashesKeepTheirLengths(t *testing.T) {
+	th := themetest.Default()
+	pg, d := statusGraph()
+	pg.Edges = append(pg.Edges, model.PositionedEdge{ID: "w", From: "c", To: "a", Style: model.EdgeThick, Direction: model.EdgeForward,
+		Points: []model.Point{{X: 0, Y: 70}, {X: 0, Y: 130}}})
+	d.Edges["w"] = diff.Removed
+	ps := laidOut(t, loginSpec, th)
+	sd := &export.Diff{
+		Actors:    map[string]diff.Status{"api": diff.Changed},
+		Fragments: []diff.Status{diff.Changed},
+		Sections:  [][]diff.Status{{diff.Same, diff.Added}},
+	}
+	cells := cellMap(t, Export(pg, th, d))
+	for id, c := range cellMap(t, ExportSequence(ps, th, sd)) {
+		cells["seq/"+id] = c
+	}
+	for _, tc := range []struct{ cell, width string }{
+		{"e:w", "3"}, {"seq/" + lifelineCell("api"), "2.5"}, {"seq/" + dividerCell(0, 1), "2.5"}, {"seq/" + fragmentCell(0), "2.5"},
+	} {
+		width, _ := styleOf(cells[tc.cell].Style, "strokeWidth")
+		assert.Equal(t, tc.width, width, "%s: %s", tc.cell, cells[tc.cell].Style)
+	}
+	dashedCells := 0
+	for id, c := range cells {
+		if _, ok := styleOf(c.Style, "dashPattern"); !ok {
+			continue
+		}
+		dashedCells++
+		fixed, _ := styleOf(c.Style, "fixDash")
+		assert.Equal(t, "1", fixed, "%s: %s", id, c.Style)
+	}
+	assert.GreaterOrEqual(t, dashedCells, 5, "the removed edges, the lifelines, the divider and a dashed message")
 }
 
 // rowCells is the change list's cells in file order.
