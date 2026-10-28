@@ -119,14 +119,24 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 		}
 	}
 	// The guards drop a zero-width rune that opens them (cells.TrimMarks),
-	// which the bracket before them would take. header writes text on row
-	// after FragmentHeaderMargin border runes, then that many more, never
-	// past the frame's right side: a run wider than the room is cut to it
-	// in cells, never splitting a wide rune (fit).
-	header := func(row int, border rune, text string) {
-		run := strings.Repeat(string(border), model.FragmentHeaderMargin) + text +
+	// which the bracket before them would take. header writes a header's
+	// first row (model.FragmentHeader, model.FragmentGuard) on row after
+	// FragmentHeaderMargin border runes, then that many more, never past
+	// the frame's right side: a run wider than the room is cut to it in
+	// cells, never splitting a wide rune (fit). Each further row of a guard
+	// of several lines goes on a row of its own below, from the column of
+	// the first line's text, over any lifeline or activation bar it
+	// crosses, and stops short of the right side (SQ2.3); a zero-width rune
+	// that opens it is dropped (writeIn), as nothing in the row comes
+	// before it.
+	header := func(row int, border rune, rows []string, lead string) {
+		run := strings.Repeat(string(border), model.FragmentHeaderMargin) + rows[0] +
 			strings.Repeat(string(border), model.FragmentHeaderMargin)
 		g.writeText(x+1, row, fit(run, max(0, right-x-1)))
+		col := x + 1 + model.FragmentHeaderMargin + cells.Width(lead)
+		for i, line := range rows[1:] {
+			g.writeIn(col, row+1+i, line, x+1, right-1)
+		}
 	}
 
 	pierceRow(y)
@@ -135,7 +145,8 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 	if len(f.Sections) > 0 {
 		first = cells.TrimMarks(f.Sections[0].Label)
 	}
-	header(y, '═', model.FragmentHeader(f.Type, first))
+	rows, lead := model.FragmentHeader(f.Type, first)
+	header(y, '═', rows, lead)
 	for _, s := range f.Sections[min(1, len(f.Sections)):] {
 		row := px2row(s.Y)
 		g.setGlyph(x, row, '╟')
@@ -145,7 +156,8 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 		}
 		pierceRow(row)
 		if label := cells.TrimMarks(s.Label); label != "" {
-			header(row, '╌', model.FragmentGuard(label))
+			rows, lead := model.FragmentGuard(label)
+			header(row, '╌', rows, lead)
 		}
 	}
 }

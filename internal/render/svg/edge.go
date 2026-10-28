@@ -59,9 +59,10 @@ func renderCardinalities(e model.PositionedEdge, lf theme.FontStyle, cls, key st
 }
 
 // blockText is a label in the font lf centered on (x, y), an edge label,
-// a cardinality, an actor's or a message's label: one line as it is, or
-// the lines its "\n" break it into, a tspan each, one line height apart,
-// the block centered there as the layout measured it (S10, SQ2).
+// a cardinality, an actor's or a message's label or a fragment's guard: one
+// line as it is, or the lines its "\n" break it into, a tspan each, one
+// line height apart, the block centered there as the layout measured it
+// (S10, SQ2).
 func blockText(x, y float64, text string, lf theme.FontStyle) Text {
 	t := Text{
 		X:                x,

@@ -64,18 +64,12 @@ func renderFragment(idx int, f model.PositionedFragment, style theme.FragmentSty
 		children = append(children, fragmentTab(f, style)...)
 	}
 
+	// A guard is "[", its lines and "]", a tspan per line from its left,
+	// the block centered on LabelY as the layout measured it (SQ2.3).
 	guard := func(sec model.PositionedFragmentSection) Element {
-		return Text{
-			X:                sec.LabelX,
-			Y:                sec.LabelY,
-			Content:          "[" + sec.Label + "]",
-			FontFamily:       style.LabelFont.Family,
-			FontSize:         fmt.Sprintf("%g", style.LabelFont.Size),
-			FontWeight:       fmt.Sprintf("%d", style.LabelFont.Weight),
-			Fill:             style.LabelFont.Color,
-			Anchor:           "start",
-			DominantBaseline: "central",
-		}
+		t := blockText(sec.LabelX, sec.LabelY, "["+sec.Label+"]", style.LabelFont)
+		t.Anchor = "start"
+		return t
 	}
 
 	// Every section: a dashed divider for each after the first, and the

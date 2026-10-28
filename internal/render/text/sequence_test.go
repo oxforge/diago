@@ -249,3 +249,87 @@ func TestRenderText_AMultiLineActorHeader(t *testing.T) {
 		}
 	}
 }
+
+// guardSeq is two actors, A's lifeline on column 11 and B's on column 23,
+// an alt from column 0 to column 29 whose top row is grid row 5 (art line
+// 4), and a message on row 8 inside it.
+func guardSeq(guard string) *model.PositionedSequence {
+	return &model.PositionedSequence{
+		Actors: []model.PositionedActor{
+			{ID: "a", Label: "A", BoxX: 64, BoxY: 16, BoxW: 56, BoxH: 48, LineX: 92, LineTop: 64, LineBottom: 176},
+			{ID: "b", Label: "B", BoxX: 160, BoxY: 16, BoxW: 56, BoxH: 48, LineX: 188, LineTop: 64, LineBottom: 176},
+		},
+		Interactions: []model.PositionedInteraction{
+			{From: "a", To: "b", Label: "hi", Style: model.InteractionSolid, Y: 128, FromX: 92, ToX: 188},
+		},
+		Fragments: []model.PositionedFragment{{
+			Type: model.FragmentAlt, X: 0, Y: 80, Width: 240, Height: 64,
+			Sections: []model.PositionedFragmentSection{{Label: guard, Y: 80}},
+		}},
+		Width: 272, Height: 320,
+	}
+}
+
+// SQ2.3: a guard of two lines keeps its first line on the frame's top row,
+// and puts its second on the row below, from the column of the first
+// line's text, right of the "[", closing the bracket there; the second
+// line writes over the lifeline it crosses (A's, on column 11) and leaves
+// the frame's right side standing.
+func TestRenderText_AMultiLineGuard(t *testing.T) {
+	r := RenderSequence(guardSeq("valid\ntoken"), true)
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	if !strings.HasPrefix(lines[4], "╔══ alt [valid ══") {
+		t.Fatalf("the first line on the frame's top row: %q\n%s", lines[4], r.Art)
+	}
+	at := lineAt(lines, 4, "valid")
+	if got := lineAt(lines, 5, "token]"); got != at || at != 9 {
+		t.Fatalf("token] on the next row from column %d, want valid's column %d (9)\n%s", got, at, r.Art)
+	}
+	row := []rune(lines[5])
+	if row[11] != 'k' {
+		t.Fatalf("token] writes over A's lifeline on column 11, got %q\n%s", row[11], r.Art)
+	}
+	if row[0] != '║' || row[29] != '║' || row[23] != '│' {
+		t.Fatalf("the frame's sides and B's lifeline stand on the guard's second row\n%s", r.Art)
+	}
+	if rs := []rune(lines[6]); rs[11] != '│' {
+		t.Fatalf("A's lifeline goes on below the guard, got %q\n%s", rs[11], r.Art)
+	}
+
+	// the control: a one-line guard leaves the row below the frame's top
+	// to the lifelines
+	r = RenderSequence(guardSeq("valid"), true)
+	lines = strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	if !strings.HasPrefix(lines[4], "╔══ alt [valid] ══") {
+		t.Fatalf("a one-line guard: %q\n%s", lines[4], r.Art)
+	}
+	if rs := []rune(lines[5]); rs[11] != '│' || strings.ContainsRune(lines[5], ']') {
+		t.Fatalf("a one-line guard leaves the row below alone: %q\n%s", lines[5], r.Art)
+	}
+}
+
+// SQ2.3: a later section's guard of several lines keeps its first line on
+// the divider and puts each further one on a row of its own below it, from
+// the column of the first line's text, the last closing the bracket; a
+// blank line keeps its row, and nothing shows on it.
+func TestRenderText_AMultiLineGuardOnADivider(t *testing.T) {
+	ps := guardSeq("valid")
+	ps.Fragments[0].Height = 128
+	ps.Fragments[0].Sections = append(ps.Fragments[0].Sections, model.PositionedFragmentSection{Label: "expired\n\ntoken", Y: 144})
+	ps.Interactions = append(ps.Interactions, model.PositionedInteraction{From: "b", To: "a", Label: "no", Style: model.InteractionSolid, Y: 192, FromX: 188, ToX: 92})
+	for i := range ps.Actors {
+		ps.Actors[i].LineBottom = 240
+	}
+	r := RenderSequence(ps, true)
+	lines := strings.Split(strings.TrimRight(r.Art, "\n"), "\n")
+	// the divider is grid row 9, art line 8
+	if !strings.HasPrefix(lines[8], "╟╌╌ [expired ╌╌") {
+		t.Fatalf("the first line on the divider: %q\n%s", lines[8], r.Art)
+	}
+	if rs := []rune(lines[9]); rs[0] != '║' || rs[11] != '│' || strings.TrimSpace(string(rs[1:11])) != "" {
+		t.Fatalf("nothing shows on the blank line's row: %q\n%s", lines[9], r.Art)
+	}
+	if at := lineAt(lines, 10, "token]"); at != 5 {
+		t.Fatalf("token] two rows below the divider from column %d, want 5\n%s", at, r.Art)
+	}
+}

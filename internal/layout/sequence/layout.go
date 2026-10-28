@@ -208,6 +208,10 @@ func layoutInteractions(
 	// (a frame top or a divider) above that message, so frames opening on
 	// the same message each reserve their room.
 	fragmentSectionStarts := make(map[int]int)
+	// guardRooms sums, at each interaction, the further room the guards of
+	// several lines of the sections starting there take below their lines
+	// (guardRoom).
+	guardRooms := make(map[int]float64)
 	// fragmentEnds counts the fragments whose last section ends at each
 	// interaction: every one of them closes a frame below that message, and
 	// nested frames close on successive rows.
@@ -215,6 +219,7 @@ func layoutInteractions(
 	for _, f := range diagram.Fragments {
 		for _, sec := range f.Sections {
 			fragmentSectionStarts[sec.Start]++
+			guardRooms[sec.Start] += guardRoom(sec.Label, p)
 		}
 		if len(f.Sections) > 0 {
 			fragmentEnds[f.Sections[len(f.Sections)-1].End]++
@@ -223,13 +228,16 @@ func layoutInteractions(
 
 	// A message whose label block reaches past a one-line label's moves
 	// down by its reach above, and the next one by its reach below, so
-	// every block keeps the clearance one-line labels keep (SQ2.2).
+	// every block keeps the clearance one-line labels keep (SQ2.2). A
+	// section's first message moves down by the further lines of its
+	// guard, and its line stays (SQ2.3).
 	firstInteractionY := p.TopMargin + maxHeaderH + p.InteractionSpacingY
 	interactionY := make([]float64, len(diagram.Interactions))
 	currentY := firstInteractionY
 	for i, it := range diagram.Interactions {
 		above, below := labelReach(it.Label, p)
 		currentY += float64(fragmentSectionStarts[i]) * p.FragmentHeaderHeight
+		currentY += guardRooms[i]
 		currentY += above
 		interactionY[i] = currentY
 		if it.From == it.To {

@@ -370,3 +370,26 @@ func TestRenderSequence_AMultiLineLabelDrawsATspanPerLine(t *testing.T) {
 		"the backing spans the block")
 	assert.Regexp(t, `<text x="200" y="180"[^>]*>response</text>`, out, "a one-line message, the control")
 }
+
+// SQ2.3: a guard broken at "\n" draws "[", its lines and "]", a tspan per
+// line from its left, one line height apart, the block centered on the
+// layout's LabelY, so its first line sits half the further lines' height
+// above it.
+func TestRenderSequence_AMultiLineGuardDrawsATspanPerLine(t *testing.T) {
+	th := themetest.Default()
+	seq := basicSequence()
+	seq.Fragments = []model.PositionedFragment{{
+		Type: model.FragmentAlt, X: 30, Y: 90, Width: 380, Height: 120, TabWidth: 40, TabHeight: 24, TabCut: 6,
+		Sections: []model.PositionedFragmentSection{
+			{Label: "valid\ntoken", Y: 90, LabelX: 78, LabelY: 110, LabelWidth: 44},
+			{Label: "late", Y: 150, LabelX: 38, LabelY: 162, LabelWidth: 36},
+		},
+	}}
+	out := RenderSequence(seq, th)
+	q := func(v float64) string { return regexp.QuoteMeta(ff(v)) }
+	lh := font.LineHeight(th.Fragment.LabelFont.Size)
+	want := fmt.Sprintf(`<text x="78" y="%s"[^>]* text-anchor="start"[^>]*><tspan x="78">\[valid</tspan><tspan x="78" dy="%s">token\]</tspan></text>`,
+		q(110-lh/2), q(lh))
+	assert.Regexp(t, want, out, "[valid over token], from the guard's left")
+	assert.Regexp(t, `<text x="38" y="162"[^>]* text-anchor="start"[^>]*>\[late\]</text>`, out, "a one-line guard, the control")
+}

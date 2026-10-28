@@ -308,7 +308,7 @@ func validateSections(field string, specs []FragmentSectionSpec, bounds []givenB
 		prevEnd = max(prevEnd, sec.End)
 
 		sections = append(sections, model.FragmentSection{
-			Label: singleLine(sec.Label),
+			Label: multiLine(sec.Label),
 			Start: sec.Start,
 			End:   sec.End,
 		})

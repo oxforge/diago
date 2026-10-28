@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -113,18 +114,30 @@ func planFragments(fragments []model.Fragment, interactions []model.Interaction,
 
 // textFrameWidth is the narrowest frame text art fits its header rows in:
 // both corners, FragmentHeaderMargin border runes on each side, and the
-// widest header text, the top row's (model.FragmentHeader) or a later
-// guard's (model.FragmentGuard).
+// widest header row, the top row's (model.FragmentHeader) or a later
+// guard's (model.FragmentGuard), or a further row of a guard of several
+// lines, which starts in the column of its first line's text (SQ2.3).
 func textFrameWidth(f model.Fragment, p Profile) float64 {
+	widest := func(rows []string, lead string) float64 {
+		indent, _ := p.MeasureText(lead, p.Fonts.FragLabelSize, p.Fonts.Family)
+		w := 0.0
+		for i, row := range rows {
+			rw, _ := p.MeasureText(row, p.Fonts.FragLabelSize, p.Fonts.Family)
+			if i > 0 {
+				rw += indent
+			}
+			w = max(w, rw)
+		}
+		return w
+	}
 	first := ""
 	if len(f.Sections) > 0 {
 		first = f.Sections[0].Label
 	}
-	w, _ := p.MeasureText(model.FragmentHeader(f.Type, first), p.Fonts.FragLabelSize, p.Fonts.Family)
+	w := widest(model.FragmentHeader(f.Type, first))
 	for _, sec := range f.Sections[min(1, len(f.Sections)):] {
 		if sec.Label != "" {
-			gw, _ := p.MeasureText(model.FragmentGuard(sec.Label), p.Fonts.FragLabelSize, p.Fonts.Family)
-			w = max(w, gw)
+			w = max(w, widest(model.FragmentGuard(sec.Label)))
 		}
 	}
 	return w + 2*(1+model.FragmentHeaderMargin)*p.CellW
@@ -162,9 +175,25 @@ func clearRightOfLifelines(rightEdge float64, centerX []float64, p Profile) floa
 
 // headerRoom is how far below a frame's line (its top, or a divider) an
 // inner frame opening there starts: the frame's header row and a gap on
-// screen, one row in text art.
+// screen, one row in text art; the further lines of a guard of several
+// lines take their room below that (guardRoom).
 func (pl fragmentPlan) headerRoom(p Profile) float64 {
 	return max(p.FragmentPaddingY, pl.tabH+p.FragmentGuardGap)
+}
+
+// guardRoom is how much further below its line a section's content starts
+// for a guard of several lines than for a one-line guard (SQ2.3): its
+// block's height past its first line's, one line height per extra line on
+// screen, one row per extra line in text art. Zero for a guard of one line
+// or none.
+func guardRoom(label string, p Profile) float64 {
+	first, _, multi := strings.Cut(label, "\n")
+	if !multi {
+		return 0
+	}
+	_, h := p.MeasureText(label, p.Fonts.FragLabelSize, p.Fonts.Family)
+	_, one := p.MeasureText(first, p.Fonts.FragLabelSize, p.Fonts.Family)
+	return h - one
 }
 
 // spaceForFragmentHeaders moves actors right until every frame's sides keep
@@ -291,12 +320,17 @@ func computeFragments(
 		// A section's line sits SectionTopInset above its first message's
 		// row, and the bottom FragmentPaddingY below the last one's, each
 		// further by the reach of that message's label block past a
-		// one-line label's (SQ2.2).
+		// one-line label's (SQ2.2), and a line further by the room its
+		// guard's further lines take below it (SQ2.3).
 		lineAbove := func(k int) float64 {
 			above, _ := labelReach(interactions[k].Label, p)
 			return interactionY[k] - p.SectionTopInset - above
 		}
-		topY := lineAbove(pl.first)
+		guards := make([]float64, len(f.Sections))
+		for k, sec := range f.Sections {
+			guards[k] = guardRoom(sec.Label, p)
+		}
+		topY := lineAbove(pl.first) - guards[0]
 		last := interactions[pl.last]
 		_, below := labelReach(last.Label, p)
 		bottomY := interactionY[pl.last] + p.FragmentPaddingY + below
@@ -305,22 +339,22 @@ func computeFragments(
 		}
 		lineY := make([]float64, len(f.Sections))
 		for k, sec := range f.Sections {
-			lineY[k] = lineAbove(sec.Start)
+			lineY[k] = lineAbove(sec.Start) - guards[k]
 		}
 
 		// Contain the inner frames. Above one, the line it opens under (the
 		// top, or a divider starting on the same message) keeps this
-		// frame's header row clear of it.
+		// frame's header row, and its guard's further lines, clear of it.
 		room := pl.headerRoom(p)
 		for _, j := range pl.inner {
 			ib := placed[j]
 			leftEdge = min(leftEdge, ib.X-p.FragmentPaddingX)
 			rightEdge = max(rightEdge, ib.X+ib.Width+p.FragmentPaddingX)
-			topY = min(topY, ib.Y-room)
+			topY = min(topY, ib.Y-room-guards[0])
 			bottomY = max(bottomY, ib.Y+ib.Height+p.FragmentPaddingY)
 			for k := 1; k < len(f.Sections); k++ {
 				if f.Sections[k].Start == plans[j].first {
-					lineY[k] = min(lineY[k], ib.Y-room)
+					lineY[k] = min(lineY[k], ib.Y-room-guards[k])
 				}
 			}
 		}
@@ -336,7 +370,9 @@ func computeFragments(
 
 		// Sections: the first one's line is the frame top, every later
 		// one's a divider. On screen the first guard shares the tab's row,
-		// a later guard sits just below its divider.
+		// a later guard sits just below its divider: the first line of
+		// either on that row, its further lines below it (SQ2.3), so the
+		// block's center is half its further lines' height lower.
 		sections := make([]model.PositionedFragmentSection, len(f.Sections))
 		for k, sec := range f.Sections {
 			s := model.PositionedFragmentSection{Label: sec.Label, Y: lineY[k]}
@@ -345,7 +381,7 @@ func computeFragments(
 				if k == 0 {
 					s.LabelX += pl.tabW
 				}
-				s.LabelY = lineY[k] + pl.tabH/2
+				s.LabelY = lineY[k] + pl.tabH/2 + guards[k]/2
 				s.LabelWidth = pl.guardW[k]
 			}
 			sections[k] = s

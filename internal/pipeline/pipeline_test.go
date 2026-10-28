@@ -819,8 +819,10 @@ func stackedSVG(svg, first, second string) (bool, string) {
 // from one column, the first on the frame's top side, and
 // testdata/multi-line-labels-sequence.json gives a message the label
 // "save\nretry", drawn as two lines centered on each other, in text art and
-// in SVG; each subtest is one field that breaks. The control is the node
-// label "API\nGateway" of the same spec.
+// in SVG, and an alt's guard "valid\ntoken", drawn as "[valid" over
+// "token]" from one column, the first on the frame's top row; each subtest
+// is one field that breaks. The control is the node label "API\nGateway"
+// of the same spec.
 func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 	flow := example(t, "multi-line-labels.json")
 	text, err := RenderWithOptions(context.Background(), flow, Options{Format: "text"})
@@ -866,6 +868,28 @@ func TestRender_EveryLabelBreaksAtANewline(t *testing.T) {
 		raw, err := RenderWithOptions(context.Background(), seq, Options{Format: "svg"})
 		require.NoError(t, err)
 		ok, detail := stackedSVG(string(raw), "save", "retry")
+		assert.True(t, ok, "%s", detail)
+	})
+	guarded := []byte(`{"type":"sequence","actors":[{"id":"client","label":"Client"},{"id":"api","label":"API"}],
+"interactions":[{"from":"client","to":"api","label":"login"},{"from":"api","to":"client","label":"200 OK"}],
+"fragments":[{"type":"alt","over":["client","api"],"sections":[{"label":"valid\ntoken","start":1,"end":1}]}]}`)
+	t.Run("guard in text art", func(t *testing.T) {
+		text, err := RenderWithOptions(context.Background(), guarded, Options{Format: "text"})
+		require.NoError(t, err)
+		art := strings.Split(string(text), "\n")
+		row := slices.IndexFunc(art, func(l string) bool { return strings.Contains(l, "╔══ alt [valid ══") })
+		require.GreaterOrEqual(t, row, 0, "valid on the frame's top row:\n%s", text)
+		require.Less(t, row+2, len(art))
+		at := cells.Width(art[row][:strings.Index(art[row], "valid")])
+		next := strings.Index(art[row+1], "token]")
+		require.GreaterOrEqual(t, next, 0, "token] on the row below:\n%s", text)
+		assert.Equal(t, at, cells.Width(art[row+1][:next]), "from valid's column:\n%s", text)
+		assert.Contains(t, art[row+2], "200 OK", "the section's message right below the guard:\n%s", text)
+	})
+	t.Run("guard in svg", func(t *testing.T) {
+		raw, err := RenderWithOptions(context.Background(), guarded, Options{Format: "svg"})
+		require.NoError(t, err)
+		ok, detail := stackedSVG(string(raw), "[valid", "token]")
 		assert.True(t, ok, "%s", detail)
 	})
 }
