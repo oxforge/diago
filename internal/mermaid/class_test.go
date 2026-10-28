@@ -301,6 +301,11 @@ func TestClass_BreakTags(t *testing.T) {
 	// the control: the same texts with no tag report nothing
 	_, reports = parseCls(t, "classDiagram\n  class Order~K~ {\n    +id: string\n  }\n  Order \"1\" *-- \"many\" Item : holds items\n")
 	assert.Empty(t, reports)
+
+	// adjacent tags give one space
+	spec, _ = parseCls(t, "classDiagram\n  class Order~K<br><br>V~ {\n    +int a<br><br>b\n    +int c<br> <br/>d\n  }\n")
+	assert.Equal(t, []string{"K V"}, spec.Classes[0].TypeParams)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "int a b"}, {Visibility: "+", Text: "int c d"}}, spec.Classes[0].Attributes)
 }
 
 // A generic opens after any identifier character diago ids hold, Unicode

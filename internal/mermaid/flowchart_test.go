@@ -683,3 +683,33 @@ func TestFlowchart_BreakTags(t *testing.T) {
 	_, reports = parseFlow(t, "---\ntitle: Order flow\n---\nflowchart TD\n  a[one two] -->|go now| b{three four}\n  subgraph s[Back end]\n    b\n  end\n")
 	assert.Empty(t, reports)
 }
+
+// A <br> tag is reported only where its text reaches the spec: not in
+// the label of a node that already has one, nor of a mention that names
+// a group, nor in the title of a subgraph flattened past the depth limit
+// or of one a later declaration of the same id relabels; there the
+// report is on the line whose label is kept. A message names a titled
+// group by its title as written.
+func TestFlowchart_BreakTagsReportedWhereKept(t *testing.T) {
+	spec, reports := parseFlow(t, "graph TD\n  a[x] --> b\n  a[y<br>z] --> c\n  subgraph s\n    d\n  end\n  s[p<br>q]\n")
+	assert.Equal(t, []schema.NodeSpec{node("a", "x", ""), node("b", "b", ""), node("c", "c", ""), node("d", "d", "")}, spec.Nodes)
+	assert.Empty(t, reports)
+
+	_, reports = parseFlow(t, "graph TD\nsubgraph l1\nsubgraph l2\nsubgraph \"Level<br>3\"\nsubgraph l4 [A<br>B]\n  a\nend\nsubgraph \"Level<br>4\"\n  b\nend\nend\nend\nend\n")
+	assert.Equal(t, []Report{
+		{4, "<br> tags drawn as line breaks"},
+		{5, `subgraph "l4" flattened into "Level<br>3", depth limit 3`},
+		{8, `subgraph "Level<br>4" flattened into "Level<br>3", depth limit 3`},
+	}, reports)
+
+	spec, reports = parseFlow(t, "graph TD\n  subgraph g[A<br>B]\n    a\n  end\n  subgraph g[C]\n    b\n  end\n  subgraph h[D]\n    c\n  end\n  subgraph h[E<br>F]\n    d\n  end\n")
+	assert.Equal(t, []schema.GroupSpec{
+		{ID: "g", Label: "C", Contains: []string{"a", "b"}},
+		{ID: "h", Label: "E\nF", Contains: []string{"c", "d"}},
+	}, spec.Groups)
+	assert.Equal(t, []Report{{11, "<br> tags drawn as line breaks"}}, reports)
+
+	// the control: a node's first label and a kept title report their tags
+	_, reports = parseFlow(t, "graph TD\n  a[y<br>z] --> c\n  a[x] --> b\n  subgraph g[A<br>B]\n    a\n  end\n")
+	assert.Equal(t, reportsOn("<br> tags drawn as line breaks", 2, 4), reports)
+}

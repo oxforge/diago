@@ -8,19 +8,21 @@ import (
 )
 
 // A <br> tag is written <br>, <br/> or <br />, in any case; breakTags
-// writes each as "\n" and spaceTags as a space, with the spaces and tabs
-// beside it, as Mermaid's HTML labels collapse them. Anything else that
-// only looks like one is text.
+// writes each as "\n" and spaceTags a run of them as one space, with the
+// spaces and tabs beside them, as Mermaid's HTML labels collapse them.
+// Anything else that only looks like one is text.
 func TestBreakTags(t *testing.T) {
 	for _, c := range []struct{ in, lines, spaced string }{
 		{"one<br>two", "one\ntwo", "one two"},
 		{"one<br/>two", "one\ntwo", "one two"},
 		{"one<br />two", "one\ntwo", "one two"},
 		{"one<BR>two<Br/>three<bR  />four", "one\ntwo\nthree\nfour", "one two three four"},
-		{"<br><br>", "\n\n", "  "},
+		{"<br><br>", "\n\n", " "},
 		{"one <br> two", "one\ntwo", "one two"},
 		{"one\t<br/>  two", "one\ntwo", "one two"},
-		{"a<br> <br>b", "a\n\nb", "a  b"},
+		{"a<br><br>b", "a\n\nb", "a b"},
+		{"a<br> <br>b", "a\n\nb", "a b"},
+		{"a <br/>\t<BR> <br /> b", "a\n\n\nb", "a b"},
 		{"  <br>x", "\nx", " x"},
 	} {
 		got, ok := breakTags(c.in)

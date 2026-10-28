@@ -6,24 +6,29 @@ import (
 	"slices"
 )
 
-// breakTagRE is an HTML line break as Mermaid labels write one: <br>,
-// <br/> or <br />, in any case, with the spaces and tabs beside it, which
-// Mermaid's HTML labels collapse.
-var breakTagRE = regexp.MustCompile(`(?i)[ \t]*<br\s*/?>[ \t]*`)
+var (
+	// breakTagRE is an HTML line break as Mermaid labels write one: <br>,
+	// <br/> or <br />, in any case, with the spaces and tabs beside it,
+	// which Mermaid's HTML labels collapse.
+	breakTagRE = regexp.MustCompile(`(?i)[ \t]*<br\s*/?>[ \t]*`)
+	// breakTagRunRE is a run of breakTagRE's tags, the spaces between them
+	// included.
+	breakTagRunRE = regexp.MustCompile(`(?i)[ \t]*(?:<br\s*/?>[ \t]*)+`)
+)
 
 // breakTags rewrites every <br> tag of s as "\n", where diago breaks a
 // text into lines, and reports whether s had one.
-func breakTags(s string) (string, bool) { return replaceTags(s, "\n") }
+func breakTags(s string) (string, bool) { return replaceTags(breakTagRE, s, "\n") }
 
-// spaceTags rewrites every <br> tag of s as a space, for a text diago
-// keeps on one line, and reports whether s had one.
-func spaceTags(s string) (string, bool) { return replaceTags(s, " ") }
+// spaceTags rewrites every run of <br> tags of s as one space, for a text
+// diago keeps on one line, and reports whether s had one.
+func spaceTags(s string) (string, bool) { return replaceTags(breakTagRunRE, s, " ") }
 
-func replaceTags(s, with string) (string, bool) {
-	if !breakTagRE.MatchString(s) {
+func replaceTags(re *regexp.Regexp, s, with string) (string, bool) {
+	if !re.MatchString(s) {
 		return s, false
 	}
-	return breakTagRE.ReplaceAllLiteralString(s, with), true
+	return re.ReplaceAllLiteralString(s, with), true
 }
 
 // breakLines is breakTags on a text of line n that diago breaks into

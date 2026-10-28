@@ -56,7 +56,9 @@ var seqArrowReports = map[string]string{
 }
 
 // seqSection is one branch of an open block: its interaction range, with
-// start -1 until the first step, a message or a note, lands in it.
+// start -1 until the first step, a message or a note, lands in it, and
+// its guard as written, broken into lines when the block closes, only if
+// the branch is kept.
 type seqSection struct {
 	keyword, label string
 	line           int // the branch keyword's line, where an empty branch is reported
@@ -188,16 +190,16 @@ func (p *seqParser) statement(ln line) error {
 		return nil
 	}
 	if m := seqBlockRE.FindStringSubmatch(text); m != nil {
-		kind, label := m[1], p.breaks(ln, m[2])
+		kind := m[1]
 		p.stack = append(p.stack, &seqFrame{kind: kind, line: ln.n,
-			sections: []*seqSection{{keyword: kind, label: label, line: ln.n, start: -1, end: -1}}})
+			sections: []*seqSection{{keyword: kind, label: m[2], line: ln.n, start: -1, end: -1}}})
 		return nil
 	}
 	if m := seqElseRE.FindStringSubmatch(text); m != nil {
-		return p.branch(ln, "else", "alt", p.breaks(ln, m[1]))
+		return p.branch(ln, "else", "alt", m[1])
 	}
 	if m := seqAndRE.FindStringSubmatch(text); m != nil {
-		return p.branch(ln, "and", "par", p.breaks(ln, m[1]))
+		return p.branch(ln, "and", "par", m[1])
 	}
 	if text == "end" {
 		return p.closeBlock(ln)
@@ -360,7 +362,8 @@ func (p *seqParser) branch(ln line, keyword, kind, label string) error {
 
 // closeBlock pops the innermost block into a fragment: empty branches are
 // dropped with a report on the branch keyword's line, an entirely empty
-// block is dropped with a report on its opening line, and "over" is every
+// block is dropped with a report on its opening line, a kept branch's
+// guard is broken into lines, and "over" is every
 // actor a step in the block's range touches, a message's two ends or a
 // note's actors, in declaration order. A note is a step: a block holding
 // only notes is not empty.
@@ -379,7 +382,7 @@ func (p *seqParser) closeBlock(ln line) error {
 			p.report(s.line, "empty %q branch dropped", s.keyword)
 			continue
 		}
-		sections = append(sections, schema.FragmentSectionSpec{Label: s.label, Start: s.start, End: s.end})
+		sections = append(sections, schema.FragmentSectionSpec{Label: p.breaks(line{n: s.line}, s.label), Start: s.start, End: s.end})
 		if first < 0 {
 			first = s.start
 		}

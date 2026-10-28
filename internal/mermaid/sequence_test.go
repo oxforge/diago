@@ -506,3 +506,16 @@ func TestSequence_BreakTags(t *testing.T) {
 	_, reports = parseSeq(t, "participant A as Web App\nA->>B: sign in\nNote over A: checks\nalt valid token\n  B-->>A: ok\nend")
 	assert.Empty(t, reports)
 }
+
+// The guard of a branch or a block that is dropped as empty never
+// reaches the spec, so its <br> tags are not reported; a kept branch's
+// guard is.
+func TestSequence_BreakTagsOfADroppedGuard(t *testing.T) {
+	spec, reports := parseSeq(t, "alt one<br>way\n  A->>B: x\nelse other<br>way\nend\nopt never<br>here\nend\nA->>B: y\n")
+	assert.Equal(t, []schema.FragmentSpec{{Type: "alt", Over: []string{"A", "B"}, Sections: []schema.FragmentSectionSpec{section("one\nway", 0, 0)}}}, spec.Fragments)
+	assert.Equal(t, []Report{
+		{2, "<br> tags drawn as line breaks"},
+		{4, `empty "else" branch dropped`},
+		{6, `empty "opt" block dropped`},
+	}, reports)
+}

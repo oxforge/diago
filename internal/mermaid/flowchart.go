@@ -208,10 +208,12 @@ type flowNode struct {
 // flowGroup is a subgraph. A group declared by its title alone, quoted
 // or written as words, is titled: it is keyed in flowParser.groups by a
 // placeholder no id can equal, and takes its id in assemble, once every id
-// the source names is known.
+// the source names is known. Its label is kept as written, with the line
+// that gave it, until assemble breaks it into lines: a later declaration
+// of the same id gives another.
 type flowGroup struct {
 	id, label, parent string
-	order             int
+	line, order       int
 	titled            bool
 }
 
@@ -277,7 +279,7 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 		}
 		if m := flowSubgraphRE.FindStringSubmatch(text); m != nil {
 			label := m[1]
-			if t := breakLines(&p.reports, ln.n, unquote(m[2])); t != "" {
+			if t := unquote(m[2]); t != "" {
 				label = t
 			}
 			if err := p.openSubgraph(m[1], label, false, ln.n); err != nil {
@@ -290,8 +292,7 @@ func parseFlowchart(title string, body []line) (any, []Report, error) {
 			m = flowWordsSubgraphRE.FindStringSubmatch(text)
 		}
 		if m != nil {
-			label := breakLines(&p.reports, ln.n, m[1])
-			if err := p.openSubgraph(fmt.Sprintf("\x00%d", ln.n), label, true, ln.n); err != nil {
+			if err := p.openSubgraph(fmt.Sprintf("\x00%d", ln.n), m[1], true, ln.n); err != nil {
 				return nil, nil, err
 			}
 			continue
@@ -335,7 +336,7 @@ func (p *flowParser) openSubgraph(key, label string, titled bool, n int) error {
 		return perr(n, "subgraph %q reuses the id of an enclosing subgraph", key)
 	}
 	p.order++
-	p.groups[key] = &flowGroup{id: key, label: label, parent: parent, order: p.order, titled: titled}
+	p.groups[key] = &flowGroup{id: key, label: label, parent: parent, line: n, order: p.order, titled: titled}
 	delete(p.nodes, key) // a bare earlier mention becomes the group itself (Mermaid's rule)
 	p.stack = append(p.stack, key)
 	return nil
@@ -343,8 +344,8 @@ func (p *flowParser) openSubgraph(key, label string, titled bool, n int) error {
 
 // ensureNode records a mention. The first bracketed mention sets label and
 // shape; a node re-referenced inside a subgraph while ungrouped is adopted
-// by it (Mermaid's rule). A lossy bracket is reported once, when it takes
-// effect.
+// by it (Mermaid's rule). The label's <br> tags and a lossy bracket are
+// reported once, when they take effect.
 func (p *flowParser) ensureNode(id, label, shape, lossy string, n int) {
 	if _, isGroup := p.groups[id]; isGroup {
 		return
@@ -358,7 +359,7 @@ func (p *flowParser) ensureNode(id, label, shape, lossy string, n int) {
 		node.parent = p.top()
 	}
 	if label != "" && node.label == "" {
-		node.label = label
+		node.label = breakLines(&p.reports, n, label)
 	}
 	if shape != "" && node.shape == "" {
 		if lossy != "" {
@@ -381,7 +382,7 @@ func (p *flowParser) endpoint(rest string, n int) ([]string, string, error) {
 		label, shape, lossy := "", "", ""
 		for g := 2; g <= flowShapeGroups; g++ {
 			if loc[2*g] >= 0 {
-				label = breakLines(&p.reports, n, unquote(rest[loc[2*g]:loc[2*g+1]]))
+				label = unquote(rest[loc[2*g]:loc[2*g+1]])
 				shape, lossy = flowShapes[g].shape, flowShapes[g].mermaid
 				break
 			}
@@ -458,7 +459,9 @@ func (p *flowParser) edgeID(id, s, t string, n int) string {
 }
 
 // assemble emits the spec: nodes in first-mention order, edges in source
-// order, groups in declaration order with members in first-mention order.
+// order, groups in declaration order with members in first-mention order,
+// each group's label broken into lines, so a <br> is reported only in the
+// title a group keeps.
 func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 	nodes := make([]*flowNode, 0, len(p.nodes))
 	for _, n := range p.nodes {
@@ -470,6 +473,9 @@ func (p *flowParser) assemble(title, direction string) (any, []Report, error) {
 		groups = append(groups, g)
 	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i].order < groups[j].order })
+	for _, g := range groups {
+		g.label = breakLines(&p.reports, g.line, g.label)
+	}
 	ids := p.groupIDs(groups)
 
 	spec := schema.FlowSpec{Type: "flow", Title: title, Direction: direction, Nodes: []schema.NodeSpec{}, Edges: []schema.EdgeSpec{}}
