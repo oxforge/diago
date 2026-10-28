@@ -198,3 +198,19 @@ func TestParse_ATextOfNoDisplayWidthIsNone(t *testing.T) {
 		}
 	}
 }
+
+// TestParse_ATitleKeepsItsLines: the diagram title of each type keeps an
+// interior "\n" (a CRLF read as one), and a blank line inside it, its
+// spaces and newlines trimmed only at its two ends.
+func TestParse_ATitleKeepsItsLines(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{" Order\npipeline \n", "Order\npipeline"},
+		{"Order\r\npipeline", "Order\npipeline"},
+		{"a\n\nb", "a\n\nb"},
+	} {
+		got := textFields(t, tc.in)
+		for _, field := range []string{"flow title", "class title", "sequence title"} {
+			assert.Equal(t, tc.want, got[field], "%s %q", field, tc.in)
+		}
+	}
+}

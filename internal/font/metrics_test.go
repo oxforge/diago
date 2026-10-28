@@ -9,6 +9,8 @@ import (
 	xfont "golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
+
+	"github.com/oxforge/diago/internal/cells"
 )
 
 func TestMeasureTextNonZero(t *testing.T) {
@@ -117,12 +119,31 @@ func TestMeasureText_AnUncoveredRuneMeasuresOneEm(t *testing.T) {
 	m, _ := MeasureText("M", size, "Inter")
 	assert.InDelta(t, advance(t, "M", size), m, 0.01, "a covered rune, its own advance")
 
-	const acute = "́"
+	const acute = "\u0301"
 	got, _ = MeasureText(acute, size, "Inter")
 	if HasGlyph("Inter", 0x0301) {
 		assert.InDelta(t, advance(t, acute, size), got, 0.01, "Inter covers U+0301: its own advance")
 	} else {
 		assert.Zero(t, got, "an uncovered mark of no display width")
+	}
+}
+
+// TestMeasureText_AnUncoveredZeroWidthRuneMeasuresNothing: a rune neither
+// face covers and that takes no display width, a joiner (U+200D) or a
+// Thai vowel sign (U+0E31), measures 0, not the em an uncovered rune of
+// some width does, so it adds nothing to the text it is in.
+func TestMeasureText_AnUncoveredZeroWidthRuneMeasuresNothing(t *testing.T) {
+	const size = 14.0
+	for _, family := range []string{"Inter", "Pangolin"} {
+		for _, r := range []rune{0x200D, 0x0E31} {
+			require.False(t, HasGlyph(family, r), "the case needs a rune %s lacks: %U", family, r)
+			require.Zero(t, cells.RuneWidth(r), "%U takes no display width", r)
+			got, _ := MeasureText(string(r), size, family)
+			assert.Zero(t, got, "%s %U alone", family, r)
+			a, _ := MeasureText("a", size, family)
+			got, _ = MeasureText("a"+string(r), size, family)
+			assert.InDelta(t, a, got, 1e-9, "%s %U after a", family, r)
+		}
 	}
 }
 
