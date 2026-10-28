@@ -36,7 +36,7 @@ var RuleIDs = []string{
 
 // Limits are the contract's distances for one layout profile, in px.
 type Limits struct {
-	NodeClearance float64 // C5, C6.1, C12.3: wire to foreign node box and to group border; group box to foreign box
+	NodeClearance float64 // C5, C6.1, C12.3: wire to every node box, its own nodes' past its terminal segments, and to a group border; group box to foreign box
 	TrackGap      float64 // C6.2: wire to a group side along it; C9.2: distinct parallel wires (checked with 1 px tolerance)
 	PortGap       float64 // C9.2: side-by-side terminal segments of a same-face rake
 	StubMin       float64 // C7: first and last segment length

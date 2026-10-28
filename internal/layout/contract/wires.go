@@ -122,21 +122,45 @@ func straightAt(a, b, d model.Point) (collinear, onward bool) {
 	return true, (b.X-a.X)*(d.X-b.X)+(b.Y-a.Y)*(d.Y-b.Y) > 0
 }
 
-// terminal reports whether segment i of e is the terminal segment at node
-// id: the first segment at the source, the last at the target.
-func terminal(e model.PositionedEdge, i int, id string) bool {
-	return (i == 0 && e.From == id) || (i == len(e.Points)-2 && e.To == id)
+// terminals is where an edge's terminal segments lie (C4, C5, C7, C9):
+// the first segment at its source and the last at its target, each read,
+// on a route that breaks C3, as the straight run the route leaves its end
+// by (stubRun), so that a repeated point, or a point in the middle of that
+// run, is C3's alone. first and last count the segments each run takes,
+// segs the route's.
+type terminals struct{ first, last, segs int }
+
+// terminalsOf returns where e's terminal segments lie.
+func terminalsOf(e model.PositionedEdge) terminals {
+	if !routed(e) {
+		return terminals{}
+	}
+	first, last := stubRuns(e.Points)
+	return terminals{first.segs, last.segs, len(e.Points) - 1}
+}
+
+// atSource and atTarget report whether segment i lies in the terminal
+// segment at the edge's source or at its target.
+func (t terminals) atSource(i int) bool { return i < t.first }
+func (t terminals) atTarget(i int) bool { return i >= t.segs-t.last }
+
+// at reports whether segment i of e lies in its terminal segment at node
+// id.
+func (t terminals) at(e model.PositionedEdge, i int, id string) bool {
+	return (e.From == id && t.atSource(i)) || (e.To == id && t.atTarget(i))
 }
 
 // checkNodeInteriors verifies C4: no segment passes through a node box. The
-// terminal segment at an edge's own endpoint node is exempt: it starts on
-// the outline, which can lie inside the box, and C7 sends it outward.
+// terminal segment at an edge's own endpoint node (terminals) is exempt: it
+// starts on the outline, which can lie inside the box, and C7 sends it
+// outward.
 func (c *checker) checkNodeInteriors() {
 	for _, e := range c.pg.Edges {
+		t := terminalsOf(e)
 		for _, n := range c.pg.Nodes {
 			b := nodeBox(n).inflate(-penetrationTol)
 			for i := 0; i+1 < len(e.Points); i++ {
-				if terminal(e, i, n.ID) {
+				if t.at(e, i, n.ID) {
 					continue
 				}
 				if pen := penetration(e.Points[i], e.Points[i+1], b); pen > penetrationTol {
@@ -149,20 +173,16 @@ func (c *checker) checkNodeInteriors() {
 
 // checkNodeClearance verifies C5: every segment keeps the node clearance from
 // every node box, but the terminal segment at the edge's own endpoint node,
-// which starts on its outline (C4's exemption). Each terminal segment is
-// read as the straight run it starts (stubRun), so a route that breaks C3
-// near an end is not also read as a wire beside its own node.
+// which starts on its outline (C4's exemption, read as C4 reads it:
+// terminals), so a route that breaks C3 near an end is not also read as a
+// wire beside its own node.
 func (c *checker) checkNodeClearance() {
 	for _, e := range c.pg.Edges {
-		if !routed(e) {
-			continue
-		}
-		first, last := stubRuns(e.Points)
-		segs := len(e.Points) - 1
+		t := terminalsOf(e)
 		for _, n := range c.pg.Nodes {
 			b := nodeBox(n).inflate(c.lim.NodeClearance - slack)
-			for i := range segs {
-				if (n.ID == e.From && i < first.segs) || (n.ID == e.To && i >= segs-last.segs) {
+			for i := 0; i+1 < len(e.Points); i++ {
+				if t.at(e, i, n.ID) {
 					continue
 				}
 				if pen := penetration(e.Points[i], e.Points[i+1], b); pen > penetrationTol {
@@ -287,20 +307,20 @@ func (c *checker) checkStubs() {
 				}
 			}
 			if !perpendicular {
-				c.add("C7", e.ID, "%s segment at node %s does not leave its %v side perpendicularly outward", end.whichEnd, n.ID, ss)
+				c.add("C7", e.ID, "%s run at node %s does not leave its %v side perpendicularly outward", end.whichEnd, n.ID, ss)
 				continue
 			}
 			if end.segLength < c.lim.StubMin-slack {
-				c.add("C7", e.ID, "%s segment at node %s is %.2f px, under %.0f", end.whichEnd, n.ID, end.segLength, c.lim.StubMin)
+				c.add("C7", e.ID, "%s run at node %s is %.2f px, under %.0f", end.whichEnd, n.ID, end.segLength, c.lim.StubMin)
 			}
 		}
 	}
 }
 
-// run is the straight run a route leaves an end by (stubRun): where it
-// ends, its length, and how many of the route's segments it takes from
-// that end.
-type run struct {
+// straightRun is the straight run a route leaves an end by (stubRun):
+// where it ends, its length, and how many of the route's segments it takes
+// from that end.
+type straightRun struct {
 	end    model.Point
 	length float64
 	segs   int
@@ -309,7 +329,7 @@ type run struct {
 // stubRuns returns the straight runs a route of at least one point leaves
 // its first point by and its last point by (stubRun), the second read
 // from the last point back.
-func stubRuns(pts []model.Point) (first, last run) {
+func stubRuns(pts []model.Point) (first, last straightRun) {
 	back := slices.Clone(pts)
 	slices.Reverse(back)
 	return stubRun(pts), stubRun(back)
@@ -321,8 +341,8 @@ func stubRuns(pts []model.Point) (first, last run) {
 // the run (both C3) neither turn nor shorten it, and a repeated point
 // before the run's first segment of nonzero length is part of it. A route
 // with no segment of nonzero length returns pts[0], 0 and no segment.
-func stubRun(pts []model.Point) run {
-	r := run{end: pts[0]}
+func stubRun(pts []model.Point) straightRun {
+	r := straightRun{end: pts[0]}
 	for i, p := range pts[1:] {
 		if horizontal(r.end, p) && vertical(r.end, p) {
 			continue // a repeated point

@@ -117,6 +117,22 @@ func TestC9_2_PortGap(t *testing.T) {
 	}
 }
 
+// TestC9_2_ARakeReadsATerminalSegmentAsItsStraightRun pins C9.2's rake on
+// a route that breaks C3: a->b and a->c leave a's bottom 5 px apart, within
+// the port gap, and a->c's terminal segment is read as C7 reads it, the
+// straight run the route leaves its end by, so a repeated first point,
+// which is no segment, is C3's alone.
+func TestC9_2_ARakeReadsATerminalSegmentAsItsStraightRun(t *testing.T) {
+	rake := func(xy ...float64) []Violation {
+		return check(layout(262, 180, []model.PositionedNode{rect("a", 62, 40), rect("b", 60, 140), rect("c", 202, 140)},
+			wire("a", "b", 60, 60, 60, 120), wire("a", "c", xy...)))
+	}
+	assert.Empty(t, rake(65, 60, 65, 84, 202, 84, 202, 120), "control: the clean rake")
+	vs := rake(65, 60, 65, 60, 65, 84, 202, 84, 202, 120)
+	assert.Len(t, filter(vs, "C3"), 1, "%v", vs)
+	assert.Len(t, vs, 1, "%v", vs)
+}
+
 func TestC9_2_Comb(t *testing.T) {
 	// d's top vertex is (100,120) (see fan()'s diamond geometry). e1 and e2
 	// both enter it; their second-to-last segments are near d's face

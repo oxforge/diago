@@ -184,6 +184,14 @@ func TestC3_CleanPolyline(t *testing.T) {
 		assert.Empty(t, filter(vs, "C7"), "%v", vs)
 		assert.Len(t, vs, 1, "%v", vs)
 	})
+	t.Run("a repeated point in the middle of the run", func(t *testing.T) {
+		// its zero-length segment, and with it dropped, a point in the
+		// middle of one straight run, whose stub C7 measures whole
+		vs := check(route(60, 60, 60, 90, 60, 90, 60, 120))
+		assert.Len(t, filter(vs, "C3"), 2, "%v", vs)
+		assert.Empty(t, filter(vs, "C7"), "%v", vs)
+		assert.Len(t, vs, 2, "%v", vs)
+	})
 }
 
 func TestC4_NodeInteriors(t *testing.T) {
@@ -206,6 +214,19 @@ func TestC4_NodeInteriors(t *testing.T) {
 		vs := check(pg)
 		assert.False(t, has(vs, "C4", "a->b#0"))
 		assert.False(t, has(vs, "C2.2", "a->b#0"))
+	})
+	t.Run("a repeated first point on a cylinder arc", func(t *testing.T) {
+		// the repeated point puts the stub out of the box at segment 1; it
+		// is still the terminal segment, read as C7 reads it, the straight
+		// run the route leaves its end by, so C3 alone reports the route
+		cylinder := func(xy ...float64) []Violation {
+			return check(layout(150, 200, []model.PositionedNode{shaped("a", model.ShapeCylinder, 60, 50, 80, 60), rect("b", 90, 160)},
+				wire("a", "b", xy...)))
+		}
+		assert.Empty(t, cylinder(90, 76.3435, 90, 140), "control: the clean route")
+		vs := cylinder(90, 76.3435, 90, 76.3435, 90, 140)
+		assert.Len(t, filter(vs, "C3"), 1, "%v", vs)
+		assert.Len(t, vs, 1, "%v", vs)
 	})
 }
 
@@ -248,13 +269,43 @@ func TestC5_ANonTerminalSegmentKeepsClearOfItsOwnNode(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pg := layout(200, 260, []model.PositionedNode{rect("a", 60, 40), rect("b", 60, 200)}, wire("a", "b", tc.xy...))
-			var got []string
-			for _, v := range filter(check(pg), "C5") {
-				got = append(got, v.Detail)
-			}
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, c5(pg))
 		})
 	}
+
+	// a spans (20,20) to (100,60); the edge leaves its bottom and runs down
+	// beside b, then turns under b and enters its bottom side
+	beside := func(bx float64) *model.PositionedGraph {
+		return layout(bx+60, 160, []model.PositionedNode{rect("a", 60, 40), rect("b", bx, 100)},
+			wire("a", "b", 60, 60, 60, 140, bx, 140, bx, 120))
+	}
+	t.Run("the first segment 6 px beside its target", func(t *testing.T) {
+		assert.Equal(t, []string{"segment 0 comes within 12 px of node b"}, c5(beside(106)))
+	})
+	t.Run("the first segment 13 px beside its target", func(t *testing.T) {
+		assert.Empty(t, c5(beside(113)))
+	})
+
+	// a self-loop leaves a's right side and comes back to it: its stubs
+	// are terminal, its leg is not
+	loop := func(leg float64) *model.PositionedGraph {
+		return layout(leg+20, 80, []model.PositionedNode{rect("a", 60, 40)}, wire("a", "a", 100, 30, leg, 30, leg, 50, 100, 50))
+	}
+	t.Run("a self-loop's leg 6 px beside its node", func(t *testing.T) {
+		assert.Equal(t, []string{"segment 1 comes within 12 px of node a"}, c5(loop(106)))
+	})
+	t.Run("a self-loop's leg 20 px beside its node", func(t *testing.T) {
+		assert.Empty(t, c5(loop(120)))
+	})
+}
+
+// c5 returns the details of pg's C5 violations.
+func c5(pg *model.PositionedGraph) []string {
+	var out []string
+	for _, v := range filter(check(pg), "C5") {
+		out = append(out, v.Detail)
+	}
+	return out
 }
 
 func TestC6_GroupClearance(t *testing.T) {
@@ -363,6 +414,22 @@ func TestC7_Stubs(t *testing.T) {
 			assert.Equal(t, tt.want, has(check(pg), "C7", "a->b#0"))
 		})
 	}
+}
+
+// TestC7_DetailsNameTheRun pins C7's details: C7 reads each terminal
+// segment as the straight run the route leaves its end by, so a detail
+// names the run it measures.
+func TestC7_DetailsNameTheRun(t *testing.T) {
+	c7 := func(xy ...float64) []string {
+		var out []string
+		for _, v := range filter(check(layout(120, 180, []model.PositionedNode{rect("a", 60, 40), rect("b", 60, 140)}, wire("a", "b", xy...))), "C7") {
+			out = append(out, v.Detail)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"first run at node a is 15.00 px, under 20"}, c7(60, 60, 60, 70, 60, 75, 40, 75, 40, 120),
+		"a 10 px segment and a 5 px one on the way: one 15 px run")
+	assert.Equal(t, []string{"first run at node a does not leave its [bottom] side perpendicularly outward"}, c7(60, 60, 90, 60, 90, 120))
 }
 
 // TestC7_EachShapesSides pins C7's side of an endpoint per shape: the

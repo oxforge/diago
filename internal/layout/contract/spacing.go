@@ -13,17 +13,22 @@ const (
 
 // checkSpacing verifies C9 for every pair of distinct edges: no shared run
 // (C9.1, a rail excepted), and the track gap between parallel segments
-// that share no run (C9.2).
+// that share no run (C9.2). Each edge's terminal segments are read as C4
+// reads them (terminals).
 func (c *checker) checkSpacing() {
 	edges := c.pg.Edges
+	ts := make([]terminals, len(edges))
+	for i, e := range edges {
+		ts[i] = terminalsOf(e)
+	}
 	for a := range edges {
 		for b := a + 1; b < len(edges); b++ {
-			c.checkPair(edges[a], edges[b])
+			c.checkPair(edges[a], ts[a], edges[b], ts[b])
 		}
 	}
 }
 
-func (c *checker) checkPair(ea, eb model.PositionedEdge) {
+func (c *checker) checkPair(ea model.PositionedEdge, ta terminals, eb model.PositionedEdge, tb terminals) {
 	minGap := c.lim.TrackGap - trackTol
 	for i := 0; i+1 < len(ea.Points); i++ {
 		p1, p2 := ea.Points[i], ea.Points[i+1]
@@ -31,6 +36,8 @@ func (c *checker) checkPair(ea, eb model.PositionedEdge) {
 			q1, q2 := eb.Points[j], eb.Points[j+1]
 			var across, along float64 // offset between the tracks; overlap along them
 			switch {
+			case horizontal(p1, p2) && vertical(p1, p2), horizontal(q1, q2) && vertical(q1, q2):
+				continue // a repeated point is no segment: C3's alone
 			case horizontal(p1, p2) && horizontal(q1, q2):
 				across, along = p1.Y-q1.Y, spanOverlap(p1.X, p2.X, q1.X, q2.X)
 			case vertical(p1, p2) && vertical(q1, q2):
@@ -38,7 +45,7 @@ func (c *checker) checkPair(ea, eb model.PositionedEdge) {
 			default:
 				continue // perpendicular or diagonal: C15 and C3 own those
 			}
-			if c.vertexBundle(ea, i, eb, j) {
+			if c.vertexBundle(ea, ta, i, eb, tb, j) {
 				continue
 			}
 			if math.Abs(across) <= trackTol && along > overlapTol {
@@ -56,7 +63,7 @@ func (c *checker) checkPair(ea, eb model.PositionedEdge) {
 			switch {
 			case math.Abs(across) <= trackTol && along <= penetrationTol && comb(ea, i, eb, j):
 				continue // no floor: a same-face comb meets end to end on one track
-			case along > 0 && rake(ea, i, eb, j):
+			case along > 0 && rake(ea, ta, i, eb, tb, j):
 				floor = c.lim.PortGap - slack // a plain distance floor, no track tolerance
 			}
 			if d >= floor {
@@ -68,11 +75,11 @@ func (c *checker) checkPair(ea, eb model.PositionedEdge) {
 	}
 }
 
-// vertexBundle reports whether segment i of ea and segment j of eb are both
-// terminal segments at the same diamond or circle vertex: a shared-vertex
-// bundle, exempt from C9.
-func (c *checker) vertexBundle(ea model.PositionedEdge, i int, eb model.PositionedEdge, j int) bool {
-	return c.oneVertex(terminalEnds(ea, i), terminalEnds(eb, j))
+// vertexBundle reports whether segment i of ea and segment j of eb lie in
+// terminal segments (ta, tb) at the same diamond or circle vertex: a
+// shared-vertex bundle, exempt from C9.
+func (c *checker) vertexBundle(ea model.PositionedEdge, ta terminals, i int, eb model.PositionedEdge, tb terminals, j int) bool {
+	return c.oneVertex(terminalEnds(ea, ta, i), terminalEnds(eb, tb, j))
 }
 
 // rail reports whether segment i of ea and segment j of eb both lie within
@@ -104,13 +111,14 @@ type nodeEnd struct {
 	p    model.Point
 }
 
-// terminalEnds returns the node ends segment i of e is terminal at.
-func terminalEnds(e model.PositionedEdge, i int) []nodeEnd {
+// terminalEnds returns the node ends whose terminal segment (t) segment i
+// of e lies in.
+func terminalEnds(e model.PositionedEdge, t terminals, i int) []nodeEnd {
 	var out []nodeEnd
-	if i == 0 {
+	if t.atSource(i) {
 		out = append(out, nodeEnd{e.From, e.Points[0]})
 	}
-	if i == len(e.Points)-2 {
+	if t.atTarget(i) {
 		out = append(out, nodeEnd{e.To, e.Points[len(e.Points)-1]})
 	}
 	return out
@@ -129,13 +137,14 @@ func nearEnds(e model.PositionedEdge, i int) []nodeEnd {
 	return out
 }
 
-// rake reports whether segment i of ea and segment j of eb are both the
-// terminal segment (segment 0 at the source, the last segment at the
-// target) at a shared endpoint node: two wires leaving or entering the same
-// face side by side need only the port gap (C9.2).
-func rake(ea model.PositionedEdge, i int, eb model.PositionedEdge, j int) bool {
+// rake reports whether segment i of ea and segment j of eb both lie in
+// the terminal segment (ta, tb: segment 0 at the source, the last segment
+// at the target, each read as its straight run on a route that breaks C3)
+// at a shared endpoint node: two wires leaving or entering the same face
+// side by side need only the port gap (C9.2).
+func rake(ea model.PositionedEdge, ta terminals, i int, eb model.PositionedEdge, tb terminals, j int) bool {
 	for _, n := range []string{ea.From, ea.To} {
-		if terminal(ea, i, n) && terminal(eb, j, n) {
+		if ta.at(ea, i, n) && tb.at(eb, j, n) {
 			return true
 		}
 	}
