@@ -18,7 +18,9 @@ const seqID = `[` + idChar + `.-]+`
 // The "from" endpoint is lazy: the id class includes "-", so a greedy match
 // would swallow the leading dashes of the arrow ("W-->>X" would split as
 // from "W-", arrow "->>"). Lazy matching grows only until an arrow fits.
-const seqIDLazy = `[` + idChar + `.-]+?`
+// It never ends in "-", as a Mermaid actor name cannot, so "A--->B" is no
+// message from an actor "A-".
+const seqIDLazy = `[` + idChar + `.-]*?[` + idChar + `.]`
 
 var (
 	// seqMsgRE reads a message's arrow: headed "->>" and "-->>", async
@@ -31,6 +33,10 @@ var (
 	seqAndRE         = regexp.MustCompile(`^and(?:\s+(.*))?$`)
 	seqActivateRE    = regexp.MustCompile(`^(activate|deactivate)\s+(` + seqID + `)$`)
 	seqLostRE        = regexp.MustCompile(`^` + seqID + `\s*--?x`)
+	// seqOtherArrowRE is a message whose arrow seqMsgRE does not know: a
+	// run of dashes with a head, between a sender and a receiver with a
+	// label ("A--->B: x", "A<<->>B: x").
+	seqOtherArrowRE = regexp.MustCompile(`^` + seqIDLazy + `\s*(<*-+[>)]+)\s*[+-]?\s*` + seqID + `\s*:`)
 	// seqUnsupportedRE ends a keyword where an id character cannot
 	// continue it, so "boxé" is a participant.
 	seqUnsupportedRE = regexp.MustCompile(`^(critical|autonumber|create|destroy|rect|box|links?|properties|details)(?:[^` + idChar + `]|$)`)
@@ -228,6 +234,9 @@ func (p *seqParser) statement(ln line) error {
 	}
 	if seqLostRE.MatchString(text) {
 		return perr(ln.n, "lost-message arrows (-x) are not supported")
+	}
+	if m := seqOtherArrowRE.FindStringSubmatch(text); m != nil {
+		return perr(ln.n, "unsupported arrow %q", m[1])
 	}
 	return perr(ln.n, "expected a message, note, participant, block, or end near %q", text)
 }

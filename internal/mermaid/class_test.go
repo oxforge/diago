@@ -3,6 +3,7 @@ package mermaid
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/oxforge/diago/internal/pipeline"
@@ -123,6 +124,41 @@ func TestClass_DashedLinkIsAnUndirectedDependency(t *testing.T) {
 		rel("A", "B", "dependency"),
 		rel("D", "C", "dependency"),
 		rel("E", "F", "realization"),
+	}, spec.Relations)
+}
+
+// Mermaid also draws an aggregation or a composition on a dashed line:
+// "..o", "o..", "..*" and "*..". diago draws both solid only, so each
+// fails on its line, naming the form, and "..o" is never read as the
+// dashed link ".." to a class whose name starts with "o". The controls:
+// "--o" stays an aggregation, unspaced too, and ".." the undirected
+// dependency; a space after ".." or "--" starts a class name, as in
+// "-- oD".
+func TestClass_DashedAdornedLinksFailByName(t *testing.T) {
+	const aggregation = `dashed aggregation "%s" is not supported by diago's class subset`
+	const composition = `dashed composition "%s" is not supported by diago's class subset`
+	for _, c := range []struct{ src, format, op string }{
+		{"A ..oB", aggregation, "..o"},
+		{"A..oB : has", aggregation, "..o"},
+		{"A ..o B", aggregation, "..o"},
+		{`A "1" ..o "*" B`, aggregation, "..o"},
+		{"A o.. B", aggregation, "o.."},
+		{"A ..* B", composition, "..*"},
+		{"A *.. B", composition, "*.."},
+	} {
+		pe := errOf(t, "classDiagram\n  class A\n  "+c.src+"\n")
+		assert.Equal(t, 3, pe.Line, c.src)
+		assert.Equal(t, fmt.Sprintf(c.format, c.op), pe.Message, c.src)
+	}
+
+	no := false
+	spec, reports := parseCls(t, "classDiagram\n  A --oB\n  C -- oD\n  E .. F\n  G .. oH\n")
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.RelationSpec{
+		rel("B", "A", "aggregation"),
+		rel("C", "oD", "association"),
+		{From: "E", To: "F", Kind: "dependency", Directed: &no},
+		{From: "G", To: "oH", Kind: "dependency", Directed: &no},
 	}, spec.Relations)
 }
 

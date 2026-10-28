@@ -22,8 +22,9 @@ var (
 	classInlineRE      = regexp.MustCompile(`^(` + classID + `)\s*:\s*(.+)$`)
 	classMemberRE      = regexp.MustCompile(`^([+\-#~])?\s*(.+?)\s*([*$])?$`)
 	// classRelationRE tries the plain lines "--" and ".." last, after the
-	// operators that start with them, so "A --oB" keeps its "--o".
-	classRelationRE    = regexp.MustCompile(`^(` + classID + `)\s*(?:"([^"]*)"\s*)?(<\|--|<\|\.\.|--\|>|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|<\.\.|--|\.\.)\s*(?:"([^"]*)"\s*)?(` + classID + `)\s*(?::\s*(.+))?$`)
+	// operators that start with them, so "A --oB" keeps its "--o" and
+	// "A ..oB" is the dashed aggregation "..o", which classOps lacks.
+	classRelationRE    = regexp.MustCompile(`^(` + classID + `)\s*(?:"([^"]*)"\s*)?(<\|--|<\|\.\.|--\|>|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|<\.\.|--|\.\.o|\.\.\*|o\.\.|\*\.\.|\.\.)\s*(?:"([^"]*)"\s*)?(` + classID + `)\s*(?::\s*(.+))?$`)
 	classUnsupportedRE = regexp.MustCompile(`^(note|namespace|cssClass|click)\b`)
 	classKeywordRE     = regexp.MustCompile(`^class\s`)
 )
@@ -54,6 +55,11 @@ var classOps = map[string]classOp{
 	"--": {"association", false, nil},
 	"..": {"dependency", false, boolp(false)},
 }
+
+// classDashedAdorned names the operators classRelationRE reads that
+// classOps lacks: an aggregation or a composition on a dashed line, which
+// diago draws solid only.
+var classDashedAdorned = map[string]string{"..o": "aggregation", "o..": "aggregation", "..*": "composition", "*..": "composition"}
 
 type classParser struct {
 	classes map[string]*schema.ClassNodeSpec
@@ -134,23 +140,25 @@ func parseClass(title string, body []line) (any, []Report, error) {
 			continue
 		}
 		if m := classRelationRE.FindStringSubmatch(text); m != nil {
-			if op, ok := classOps[m[3]]; ok {
-				// Classes are declared in written order, before the swap,
-				// so first-mention order follows the source.
-				p.ensure(m[1])
-				p.ensure(m[5])
-				from, to, fromCard, toCard := m[1], m[5], m[2], m[4]
-				if op.swap {
-					from, to = to, from
-					fromCard, toCard = toCard, fromCard
-				}
-				r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: strings.TrimSpace(m[6])}
-				if op.directed != nil {
-					r.Directed = boolp(*op.directed)
-				}
-				p.rels = append(p.rels, r)
-				continue
+			op, ok := classOps[m[3]]
+			if !ok {
+				return nil, nil, perr(ln.n, "dashed %s %q is not supported by diago's class subset", classDashedAdorned[m[3]], m[3])
 			}
+			// Classes are declared in written order, before the swap, so
+			// first-mention order follows the source.
+			p.ensure(m[1])
+			p.ensure(m[5])
+			from, to, fromCard, toCard := m[1], m[5], m[2], m[4]
+			if op.swap {
+				from, to = to, from
+				fromCard, toCard = toCard, fromCard
+			}
+			r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: strings.TrimSpace(m[6])}
+			if op.directed != nil {
+				r.Directed = boolp(*op.directed)
+			}
+			p.rels = append(p.rels, r)
+			continue
 		}
 		if m := classDeclRE.FindStringSubmatch(text); m != nil {
 			c := p.ensure(m[1])

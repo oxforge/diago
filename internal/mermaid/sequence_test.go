@@ -134,6 +134,37 @@ func TestSequence_DottedAsyncIsReported(t *testing.T) {
 	assert.Equal(t, []Report{{3, `dotted line of "--)" drawn solid`}}, reports)
 }
 
+// A message's sender never ends in "-", as a Mermaid actor name cannot,
+// so an arrow with an extra dash is not read as an actor "A-" and a known
+// arrow. An arrow the importer does not know, between a sender and a
+// receiver with a label, fails on its line, naming it. A line with no
+// arrow keeps the generic error. The controls: "-->" and "-->>" are sent
+// by A, and a "-" mark after an arrow still deactivates.
+func TestSequence_UnknownArrowIsNamed(t *testing.T) {
+	for _, c := range []struct{ src, arrow string }{
+		{"A--->B: x", "--->"},
+		{"A--->>B: x", "--->>"},
+		{"A--->-B: x", "--->"},
+		{"web-app ---) db: x", "---)"},
+		{"A->>>B: x", "->>>"},
+		{"A<<->>B: x", "<<->>"},
+	} {
+		pe := errOf(t, "sequenceDiagram\nA->>+B: first\n"+c.src)
+		assert.Equal(t, 3, pe.Line, c.src)
+		assert.Equal(t, `unsupported arrow "`+c.arrow+`"`, pe.Message, c.src)
+	}
+	for _, src := range []string{"A-B: x", "-->>B: x", "A->>B"} {
+		pe := errOf(t, "sequenceDiagram\n"+src)
+		assert.Equal(t, `expected a message, note, participant, block, or end near "`+src+`"`, pe.Message, src)
+	}
+
+	spec, reports := parseSeq(t, "A->>+B: q\nB-->-A: r\nA-->B: t\nA-->>B: s")
+	assert.Equal(t, []schema.ActorSpec{actor("A", "A"), actor("B", "B")}, spec.Actors)
+	assert.Equal(t, []schema.InteractionSpec{activated(msg("A", "B", "q", "")), deactivated(msg("B", "A", "r", "dashed")),
+		msg("A", "B", "t", "dashed"), msg("A", "B", "s", "dashed")}, spec.Interactions)
+	assert.Equal(t, reportsOn("open arrow drawn with a head", 3, 4), reports)
+}
+
 // activated is m with its activate flag, deactivated with its deactivate
 // flag.
 func activated(m schema.InteractionSpec) schema.InteractionSpec   { m.Activate = true; return m }
