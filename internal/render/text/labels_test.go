@@ -310,8 +310,9 @@ func TestRenderText_AMultiLineCardinalityIsDrawnAtItsBox(t *testing.T) {
 
 // A block of lines needs every cell of its box, the rectangle of its widest
 // line by its line count, the cells a shorter line leaves blank included
-// (C14.5), and it writes the whole rectangle: a group frame's side under a
-// blank cell of it gives way as under a line's text.
+// (C14.5), and it writes the whole rectangle but a group frame's side under
+// a blank cell of it, which stays: a line's text writes over the side, a
+// shorter line's blank keeps it.
 func TestDrawAt_ABlockNeedsEveryCellOfItsRectangle(t *testing.T) {
 	block := "数据\n库"
 	g := newCharGrid(6, 2)
@@ -328,9 +329,26 @@ func TestDrawAt_ABlockNeedsEveryCellOfItsRectangle(t *testing.T) {
 	g.frame(1, 0, 6, 5, "", 4)
 	g.keepFrames()
 	require.True(t, drawAt(g, cellPoint{x: 1, y: 1}, "abc\nd"), "over the frame's left side")
-	assert.Equal(t, [3]rune{'a', ' ', '│'}, [3]rune{g.runeAt(1, 1), g.runeAt(1, 2), g.runeAt(1, 3)},
-		"the side gives way on both rows of the box, under a and under the blank before d, and stays below it:\n%s", g.String())
+	assert.Equal(t, [3]rune{'a', '│', '│'}, [3]rune{g.runeAt(1, 1), g.runeAt(1, 2), g.runeAt(1, 3)},
+		"the side gives way under a, and stays under the blank before d and below the box:\n%s", g.String())
 	assert.Equal(t, 'd', g.runeAt(2, 2), "d centered, its slack of two split one each side")
+}
+
+// TestDrawAt_AShorterLinesBlankKeepsAFrameSide: g's frame spans columns
+// 1..6 and rows 0..4, its right side column 6. The block abc over d is
+// drawn from (4, 1), over the right side: c writes over the side on row
+// 1, and d, centered, leaves its slack of two one cell each side, the
+// right one on the side, which keeps its glyph (S10 Text cells). The cell
+// is still the box's: a label that could replace the side there cannot.
+func TestDrawAt_AShorterLinesBlankKeepsAFrameSide(t *testing.T) {
+	g := newCharGrid(10, 5)
+	g.frame(1, 0, 6, 5, "", 4)
+	g.keepFrames()
+	require.True(t, drawAt(g, cellPoint{x: 4, y: 1}, "abc\nd"))
+	assert.Equal(t, [3]rune{'c', '│', '│'}, [3]rune{g.runeAt(6, 1), g.runeAt(6, 2), g.runeAt(6, 3)},
+		"c over the side, the side kept under d's blank and below the box:\n%s", g.String())
+	assert.Equal(t, [2]rune{' ', 'd'}, [2]rune{g.runeAt(4, 2), g.runeAt(5, 2)}, "d centered, a blank before it:\n%s", g.String())
+	assert.False(t, drawAt(g, cellPoint{x: 6, y: 2}, "x"), "the side under d's blank is the box's: no other label takes it")
 }
 
 // An unresolved block takes a spot of the ladder only where every one of

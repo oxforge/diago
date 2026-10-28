@@ -11,13 +11,31 @@ import (
 // (S10 Text cells): one row per line from the box's top row, each line
 // centered in the box's width (cells.Block) with half the slack, rounded
 // down, on its left, the slack written as blanks, so that the whole box is
-// the block's (C14.5). A zero-width rune that opens a line is dropped
+// the block's (C14.5). A line's text writes over a group frame's side; a
+// blank keeps the side there, pinned as the cell's glyph, so the cell is
+// still the box's (fill). A zero-width rune that opens a line is dropped
 // (cells.TrimMarks): the blank before the line would carry it.
 func writeBlock(g *charGrid, at cellPoint, text string) {
 	w, _ := cells.Block(text)
 	for dy, l := range strings.Split(text, "\n") {
-		slack := w - cells.Width(l)
-		g.writeText(at.x, at.y+dy, strings.Repeat(" ", slack/2)+cells.TrimMarks(l)+strings.Repeat(" ", slack-slack/2))
+		y, slack := at.y+dy, w-cells.Width(l)
+		fill(g, at.x, y, slack/2)
+		g.writeText(at.x+slack/2, y, cells.TrimMarks(l))
+		fill(g, at.x+w-(slack-slack/2), y, slack-slack/2)
+	}
+}
+
+// fill writes n blank cells along row y from column x, a label's slack: a
+// blank cell, or the glyph of a group frame's side the cell holds alone
+// (frameSide), which the blank keeps and which no other label may then
+// replace.
+func fill(g *charGrid, x, y, n int) {
+	for i := range n {
+		if g.frameSide(x+i, y) {
+			g.setGlyph(x+i, y, g.runeAt(x+i, y))
+			continue
+		}
+		g.setGlyph(x+i, y, ' ')
 	}
 }
 
