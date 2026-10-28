@@ -363,7 +363,7 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	orig := model.PositionedSequence{
 		Actors: []model.PositionedActor{
 			{ID: "client", Label: "Client", BoxX: 10, BoxY: 10, BoxW: 80, BoxH: 30, LineX: 50, LineTop: 40, LineBottom: 300},
-			{ID: "server", Label: "Server", BoxX: 200, BoxY: 10, BoxW: 80, BoxH: 30, LineX: 240, LineTop: 40, LineBottom: 300},
+			{ID: "server", Label: "Server", BoxX: 200, BoxY: 10, BoxW: 80, BoxH: 30, LineX: 240, LineTop: 40, LineBottom: 300, Kind: model.ActorActor},
 		},
 		Interactions: []model.PositionedInteraction{
 			{From: "client", To: "server", Label: "GET /", Style: model.InteractionSolid, Y: 80, FromX: 50, ToX: 240},
@@ -403,6 +403,9 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 	assert.True(t, strings.Contains(js, `"style":"dashed"`), "InteractionDashed should marshal as \"dashed\"")
 	assert.True(t, strings.Contains(js, `"style":"async"`), "InteractionAsync should marshal as \"async\"")
 	assert.True(t, strings.Contains(js, `"type":"alt"`), "FragmentAlt should marshal as \"alt\"")
+	// An actor kind marshals as its string, the default participant not at all.
+	assert.Equal(t, 1, strings.Count(js, `"kind":`), "only the actor-kind actor writes its kind")
+	assert.True(t, strings.Contains(js, `"kind":"actor"`), "ActorActor should marshal as \"actor\"")
 
 	var got model.PositionedSequence
 	require.NoError(t, json.Unmarshal(data, &got))
@@ -414,6 +417,7 @@ func TestPositionedSequence_JSONRoundTrip(t *testing.T) {
 		assert.Equal(t, a.ID, got.Actors[i].ID)
 		assert.Equal(t, a.BoxX, got.Actors[i].BoxX)
 		assert.Equal(t, a.LineBottom, got.Actors[i].LineBottom)
+		assert.Equal(t, a.Kind, got.Actors[i].Kind)
 	}
 	require.Len(t, got.Interactions, len(orig.Interactions))
 	for i, ia := range orig.Interactions {

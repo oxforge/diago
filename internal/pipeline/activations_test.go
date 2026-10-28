@@ -53,8 +53,10 @@ func TestRender_NestedActivations(t *testing.T) {
 		if attrs["fill"] != th.Activation.Fill || attrs["stroke"] != th.Activation.Stroke {
 			continue
 		}
-		x, _ := strconv.ParseFloat(attrs["x"], 64)
-		w, _ := strconv.ParseFloat(attrs["width"], 64)
+		x, err := strconv.ParseFloat(attrs["x"], 64)
+		require.NoError(t, err, "a bar's x")
+		w, err := strconv.ParseFloat(attrs["width"], 64)
+		require.NoError(t, err, "a bar's width")
 		bars = append(bars, [2]float64{x, w})
 	}
 	require.Len(t, bars, 2, "the two bars")

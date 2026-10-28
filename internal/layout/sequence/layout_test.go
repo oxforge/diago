@@ -1249,6 +1249,64 @@ func TestLayout_ALongMessageReservesItsLabelInOneGap(t *testing.T) {
 	})
 }
 
+// SQ2.2 with SQ1.1: in text, a message across three gaps, from its first
+// actor to its fourth or back, reserves its label's room, the widest line
+// plus 2·ActorPaddingX, in the gap next to its to actor and no other: the
+// other two gaps are the unlabelled message's. Inside a frame over all four
+// actors the room is the same, and the frame's sides keep two blank
+// columns from every lifeline.
+func TestLayout_ACrossingLabelOverThreeGaps(t *testing.T) {
+	p := seqlayout.TextProfile()
+	const label = "a label wider than any gap"
+	lw, _ := p.MeasureText(label, p.Fonts.LabelSize, p.Fonts.Family)
+	room := lw + 2*p.ActorPaddingX
+	spec := func(from, to, label, fragments string) string {
+		return fmt.Sprintf(`{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"},{"id":"d","label":"D"}],
+"interactions":[{"from":%q,"to":%q,"label":%q},{"from":"b","to":"c","label":"next"}],"fragments":[%s]}`, from, to, label, fragments)
+	}
+	gaps := func(ps *model.PositionedSequence) []float64 {
+		var out []float64
+		for i := 1; i < len(ps.Actors); i++ {
+			out = append(out, ps.Actors[i].LineX-ps.Actors[i-1].LineX)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name, from, to string
+		gap            int // the label gap lies between actors gap and gap+1
+	}{
+		{"rightward", "a", "d", 2},
+		{"leftward", "d", "a", 0},
+	} {
+		for _, frame := range []string{"", `{"type":"opt","over":["a","d"],"sections":[{"label":"once","start":0,"end":0}]}`} {
+			name := tc.name
+			if frame != "" {
+				name += " in a frame"
+			}
+			t.Run(name, func(t *testing.T) {
+				ps := layOut(t, spec(tc.from, tc.to, label, frame), p)
+				plain := layOut(t, spec(tc.from, tc.to, "", frame), p)
+				got, want := gaps(ps), gaps(plain)
+				require.Less(t, want[tc.gap], room, "the unlabelled gap is too narrow for the label")
+				assert.GreaterOrEqual(t, got[tc.gap], room, "the gap next to the to actor holds the label and its padding")
+				for i := range got {
+					if i != tc.gap {
+						assert.InDelta(t, want[i], got[i], 1e-9, "gap %d is the unlabelled message's", i)
+					}
+				}
+				for fi, f := range ps.Fragments {
+					for _, side := range []float64{f.X, f.X + f.Width - p.CellW} {
+						for _, a := range ps.Actors {
+							assert.GreaterOrEqual(t, math.Abs(a.LineX-side), 3*p.CellW,
+								"fragment %d: a side at column %g, the %s lifeline at %g", fi, side/p.CellW, a.ID, a.LineX/p.CellW)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
 // --- Actor kind (SQ4) ---
 
 // actorKindSpec is a participant Client, an actor labelled User of the
