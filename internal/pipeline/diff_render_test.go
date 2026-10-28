@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -384,5 +385,114 @@ func TestRenderDiff_AnUntitledDiffIsUnchanged(t *testing.T) {
 		assert.NotEmpty(t, strings.TrimSpace(first), kind)
 		assert.True(t, strings.ContainsAny(first, "┌╭─│┐╮"), "%s: the first row is the art: %q", kind, first)
 		assert.Equal(t, text, run("text"), kind)
+	}
+}
+
+// textDiffArt is the text diff of the testdata files before and after,
+// without its change list: the art, under its title when after has one.
+func textDiffArt(t *testing.T, before, after string) string {
+	t.Helper()
+	out, err := RenderDiff(context.Background(), example(t, before), example(t, after), DiffOptions{Format: "text"})
+	require.NoError(t, err)
+	s := string(out)
+	end := strings.LastIndex(s, "\n\n")
+	require.Positive(t, end, "a change list follows the art:\n%s", s)
+	return s[:end]
+}
+
+// boxRows is, for each line of art holding label, the cells of the line dy
+// rows from it that span the label and two columns on either side: for a
+// label in a box, its border above (dy -1), its sides (0) or below (1); a
+// line with no row dy from it in the art gives none. The art's runes are
+// one column each.
+func boxRows(t *testing.T, art, label string, dy int) []string {
+	t.Helper()
+	lines := strings.Split(art, "\n")
+	var out []string
+	for i, l := range lines {
+		at := strings.Index(l, label)
+		if at < 0 || i+dy < 0 || i+dy >= len(lines) {
+			continue
+		}
+		col := len([]rune(l[:at]))
+		row := []rune(lines[i+dy])
+		out = append(out, string(row[min(max(col-2, 0), len(row)):min(col+len([]rune(label))+2, len(row))]))
+	}
+	require.NotEmpty(t, out, "no line holds %q:\n%s", label, art)
+	return out
+}
+
+// A text diff draws a removed node's box dashed, where the label prefix
+// alone told it apart before; an added node's box stays solid. The
+// sequence subtest checks a removed actor's header and footer, its
+// lifeline and its removed message.
+func TestRender_ARemovedNodeHasADashedBorderInTextArt(t *testing.T) {
+	t.Run("flow", func(t *testing.T) {
+		art := textDiffArt(t, "diff-title-flow-v1.json", "diff-title-flow-v2.json")
+		for _, border := range boxRows(t, art, "+ Delta", -1) {
+			assert.Contains(t, border, "─", "the added node's box is solid:\n%s", art)
+			assert.NotContains(t, border, "╌", art)
+		}
+		plain, err := RenderWithOptions(context.Background(), example(t, "diff-title-flow-v1.json"), Options{Format: "text"})
+		require.NoError(t, err)
+		assert.Contains(t, string(plain), "╎", "a dashed edge is drawn with dashed glyphs")
+		for _, dy := range []int{-1, 1} {
+			for _, border := range boxRows(t, art, "- Gamma", dy) {
+				assert.Contains(t, border, "╌", "the removed node's border %d rows off its label:\n%s", dy, art)
+				assert.NotContains(t, border, "─", art)
+			}
+		}
+		for _, sides := range boxRows(t, art, "- Gamma", 0) {
+			assert.Contains(t, sides, "╎", art)
+		}
+	})
+	t.Run("sequence", func(t *testing.T) {
+		art := textDiffArt(t, "diff-removed-actor-v1.json", "diff-removed-actor-v2.json")
+		headers := boxRows(t, art, "- Cache", -1)
+		require.Len(t, headers, 2, "a header and a footer:\n%s", art)
+		for _, border := range headers {
+			assert.Contains(t, border, "╌", "the removed actor's header and footer are dashed:\n%s", art)
+			assert.NotContains(t, border, "─", art)
+		}
+		for _, border := range boxRows(t, art, "+ Audit", -1) {
+			assert.Contains(t, border, "─", "the added actor's boxes are solid:\n%s", art)
+			assert.NotContains(t, border, "╌", art)
+		}
+		assert.Contains(t, boxRows(t, art, "- Cache", 2)[0], "╎", "the removed actor's lifeline, under its header, is dashed:\n%s", art)
+		assert.Contains(t, boxRows(t, art, "+ Audit", 2)[0], "│", "the added actor's lifeline is solid:\n%s", art)
+		wire := boxRows(t, art, "- lookup", 0)[0]
+		assert.Contains(t, wire, "╌", "the removed message's wire is dashed:\n%s", art)
+		assert.NotContains(t, wire, "─", art)
+	})
+}
+
+// A removed group's frame is dashed in a text diff, while its members,
+// kept and hoisted out of it into the parent, keep their solid boxes
+// outside it, and the parent's frame stays solid.
+func TestRenderDiff_ARemovedGroupsFrameIsDashedAndItsMembersHoist(t *testing.T) {
+	art := textDiffArt(t, "diff-removed-group-v1.json", "diff-removed-group-v2.json")
+	lines := strings.Split(art, "\n")
+	assert.Contains(t, lines[0], "┌─ Platform ─", "the parent's frame is solid:\n%s", art)
+	top := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "- Services") })
+	require.GreaterOrEqual(t, top, 0, art)
+	row := []rune(lines[top])
+	left, right := slices.Index(row, '┌'), slices.Index(row, '┐')
+	require.True(t, left >= 0 && right > left, "the frame's top corners:\n%s", art)
+	assert.Contains(t, string(row[left:right+1]), "┌╌", "the removed frame is dashed:\n%s", art)
+	// The frame, down to its bottom side, holds neither member: they hoisted.
+	for y := top; y < len(lines); y++ {
+		row := []rune(lines[y])
+		inside := string(row[min(left, len(row)):min(right+1, len(row))])
+		assert.NotContains(t, inside, "Beta", art)
+		assert.NotContains(t, inside, "Gamma", art)
+		if left < len(row) && row[left] == '└' {
+			break
+		}
+	}
+	for _, label := range []string{"~ Beta", "~ Gamma"} {
+		for _, border := range boxRows(t, art, label, -1) {
+			assert.Contains(t, border, "─", "%s, hoisted, is solid:\n%s", label, art)
+			assert.NotContains(t, border, "╌", art)
+		}
 	}
 }

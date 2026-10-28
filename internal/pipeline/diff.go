@@ -230,6 +230,37 @@ func statusClassName(s diff.Status) string {
 	return string(s)
 }
 
+// removedIDs is the set of ids that statuses marks removed.
+func removedIDs(statuses map[string]diff.Status) map[string]bool {
+	out := map[string]bool{}
+	for id, s := range statuses {
+		if s == diff.Removed {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// graphRemoved is a flow or class union's removed nodes, groups and edges
+// (by union id), which the text diff draws dashed besides the "- " prefix
+// diff.StampLabels gives their labels.
+func graphRemoved(u diff.UnionGraph) *textrender.Options {
+	return &textrender.Options{RemovedNodes: removedIDs(u.Nodes), RemovedGroups: removedIDs(u.Groups), RemovedEdges: removedIDs(u.Edges)}
+}
+
+// sequenceRemoved is a sequence union's removed actors and messages (by
+// their index in the union), which the text diff draws dashed besides the
+// "- " prefix diff.StampSequenceLabels gives their labels.
+func sequenceRemoved(u diff.UnionSequence) *textrender.Options {
+	messages := map[int]bool{}
+	for i, s := range u.Interactions {
+		if s == diff.Removed {
+			messages[i] = true
+		}
+	}
+	return &textrender.Options{RemovedActors: removedIDs(u.Actors), RemovedMessages: messages}
+}
+
 // unmarkedGraph is u with the zero-width runes that open a node or group
 // label dropped (cells.TrimMarks): the text diff writes each label after
 // its status prefix (diff.StampLabels), whose blank they would mark.
@@ -378,7 +409,7 @@ func renderDiff(ctx context.Context, before, after []byte, opts DiffOptions) ([]
 		u := diff.BuildUnionSequence(in.seqBefore, in.seqAfter)
 		if format == "text" {
 			ps := layoutSequenceDiff(u, th, true)
-			res := textrender.RenderSequence(ps, u.Diagram.Activations)
+			res := textrender.RenderSequenceWithOptions(ps, u.Diagram.Activations, sequenceRemoved(u))
 			return []byte(withFooter(res.Art, opts.Caption, diff.SequenceLegend(u))), res.DroppedLabels, nil, nil
 		}
 		ps := layoutSequenceDiff(u, th, false)
@@ -415,7 +446,7 @@ func renderDiff(ctx context.Context, before, after []byte, opts DiffOptions) ([]
 			return nil, nil, nil, err
 		}
 		flatRanked := flatRankedDiffFields(pg, bg, ag, u.RemovedEdgeIDs, basePrev)
-		res, err := textrender.Render(pg)
+		res, err := textrender.RenderWithOptions(pg, graphRemoved(u))
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("diff: render text: %w", err)
 		}
