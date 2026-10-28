@@ -33,13 +33,10 @@ var (
 	flowSubgraphRE       = regexp.MustCompile(`^subgraph\s+(` + flowID + `)\s*(?:\[(.*?)\])?\s*$`)
 	flowQuotedSubgraphRE = regexp.MustCompile(`^subgraph\s+"([^"]*)"\s*$`)
 	// flowLinkRE is a link the importer translates, at its normal length
-	// or longer: solid, thick or dotted, headless or headed, and the solid
+	// or longer: solid, thick or dotted, headless or headed, the dotted
+	// one opening on its dash or its dot ("-.->", ".->"), and the solid
 	// "<-->"; then an optional "|text|". Submatch 1 is the link, 2 the text.
-	flowLinkRE = regexp.MustCompile(`^(<-{2,}>|-{2,}>|-{3,}|={2,}>|={3,}|-\.+->|-\.+-)\s*(?:\|([^|]*)\|\s*)?`)
-	// flowEndedLinkRE is a link with a cross or circle end, before a space
-	// or a "|text|" ("-.-x b"): flowLinkRE would read "-.-" and a node "x".
-	// Submatch 1 is the link.
-	flowEndedLinkRE = regexp.MustCompile(`^([xo<]?(?:-{2,}|={2,}|-?\.+-)[xo])[\s|]`)
+	flowLinkRE = regexp.MustCompile(`^(<-{2,}>|-{2,}>|-{3,}|={2,}>|={3,}|-?\.+->|-?\.+-)\s*(?:\|([^|]*)\|\s*)?`)
 	// flowTextLinkREs hold text inside a link, "-- t -->", "== t ===",
 	// "-. t .->": the text ends at the first link of its line style, at any
 	// length and with any end Mermaid's lexer closes it on, a cross or
@@ -53,7 +50,7 @@ var (
 	// flowOtherLinkRE is a link Mermaid reads where flowLinkRE matches
 	// nothing, before it tries text inside a link: "~~~", a cross or
 	// circle end ("--x", "o--o"), "<" with no head or on a thick or dotted
-	// line, a dotted link opening on ".". diago has no form for any.
+	// line. diago has no form for any.
 	flowOtherLinkRE = regexp.MustCompile(`^(?:~{3,}|[xo<]?-{2,}[-xo>]|[xo<]?={2,}[=xo>]|[xo<]?-?\.+-[xo>]?)`)
 	// flowOtherTextLinkRE is text inside a link that opens on a link diago
 	// has no form for or closes in another style ("<-- t -->", "-- t ==>"),
@@ -144,14 +141,16 @@ func readLink(tok, label string) flowLink {
 
 // link reads the link at the head of s, returning it and the text after
 // it: a plain link with an optional "|text|", or text inside a link,
-// unquoted. A link it has no translation for that sits between two node
-// references fails naming it; anything else fails with the generic message
-// near stmt, the rest of the statement.
+// unquoted. A headless link with an x or o written against it fails
+// naming the two together, the cross or circle end Mermaid's lexer reads
+// there ("A---oB"); any other link it has no translation for that sits
+// between two node references fails naming it; anything else fails with
+// the generic message near stmt, the rest of the statement.
 func link(s, stmt string, n int) (flowLink, string, error) {
-	if m := flowEndedLinkRE.FindStringSubmatch(s); m != nil && betweenNodes(s[len(m[1]):]) {
-		return flowLink{}, "", perr(n, "unsupported link %q", m[1])
-	}
 	if m := flowLinkRE.FindStringSubmatch(s); m != nil {
+		if end := s[len(m[1]):]; !strings.HasSuffix(m[1], ">") && end != "" && strings.ContainsAny(end[:1], "xo") {
+			return flowLink{}, "", perr(n, "unsupported link %q", m[1]+end[:1])
+		}
 		return readLink(m[1], unquote(m[2])), s[len(m[0]):], nil
 	}
 	// Mermaid reads a link before text inside one: "--x b" is the link

@@ -509,7 +509,6 @@ func TestFlowchart_UnknownLinkIsNamed(t *testing.T) {
 		{"a --o b", "--o"},
 		{"a o--o b", "o--o"},
 		{"a <==> b", "<==>"},
-		{"a .-> b", ".->"},
 		{"a => b", "=>"},
 		{"a -> b", "->"},
 		{"a--xb", "--x"},
@@ -533,19 +532,37 @@ func TestFlowchart_UnknownLinkIsNamed(t *testing.T) {
 		{"a -.-x b", "-.-x"},
 		{"a ---o|t| b", "---o"},
 		{"a ===x b --> c", "===x"},
+		// an x or o written against a headless link ends it, as Mermaid's
+		// lexer reads it, whatever follows: a circle or cross edge
+		{"A---oB", "---o"},
+		{"C---xD", "---x"},
+		{"E-.-oF", "-.-o"},
+		{"G===xH", "===x"},
+		{"a ----ob", "----o"},
+		{"a -..-xb", "-..-x"},
+		{"a ====ob", "====o"},
+		{"a .-ob", ".-o"},
+		{"a---ok", "---o"},
+		{"a ---obj", "---o"},
+		{"b -.-xb", "-.-x"},
+		{"c ---x & d", "---x"},
+		{"e ---o --> f", "---o"},
+		{"g ---x", "---x"},
 	} {
 		pe := errOf(t, "graph TD\n  x --> y\n  "+c.src+"\n")
 		assert.Equal(t, 3, pe.Line, c.src)
 		assert.Equal(t, `unsupported link "`+c.link+`"`, pe.Message, c.src)
 	}
-	// an x or o after a link the importer reads starts a node when no
-	// node reference follows it
-	spec, _ := parseFlow(t, "graph TD\n  a ---obj\n  b -.-xb\n  c ---x & d\n  e ---o --> f\n")
+	// the control: after a space, or after a head, an x or o starts a
+	// node, as it does in Mermaid
+	spec, _ := parseFlow(t, "graph TD\n  A---B\n  a --- obj\n  b -.- xb\n  c --- x & d\n  e --- o --> f\n  g -->ok\n")
 	assert.Equal(t, []schema.EdgeSpec{
+		{From: "A", To: "B", Direction: "none"},
 		{From: "a", To: "obj", Direction: "none"},
 		{From: "b", To: "xb", Style: "dotted", Direction: "none"},
 		{From: "c", To: "x", Direction: "none"}, {From: "c", To: "d", Direction: "none"},
 		{From: "e", To: "o", Direction: "none"}, edge("o", "f"),
+		edge("g", "ok"),
 	}, spec.Edges)
 	for _, c := range []struct{ src, msg string }{
 		{"a ~~~", `expected an arrow near "~~~"`},
@@ -582,6 +599,26 @@ func TestFlowchart_UnspacedDottedLinks(t *testing.T) {
 	}
 	assert.Equal(t, []string{"A", "B", "C", "D", "E", "F", "a-b.c", "x.-y"}, ids)
 	assert.Equal(t, reportsOn("link length not kept", 3), reports)
+}
+
+// A dotted link may open on its dot, as Mermaid's lexer reads it: ".->"
+// and ".-" are "-.->" and "-.-", exact, and their long forms report the
+// length as "-..->" does.
+func TestFlowchart_LeadingDotDottedLinks(t *testing.T) {
+	spec, reports := parseFlow(t, "flowchart LR\n  a .-> b\n  b .- c\n  c[C].->d\n  d e1@.-> e\n  e .->|go| f\n  f --> g .-> h\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "b", Style: "dotted"},
+		{From: "b", To: "c", Style: "dotted", Direction: "none"},
+		{From: "c", To: "d", Style: "dotted"},
+		{ID: strp("e1"), From: "d", To: "e", Style: "dotted"},
+		{From: "e", To: "f", Label: "go", Style: "dotted"},
+		edge("f", "g"), {From: "g", To: "h", Style: "dotted"},
+	}, spec.Edges)
+	assert.Empty(t, reports)
+
+	spec, reports = parseFlow(t, "flowchart LR\n  a ..-> b\n  b ...- c\n")
+	assert.Equal(t, []schema.EdgeSpec{{From: "a", To: "b", Style: "dotted"}, {From: "b", To: "c", Style: "dotted", Direction: "none"}}, spec.Edges)
+	assert.Equal(t, reportsOn("link length not kept", 2, 3), reports)
 }
 
 // A <br> tag breaks every flowchart text diago breaks into lines: a node,
