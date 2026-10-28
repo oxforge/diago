@@ -170,8 +170,8 @@ func (b *builder) addActivation(i int, act model.PositionedActivation) {
 // its four points draws nothing, as in the SVG. A diff paints the message
 // and its label in its status and drops its accent, as the SVG does.
 func (b *builder) addMessage(i int, it model.PositionedInteraction) {
-	if it.IsSelf && len(it.SelfPoints) < 4 {
-		return
+	if it.IsNote() || (it.IsSelf && len(it.SelfPoints) < 4) {
+		return // a note is no message: the export draws none yet
 	}
 	stroke, _, text := b.colors(it.Color, theme.ElementEdge)
 	status := b.d.Interaction(i)

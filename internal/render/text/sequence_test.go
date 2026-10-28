@@ -696,3 +696,59 @@ func TestRenderText_AStickFigureHeaderAndFooter(t *testing.T) {
 		})
 	}
 }
+
+// noteArtSpec has a note over one actor, over two (of two lines), left of
+// the first actor and right of the last, among messages that keep bars
+// open on b.
+const noteArtSpec = `{"type":"sequence","actors":[{"id":"a","label":"Alice"},{"id":"b","label":"Bob"},{"id":"c","label":"Carol"}],
+"interactions":[{"from":"a","to":"b","label":"hello"},{"note":"thinking","actors":["b"]},
+{"note":"both\nsides of it","actors":["c","a"]},{"note":"left","actors":["a"],"place":"left"},
+{"from":"b","to":"c","label":"pass on"},{"note":"right","actors":["c"],"place":"right"}]}`
+
+// SQ3.6: text art draws a note as a box with rounded corners, ╭╮╰╯ joined
+// by ─ and │, at its layout box, one row per line of its text between its
+// border rows, each line centered by display width as in an actor's box,
+// over the lifelines and activation bars it covers: nothing but its text
+// shows inside it. A removed note draws its sides dashed. The control: the
+// messages beside the notes keep their wires.
+func TestRenderText_ANote(t *testing.T) {
+	for _, removed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("removed %v", removed), func(t *testing.T) {
+			var opts *Options
+			horiz, vert := "─", "│"
+			if removed {
+				opts = &Options{RemovedMessages: map[int]bool{1: true, 2: true, 3: true, 5: true}}
+				horiz, vert = "╌", "╎"
+			}
+			ps, lines := figureArt(t, noteArtSpec, opts)
+			art := strings.Join(lines, "\n")
+			notes := 0
+			for i, n := range ps.Interactions {
+				if !n.IsNote() {
+					continue
+				}
+				notes++
+				left, top := px2col(n.NoteX), px2row(n.NoteY)
+				w, h := px2col(n.NoteX+n.NoteW)-left, px2row(n.NoteY+n.NoteH)-top
+				text := strings.Split(n.Note, "\n")
+				require.Equal(t, len(text)+2, h, "step %d: its border rows and a row per line", i)
+				assert.Equal(t, "╭"+strings.Repeat(horiz, w-2)+"╮", cellsAt(lines[top], left, w), "step %d: the top border\n%s", i, art)
+				assert.Equal(t, "╰"+strings.Repeat(horiz, w-2)+"╯", cellsAt(lines[top+h-1], left, w), "step %d: the bottom border\n%s", i, art)
+				for k, line := range text {
+					row := cellsAt(lines[top+1+k], left, w)
+					at := max(1, (w-cells.Width(line))/2)
+					want := vert + strings.Repeat(" ", at-1) + line + strings.Repeat(" ", w-at-cells.Width(line)-1) + vert
+					assert.Equal(t, want, row, "step %d row %d: the line centered, nothing else inside\n%s", i, k, art)
+				}
+			}
+			assert.Equal(t, 4, notes)
+
+			for _, i := range []int{0, 4} {
+				m := ps.Interactions[i]
+				row := lines[px2row(m.Y)]
+				assert.Contains(t, row, m.Label, "message %d keeps its label\n%s", i, art)
+				assert.Contains(t, row, "►", "message %d keeps its head\n%s", i, art)
+			}
+		})
+	}
+}

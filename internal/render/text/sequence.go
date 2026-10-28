@@ -70,8 +70,12 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 		drawFragment(g, f, colOf)
 	}
 
-	// 4. Messages.
+	// 4. Messages and notes, a note over the lifelines and bars it covers.
 	for i, m := range ps.Interactions {
+		if m.IsNote() {
+			drawNote(g, m, opts.RemovedMessages[i])
+			continue
+		}
 		drawMessage(g, m, colOf, active, opts.RemovedMessages[i])
 	}
 
@@ -204,6 +208,26 @@ func drawFragment(g *charGrid, f model.PositionedFragment, colOf map[string]int)
 			header(row, '╌', rows, lead)
 		}
 	}
+}
+
+// drawNote paints a note (SQ3.6) at its layout box: rounded corners ╭╮╰╯
+// joined by ─ and │, dashed sides for a removed note, the interior
+// cleared over the lifelines and activation bars it covers, and its
+// text's lines, broken at "\n", each without the zero-width runes that
+// open it (cells.TrimMarks), one row each between the border rows,
+// centered by display width as an actor's label is in its box.
+func drawNote(g *charGrid, n model.PositionedInteraction, removed bool) {
+	left, top := px2col(n.NoteX), px2row(n.NoteY)
+	w, h := px2col(n.NoteX+n.NoteW)-left, px2row(n.NoteY+n.NoteH)-top
+	lines := strings.Split(n.Note, "\n")
+	for i := range lines {
+		lines[i] = cells.TrimMarks(lines[i])
+	}
+	st := styleSolid
+	if removed {
+		st = styleDashed
+	}
+	g.box(left, top, w, h, lines, boxFrame{Rounded: true}, st)
 }
 
 // drawMessage paints one message: a run between the two columns, dashed

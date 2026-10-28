@@ -75,6 +75,18 @@ const (
 	ActorActor                        // a stick figure with the label under it
 )
 
+// --- NotePlace ---
+
+// NotePlace enumerates where a sequence diagram note lies against its
+// actors' lifelines.
+type NotePlace int
+
+const (
+	NoteOver  NotePlace = iota // over one actor's lifeline, or across two
+	NoteLeft                   // left of one actor's lifeline
+	NoteRight                  // right of one actor's lifeline
+)
+
 // --- FragmentType ---
 
 // FragmentType enumerates the types of sequence diagram fragments.

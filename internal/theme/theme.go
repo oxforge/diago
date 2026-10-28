@@ -6,18 +6,22 @@ package theme
 // Theme is the complete visual specification for rendering a diagram. Its
 // JSON tags are the theme file's keys.
 type Theme struct {
-	Name        string            `json:"name"`        // theme name (e.g., "default", "midnight", "sketch")
-	Description string            `json:"description"` // human-readable description
-	Style       string            `json:"style"`       // "clean" or "sketch" — controls rendering behavior
-	Background  string            `json:"background"`
-	Node        NodeStyle         `json:"node"`
-	Edge        EdgeAppearance    `json:"edge"`
-	Group       GroupStyle        `json:"group"`
-	Actor       ActorStyle        `json:"actor"`      // sequence diagram actor headers and lifelines
-	Fragment    FragmentStyle     `json:"fragment"`   // sequence diagram fragment bounding boxes
-	Activation  ActivationStyle   `json:"activation"` // sequence diagram activation boxes
-	Class       ClassStyle        `json:"class"`      // class diagram record boxes
-	Colors      map[string]string `json:"colors"`     // named color palette: "red" → "#e03131", etc.
+	Name        string          `json:"name"`        // theme name (e.g., "default", "midnight", "sketch")
+	Description string          `json:"description"` // human-readable description
+	Style       string          `json:"style"`       // "clean" or "sketch" — controls rendering behavior
+	Background  string          `json:"background"`
+	Node        NodeStyle       `json:"node"`
+	Edge        EdgeAppearance  `json:"edge"`
+	Group       GroupStyle      `json:"group"`
+	Actor       ActorStyle      `json:"actor"`      // sequence diagram actor headers and lifelines
+	Fragment    FragmentStyle   `json:"fragment"`   // sequence diagram fragment bounding boxes
+	Activation  ActivationStyle `json:"activation"` // sequence diagram activation boxes
+	// Note is how a sequence diagram note is drawn. Always populated: an
+	// explicit "note" block in the theme file, else colors derived from
+	// colors.yellow (NoteStyle.orYellow).
+	Note   NoteStyle         `json:"note"`
+	Class  ClassStyle        `json:"class"`  // class diagram record boxes
+	Colors map[string]string `json:"colors"` // named color palette: "red" → "#e03131", etc.
 	// Diff holds the accent colors a diff render uses for added, changed
 	// and removed elements. Always populated: an explicit "diff" block in
 	// the theme file, else colors.green / colors.blue / colors.red.
@@ -90,6 +94,38 @@ type ActivationStyle struct {
 	Stroke      string  `json:"stroke"`
 	StrokeWidth float64 `json:"stroke_width"`
 	Width       float64 `json:"width"` // width of activation box
+}
+
+// NoteStyle is how a sequence diagram note is drawn (SQ3.6): its box's
+// fill and stroke and its text's color; the text takes the edge label
+// font otherwise.
+type NoteStyle struct {
+	Fill   string `json:"fill"`
+	Stroke string `json:"stroke"`
+	Text   string `json:"text"`
+}
+
+// orYellow is n with each color it leaves empty derived from the
+// palette's yellow on background, as an accented node's colors are
+// (DeriveColors), so a theme without a note block, or with part of one,
+// keeps working. A yellow that is no hex color derives none, and
+// validation names the palette's color.
+func (n NoteStyle) orYellow(colors map[string]string, background string) NoteStyle {
+	yellow := colors["yellow"]
+	if !colorRE.MatchString(yellow) {
+		return n
+	}
+	dc := DeriveColors(yellow, background, ElementNode)
+	if n.Fill == "" {
+		n.Fill = dc.Fill
+	}
+	if n.Stroke == "" {
+		n.Stroke = dc.Stroke
+	}
+	if n.Text == "" {
+		n.Text = dc.Text
+	}
+	return n
 }
 
 // DiffStyle is the diff palette: the stroke and text color of added,

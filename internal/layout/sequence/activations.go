@@ -9,7 +9,8 @@ import (
 // computeActivations builds activation boxes from the interaction list.
 // An actor becomes active (receives a box) when it appears as "to" of any interaction.
 // The box closes (its bottom is set) when that actor next appears as "from" of any interaction.
-// Self-messages do not create activation boxes.
+// Self-messages do not create activation boxes, and notes touch none: a box
+// open on a note's actor runs on through its row (SQ3.7).
 // inactive is index-parallel to interactions: a masked interaction (inactive[i] true)
 // keeps its row but neither opens nor closes an activation bar; a nil or shorter
 // slice means every interaction is active.
@@ -35,6 +36,10 @@ func computeActivations(
 
 		if i < len(inactive) && inactive[i] {
 			continue // masked: keeps its row, touches no bar
+		}
+
+		if it.IsNote() {
+			continue // a note touches no bar (SQ3.7)
 		}
 
 		if it.From == it.To {

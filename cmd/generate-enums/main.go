@@ -83,6 +83,14 @@ var enums = []enumDef{
 		},
 	},
 	{
+		TypeName: "NotePlace", Receiver: "p", ErrorLabel: "note place",
+		Values: []enumValue{
+			{Name: "NoteOver", Strings: []string{"over"}, Default: true},
+			{Name: "NoteLeft", Strings: []string{"left"}},
+			{Name: "NoteRight", Strings: []string{"right"}},
+		},
+	},
+	{
 		TypeName: "FragmentType", Receiver: "f", ErrorLabel: "fragment type",
 		Values: []enumValue{
 			{Name: "FragmentAlt", Strings: []string{"alt"}},

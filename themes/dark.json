@@ -54,6 +54,7 @@
     "stroke_width": 1.0,
     "width": 10
   },
+  "note": { "fill": "#3b3200", "stroke": "#fab005", "text": "#ffec99" },
   "class": {
     "member_font": { "family": "Inter", "size": 12, "weight": 400, "color": "#e0e0e0" },
     "separator_width": 1.0

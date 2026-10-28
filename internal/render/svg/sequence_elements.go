@@ -2,6 +2,7 @@ package svg
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
@@ -163,6 +164,52 @@ func fragmentTab(f model.PositionedFragment, style theme.FragmentStyle) []Elemen
 			DominantBaseline: "central",
 		},
 	}
+}
+
+// renderNote renders a note (SQ3.6): its box with the top-right corner
+// folded, model.NoteFold deep (half the box's smaller side at most), in
+// the theme's note fill and stroke and the actor stroke width, the fold
+// drawn over it, and its text block centered in the box, each line
+// centered, in the edge label font and the note's text color. The sketch
+// style draws the same outline and fold, hand-drawn.
+func renderNote(idx int, it model.PositionedInteraction, th theme.Theme, sketch bool) SVGGroup {
+	x, y, w, h := it.NoteX, it.NoteY, it.NoteW, it.NoteH
+	f := min(model.NoteFold, w/2, h/2)
+	outline := []model.Point{{X: x, Y: y}, {X: x + w - f, Y: y}, {X: x + w, Y: y + f}, {X: x + w, Y: y + h}, {X: x, Y: y + h}}
+	fold := []model.Point{{X: x + w - f, Y: y}, {X: x + w - f, Y: y + f}, {X: x + w, Y: y + f}}
+	id := fmt.Sprintf("note-%d", idx)
+	var body, flap string
+	if sketch {
+		body, flap = sketchPolygon(outline, id), sketchPolyline(fold, id+"-fold", nil)
+	} else {
+		body, flap = pathThrough(outline)+" Z", pathThrough(fold)
+	}
+	style := th.Note
+	lf := th.Edge.LabelFont
+	lf.Color = style.Text
+	return SVGGroup{
+		ID: fmt.Sprintf("interaction-%d", idx),
+		Children: []Element{
+			Path{D: body, Fill: style.Fill, Stroke: style.Stroke, StrokeWidth: th.Actor.StrokeWidth},
+			Path{D: flap, Fill: style.Fill, Stroke: style.Stroke, StrokeWidth: th.Actor.StrokeWidth},
+			blockText(x+w/2, y+h/2, it.Note, lf),
+		},
+	}
+}
+
+// pathThrough is an SVG path's d through pts: a move to the first, then a
+// line to each of the others.
+func pathThrough(pts []model.Point) string {
+	var b strings.Builder
+	for i, pt := range pts {
+		if i > 0 {
+			b.WriteString(" L ")
+		} else {
+			b.WriteString("M ")
+		}
+		b.WriteString(ff(pt.X) + " " + ff(pt.Y))
+	}
+	return b.String()
 }
 
 // renderInteraction renders a single interaction arrow with its label.

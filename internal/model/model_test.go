@@ -458,3 +458,42 @@ func TestParseActorKind(t *testing.T) {
 	assert.Equal(t, "actor", model.ActorActor.String())
 	assert.Equal(t, []string{"participant", "actor"}, model.ActorKindValues())
 }
+
+// A note's place is over by default, its zero value, so a note that names
+// no place lies over its actors (SQ3).
+func TestParseNotePlace(t *testing.T) {
+	tests := []struct {
+		input   string
+		want    model.NotePlace
+		wantErr bool
+	}{
+		{"over", model.NoteOver, false},
+		{"", model.NoteOver, false},
+		{"left", model.NoteLeft, false},
+		{"right", model.NoteRight, false},
+		{"under", model.NoteOver, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got, err := model.ParseNotePlace(tt.input)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+	var zero model.NotePlace
+	assert.Equal(t, model.NoteOver, zero)
+	assert.Equal(t, []string{"over", "left", "right"}, model.NotePlaceValues())
+}
+
+// A step with a note is a note, and a message is none; a positioned step
+// says the same.
+func TestInteraction_IsNote(t *testing.T) {
+	assert.True(t, model.Interaction{Note: "n", Actors: []string{"a"}}.IsNote())
+	assert.False(t, model.Interaction{From: "a", To: "b"}.IsNote())
+	assert.True(t, model.PositionedInteraction{Note: "n"}.IsNote())
+	assert.False(t, model.PositionedInteraction{From: "a", To: "b"}.IsNote())
+}

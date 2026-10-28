@@ -112,7 +112,8 @@ func edgeIDs(g model.Graph) []string {
 }
 
 // sequenceScreenProfile is the timeline engine's screen profile for th: its
-// fonts and its activation bar width.
+// fonts and its activation bar width, and a note gap at least that width,
+// so it stays wider than half a bar (SQ3.3).
 func sequenceScreenProfile(th theme.Theme) seqlayout.Profile {
 	p := seqlayout.ScreenProfile(seqlayout.LayoutFonts{
 		Family:        th.Actor.Font.Family,
@@ -122,6 +123,7 @@ func sequenceScreenProfile(th theme.Theme) seqlayout.Profile {
 	})
 	p.MeasureText = font.MeasureText
 	p.ActivationWidth = th.Activation.Width
+	p.NoteGap = max(p.NoteGap, p.ActivationWidth)
 	return p
 }
 

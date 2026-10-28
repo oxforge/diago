@@ -44,7 +44,17 @@ type Profile struct {
 	// FragmentGuardGap is the gap from the tab to the first guard, from
 	// the frame's left side to a later guard, and from a header row to a
 	// nested frame below it. Zero in text art.
-	FragmentGuardGap                    float64
+	FragmentGuardGap float64
+	// A note's box is its text block, measured at LabelSize, plus
+	// NotePaddingX on either side and NotePaddingY above and below
+	// (SQ3.1); in text art the padding is the border and, beside the
+	// text, a blank column. NoteGap is the gap between a left or right
+	// note and its actor's lifeline, and the least gap between a note's
+	// box and a lifeline that does not run under it (SQ3.3, SQ3.4): on
+	// screen wider than half an activation bar, so a depth-0 bar keeps
+	// clear of the box, in text two cells, so a blank column lies between
+	// a lifeline and the box.
+	NotePaddingX, NotePaddingY, NoteGap float64
 	ActivationWidth                     float64
 	TopMargin, LeftMargin, BottomMargin float64
 	NormalizeMargin                     float64
@@ -81,6 +91,9 @@ func ScreenProfile(fonts LayoutFonts) Profile {
 		FragmentTabPadY:      3,
 		FragmentTabCut:       6,
 		FragmentGuardGap:     8,
+		NotePaddingX:         10,
+		NotePaddingY:         8,
+		NoteGap:              10,
 		ActivationWidth:      10,
 		TopMargin:            20,
 		LeftMargin:           40,
@@ -114,6 +127,9 @@ func TextProfile() Profile {
 		FragmentFooterHeight:  16, // one row per closing frame, so the next message never lands on a ╚═╝ line
 		SectionLabelPadding:   16,
 		SectionTopInset:       16,
+		NotePaddingX:          16, // the border column and a blank one
+		NotePaddingY:          16, // the border row
+		NoteGap:               16,
 		ActivationWidth:       8,
 		TopMargin:             16,
 		LeftMargin:            16,

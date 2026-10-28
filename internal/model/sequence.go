@@ -23,14 +23,27 @@ type Actor struct {
 	Color string
 }
 
-// Interaction is a message between two actors.
+// Interaction is a step of the timeline: a message between two actors, or
+// a note (SQ3), a box of text over one actor's lifeline or across two, or
+// beside one. A note has Note, Actors and Place and no message field; a
+// message has From and To and no note field. Every index into
+// Interactions counts both.
 type Interaction struct {
 	From  string
 	To    string
 	Label string
 	Style InteractionStyle
 	Color string
+	// Note is a note's text, broken at "\n"; never empty for a note.
+	Note string
+	// Actors is the actors a note lies on: one for NoteLeft and
+	// NoteRight, one or two for NoteOver, in the spec's order.
+	Actors []string
+	Place  NotePlace
 }
+
+// IsNote reports whether the step is a note rather than a message.
+func (it Interaction) IsNote() bool { return it.Note != "" }
 
 // FragmentSection is one section of a sequence diagram fragment (e.g., one branch of alt).
 type FragmentSection struct {
@@ -93,6 +106,10 @@ const (
 	LifelineDash       = "6,4"
 	DashedMessageDash  = "8,4"
 	SectionDividerDash = "4,3"
+
+	// NoteFold is the size, in px, of the folded top-right corner of a
+	// note's box on screen (SQ3.6).
+	NoteFold = 8.0
 )
 
 // The stick figure an actor-kind header draws on screen (SQ4.1), in the
@@ -175,19 +192,32 @@ type PositionedActor struct {
 	Color string    `json:"color,omitempty"`
 }
 
-// PositionedInteraction is an interaction with computed arrow coordinates.
+// PositionedInteraction is a step with computed coordinates: a message's
+// arrow, or a note's box. A note (IsNote) has Note, Actors, Place and its
+// box, NoteX, NoteY, NoteW by NoteH, whose top is its Y; its From, To,
+// FromX and ToX are empty.
 type PositionedInteraction struct {
 	From       string           `json:"from"`
 	To         string           `json:"to"`
 	Label      string           `json:"label,omitempty"`
 	Style      InteractionStyle `json:"style"`
-	Y          float64          `json:"y"`     // vertical position of the arrow
+	Y          float64          `json:"y"`     // vertical position of the arrow, or a note's top
 	FromX      float64          `json:"fromX"` // start X
 	ToX        float64          `json:"toX"`   // end X
 	IsSelf     bool             `json:"isSelf,omitempty"`
 	SelfPoints []Point          `json:"selfPoints,omitempty"` // only for self-messages: the U-shaped loop waypoints
 	Color      string           `json:"color,omitempty"`
+	Note       string           `json:"note,omitempty"`
+	Actors     []string         `json:"actors,omitempty"`
+	Place      NotePlace        `json:"place,omitempty"`
+	NoteX      float64          `json:"noteX,omitempty"` // top-left of a note's box
+	NoteY      float64          `json:"noteY,omitempty"`
+	NoteW      float64          `json:"noteW,omitempty"`
+	NoteH      float64          `json:"noteH,omitempty"`
 }
+
+// IsNote reports whether the step is a note rather than a message.
+func (it PositionedInteraction) IsNote() bool { return it.Note != "" }
 
 // PositionedFragment is a fragment with computed bounding box.
 type PositionedFragment struct {

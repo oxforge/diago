@@ -85,12 +85,28 @@
       ]
     },
     "InteractionSpec": {
+      "oneOf": [
+        {
+          "required": [
+            "from",
+            "to"
+          ]
+        },
+        {
+          "required": [
+            "note",
+            "actors"
+          ]
+        }
+      ],
       "properties": {
         "from": {
-          "type": "string"
+          "type": "string",
+          "description": "A message's sender: an actor id."
         },
         "to": {
-          "type": "string"
+          "type": "string",
+          "description": "A message's receiver: an actor id, the sender's own for a self-message."
         },
         "label": {
           "type": "string",
@@ -106,14 +122,30 @@
         },
         "color": {
           "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "description": "A note's text, drawn in a box on the timeline instead of a message. A \\n starts a new line."
+        },
+        "actors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "The actors a note lies on: one or two for over (spanning both), exactly one for left and right."
+        },
+        "place": {
+          "type": "string",
+          "enum": [
+            "over",
+            "left",
+            "right"
+          ],
+          "description": "Where a note lies: over its actors' lifelines (the default), or left or right of its actor's."
         }
       },
       "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "from",
-        "to"
-      ]
+      "type": "object"
     },
     "SequenceSpec": {
       "properties": {

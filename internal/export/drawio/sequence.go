@@ -103,8 +103,8 @@ func activation(i int, act model.PositionedActivation, th theme.Theme, d *export
 // four points draws nothing, as in the SVG. A diff paints the message and
 // its label in its status and drops its accent, as the SVG does.
 func appendMessage(cells []mxCell, i int, it model.PositionedInteraction, th theme.Theme, d *export.Diff) []mxCell {
-	if it.IsSelf && len(it.SelfPoints) < 4 {
-		return cells
+	if it.IsNote() || (it.IsSelf && len(it.SelfPoints) < 4) {
+		return cells // a note is no message: the export draws none yet
 	}
 	style := "startArrow=none;endArrow=block;endFill=1;"
 	switch it.Style {

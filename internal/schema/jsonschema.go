@@ -19,6 +19,16 @@ var optionalProperties = map[string][]string{
 	"FragmentSectionSpec": {"label"},
 }
 
+// JSONSchemaExtend makes a sequence step either a message, which needs from
+// and to, or a note, which needs its text and its actors: the schema
+// requires one set of properties or the other, never both (SQ3).
+func (InteractionSpec) JSONSchemaExtend(s *jsonschema.Schema) {
+	s.OneOf = []*jsonschema.Schema{
+		{Required: []string{"from", "to"}},
+		{Required: []string{"note", "actors"}},
+	}
+}
+
 // GenerateJSONSchema generates a JSON Schema document for the given diagram type.
 // Returns the schema as indented JSON bytes.
 func GenerateJSONSchema(diagramType string) ([]byte, error) {

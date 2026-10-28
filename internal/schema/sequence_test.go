@@ -442,3 +442,65 @@ func TestParseSequence_ActorKind(t *testing.T) {
 	assert.Equal(t, "actors[1].kind", ve[0].Field)
 	assert.Equal(t, `unknown actor kind "boundary"`, ve[0].Message)
 }
+
+// SQ3: a note is a step of interactions, over one actor or two, or left or
+// right of one; place defaults to over. Its text keeps its lines.
+func TestParseSequence_Notes(t *testing.T) {
+	const actors = `"actors":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}]`
+	d, err := schema.ParseSequence([]byte(`{"type":"sequence",` + actors + `,"interactions":[
+		{"from":"a","to":"b","label":"call"},
+		{"note":"checks\nthe cache","actors":["b"]},
+		{"note":"over two","actors":["c","a"],"place":"over"},
+		{"note":"left","actors":["a"],"place":"left"},
+		{"note":"right","actors":["c"],"place":"right"}],
+		"fragments":[{"type":"opt","over":["a"],"sections":[{"label":"x","start":1,"end":2}]}]}`))
+	require.NoError(t, err)
+	require.Len(t, d.Interactions, 5, "a note counts as a step")
+	assert.False(t, d.Interactions[0].IsNote(), "a message is no note")
+	for i, want := range []model.Interaction{
+		{Note: "checks\nthe cache", Actors: []string{"b"}, Place: model.NoteOver},
+		{Note: "over two", Actors: []string{"c", "a"}, Place: model.NoteOver},
+		{Note: "left", Actors: []string{"a"}, Place: model.NoteLeft},
+		{Note: "right", Actors: []string{"c"}, Place: model.NoteRight},
+	} {
+		got := d.Interactions[i+1]
+		assert.True(t, got.IsNote(), "step %d is a note", i+1)
+		assert.Equal(t, want, got, "step %d", i+1)
+	}
+	assert.Equal(t, []string{"over", "left", "right"}, model.NotePlaceValues())
+
+	for _, tc := range []struct {
+		name, step, field, msg string
+	}{
+		{"left of two", `{"note":"n","actors":["a","b"],"place":"left"}`, "interactions[0].actors", "exactly one actor"},
+		{"right of none", `{"note":"n","actors":[],"place":"right"}`, "interactions[0].actors", "exactly one actor"},
+		{"over three", `{"note":"n","actors":["a","b","c"]}`, "interactions[0].actors", "one or two actors"},
+		{"over none", `{"note":"n"}`, "interactions[0].actors", "one or two actors"},
+		{"over one twice", `{"note":"n","actors":["a","a"]}`, "interactions[0].actors[1]", `names actor "a" twice`},
+		{"an unknown actor", `{"note":"n","actors":["a","z"]}`, "interactions[0].actors[1]", `references unknown actor id "z"`},
+		{"an unknown place", `{"note":"n","actors":["a"],"place":"under"}`, "interactions[0].place", `unknown note place "under"`},
+		{"no text", `{"actors":["a"],"place":"left"}`, "interactions[0].note", "must not be empty"},
+		{"both a message and a note", `{"from":"a","to":"b","note":"n","actors":["a"]}`, "interactions[0]", "a message (from, to) or a note (note, actors, place), not both"},
+		{"a message with a place", `{"from":"a","to":"b","place":"left"}`, "interactions[0]", "not both"},
+		{"neither", `{"label":"x"}`, "interactions[0]", "a message (from, to) or a note (note, actors, place)"},
+		{"a note with a label", `{"note":"n","actors":["a"],"label":"x"}`, "interactions[0].label", "a note takes no label"},
+		{"a note with a style", `{"note":"n","actors":["a"],"style":"dashed"}`, "interactions[0].style", "a note takes no style"},
+		{"a note with a color", `{"note":"n","actors":["a"],"color":"red"}`, "interactions[0].color", "a note takes no color"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := schema.ParseSequence([]byte(`{"type":"sequence",` + actors + `,"interactions":[` + tc.step + `]}`))
+			var ve schema.ValidationErrors
+			require.ErrorAs(t, err, &ve)
+			require.Len(t, ve, 1, "%v", ve)
+			assert.Equal(t, tc.field, ve[0].Field)
+			assert.Contains(t, ve[0].Message, tc.msg)
+		})
+	}
+
+	// The control: a message keeps its own errors on from and to.
+	_, err = schema.ParseSequence([]byte(`{"type":"sequence",` + actors + `,"interactions":[{"from":"a"}]}`))
+	var ve schema.ValidationErrors
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve, 1, "%v", ve)
+	assert.Equal(t, "interactions[0].to", ve[0].Field)
+}

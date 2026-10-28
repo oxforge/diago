@@ -154,6 +154,15 @@ func validate(th Theme) error {
 		}
 	}
 
+	// Note (explicit or derived; all three must be colors).
+	for _, c := range []struct{ field, color string }{
+		{"note.fill", th.Note.Fill}, {"note.stroke", th.Note.Stroke}, {"note.text", th.Note.Text},
+	} {
+		if err := validateColor(c.field, c.color); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 

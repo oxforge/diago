@@ -47,6 +47,7 @@ func Load(name string) (Theme, error) {
 		return Theme{}, fmt.Errorf("theme %q: invalid JSON: %w", name, err)
 	}
 	th.Diff = th.Diff.orPalette(th.Colors)
+	th.Note = th.Note.orYellow(th.Colors, th.Background)
 
 	if err := validate(th); err != nil {
 		return Theme{}, fmt.Errorf("theme %q: %w", name, err)

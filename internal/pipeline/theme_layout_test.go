@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/diff"
+	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/oxforge/diago/internal/theme"
@@ -121,6 +122,20 @@ func TestThemeActivationWidth_ReachesSequenceLayout(t *testing.T) {
 		require.NotEmpty(t, ps.Activations, name)
 		for _, a := range ps.Activations {
 			assert.Equal(t, want, a.Width, name)
+		}
+	}
+}
+
+// SQ3.3: on screen NoteGap is wider than half the theme's activation bar,
+// so a depth-0 bar keeps clear of a note beside it, whatever the bar's
+// width; the default keeps the profile's gap.
+func TestThemeActivationWidth_NoteGapClearsTheBar(t *testing.T) {
+	for _, width := range []float64{10, 16, 40} {
+		th := theme.Theme{Activation: theme.ActivationStyle{Width: width}}
+		p := sequenceScreenProfile(th)
+		assert.Greater(t, p.NoteGap, width/2, "bar width %v", width)
+		if width == 10 {
+			assert.Equal(t, seqlayout.ScreenProfile(seqlayout.LayoutFonts{}).NoteGap, p.NoteGap, "the default bar keeps the profile's gap")
 		}
 	}
 }

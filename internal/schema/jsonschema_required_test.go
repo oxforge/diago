@@ -25,7 +25,8 @@ var requiredSamples = map[string]string{
 		"ignore":["isolated-node"]}`,
 	"sequence": `{"type":"sequence","title":"T","theme":"default","activations":true,
 		"actors":[{"id":"a","label":"A","color":"red"},{"id":"b","label":"B"}],
-		"interactions":[{"from":"a","to":"b","label":"hi","style":"solid","color":"blue"},{"from":"b","to":"a","label":"ok"}],
+		"interactions":[{"from":"a","to":"b","label":"hi","style":"solid","color":"blue"},{"from":"b","to":"a","label":"ok"},
+			{"note":"n","actors":["a"],"place":"left"}],
 		"fragments":[{"type":"alt","over":["a","b"],"sections":[{"label":"yes","start":0,"end":0},{"label":"no","start":1,"end":1}]}],
 		"ignore":["vague-edge-label"]}`,
 	"class": `{"type":"class","title":"T","theme":"default","direction":"DOWN",
@@ -157,10 +158,52 @@ func errorsOn(err error, field string) []string {
 	return out
 }
 
+// requiredOf is the properties def requires of obj: those its required
+// list names, and those of each oneOf alternative whose required
+// properties obj all sets, the alternative obj is.
+func requiredOf(def, obj map[string]any) map[string]bool {
+	required := map[string]bool{}
+	reqList, _ := def["required"].([]any)
+	for _, r := range reqList {
+		required[r.(string)] = true
+	}
+	alts, _ := def["oneOf"].([]any)
+	for _, a := range alts {
+		altList, _ := a.(map[string]any)["required"].([]any)
+		all := true
+		for _, r := range altList {
+			_, present := obj[r.(string)]
+			all = all && present
+		}
+		for _, r := range altList {
+			if all {
+				required[r.(string)] = true
+			}
+		}
+	}
+	return required
+}
+
+// requiredLists is every list of required properties def holds: its own
+// and each oneOf alternative's.
+func requiredLists(def map[string]any) [][]any {
+	reqList, _ := def["required"].([]any)
+	lists := [][]any{reqList}
+	alts, _ := def["oneOf"].([]any)
+	for _, a := range alts {
+		altList, _ := a.(map[string]any)["required"].([]any)
+		lists = append(lists, altList)
+	}
+	return lists
+}
+
 // TestJSONSchema_RequiredMatchesValidation: the schema marks a property
 // required exactly when diago rejects a spec without it. Every object of a
 // sample spec loses each of its properties in turn: a required one must
-// draw a validation error on its field, an optional one none.
+// draw a validation error on its field, an optional one none. A property
+// a oneOf alternative requires is required of an object that is that
+// alternative, one setting every property it requires: a sequence step's
+// from and to for a message, its note and actors for a note.
 func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 	for _, specType := range []string{"flow", "sequence", "class"} {
 		t.Run(specType, func(t *testing.T) {
@@ -180,26 +223,22 @@ func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 			seen := map[string]bool{}
 			for _, o := range objs {
 				def := defs[o.def].(map[string]any)
-				required := map[string]bool{}
-				reqList, _ := def["required"].([]any)
-				for _, r := range reqList {
-					required[r.(string)] = true
+				obj := doc
+				for _, p := range o.path {
+					switch p := p.(type) {
+					case int:
+						obj = obj.([]any)[p]
+					case string:
+						obj = obj.(map[string]any)[p]
+					}
 				}
+				required := requiredOf(def, obj.(map[string]any))
 				var keys []string
 				for k := range def["properties"].(map[string]any) {
 					keys = append(keys, k)
 				}
 				sort.Strings(keys)
 				for _, key := range keys {
-					obj := doc
-					for _, p := range o.path {
-						switch p := p.(type) {
-						case int:
-							obj = obj.([]any)[p]
-						case string:
-							obj = obj.(map[string]any)[p]
-						}
-					}
 					if _, present := obj.(map[string]any)[key]; !present {
 						continue
 					}
@@ -214,9 +253,10 @@ func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 				}
 			}
 			for name, d := range defs {
-				reqList, _ := d.(map[string]any)["required"].([]any)
-				for _, r := range reqList {
-					assert.True(t, seen[name+"."+r.(string)], "the %s sample never sets required %s.%s", specType, name, r)
+				for _, reqList := range requiredLists(d.(map[string]any)) {
+					for _, r := range reqList {
+						assert.True(t, seen[name+"."+r.(string)], "the %s sample never sets required %s.%s", specType, name, r)
+					}
 				}
 			}
 		})

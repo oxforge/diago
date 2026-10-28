@@ -10,6 +10,7 @@ import (
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/theme"
 	"github.com/oxforge/diago/internal/theme/themetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -485,6 +486,74 @@ func TestRenderSVG_AStickFigureHeader(t *testing.T) {
 			} else {
 				assert.Equal(t, []string{"path", "text"}, shapes, "a participant keeps its sketched box")
 			}
+		})
+	}
+}
+
+// noteSequence is basicSequence with a note of two lines between its two
+// messages, over both actors.
+func noteSequence() *model.PositionedSequence {
+	seq := basicSequence()
+	note := model.PositionedInteraction{
+		Note: "checks\nthe cache", Actors: []string{"client", "server"},
+		Y: 140, NoteX: 80, NoteY: 140, NoteW: 240, NoteH: 40,
+	}
+	seq.Interactions = append(seq.Interactions[:1], note, seq.Interactions[1])
+	seq.Interactions[2].Y = 220
+	return seq
+}
+
+// SQ3.6: a note is a box with its top-right corner folded, in the theme's
+// note fill and stroke, its text block centered in it in the note's text
+// color, each line its own tspan; it draws over the lifelines, after them,
+// and takes no arrowhead marker. The sketch style draws the same parts.
+// The messages beside it, the control, keep their arrows.
+func TestRenderSVG_ANote(t *testing.T) {
+	for _, style := range []string{"clean", "sketch"} {
+		t.Run(style, func(t *testing.T) {
+			th := themetest.Default()
+			th.Style = style
+			th.Note = theme.NoteStyle{Fill: "#fff9db", Stroke: "#e8950a", Text: "#5c3c00"}
+			out := RenderSequence(noteSequence(), th)
+			root := parseSVG(t, out)
+			n, ok := root.findByID("interaction-1")
+			require.True(t, ok)
+			var kinds []string
+			for _, c := range n.Children {
+				kinds = append(kinds, c.XMLName.Local)
+			}
+			require.Equal(t, []string{"path", "path", "text"}, kinds, "the box, its fold, the text")
+			body, fold, text := n.Children[0], n.Children[1], n.Children[2]
+			assert.Equal(t, "#fff9db", body.attr("fill"))
+			assert.Equal(t, "#e8950a", body.attr("stroke"))
+			assert.Equal(t, "#e8950a", fold.attr("stroke"))
+			assert.Empty(t, body.attr("marker-end"), "a note has no arrowhead")
+			if style == "clean" {
+				f := model.NoteFold
+				assert.Equal(t, fmt.Sprintf("M 80 140 L %s 140 L 320 %s L 320 180 L 80 180 Z", ff(320-f), ff(140+f)), body.attr("d"),
+					"the box with its top-right corner cut")
+				assert.Equal(t, fmt.Sprintf("M %s 140 L %s %s L 320 %s", ff(320-f), ff(320-f), ff(140+f), ff(140+f)), fold.attr("d"),
+					"the fold")
+			}
+			assert.Equal(t, "200", text.attr("x"), "centered across the box")
+			assert.Equal(t, ff(160-font.LineHeight(th.Edge.LabelFont.Size)/2), text.attr("y"), "the block centered down the box")
+			assert.Equal(t, "middle", text.attr("text-anchor"))
+			assert.Equal(t, "#5c3c00", text.attr("fill"))
+			var lines []string
+			for _, c := range text.Children {
+				lines = append(lines, c.Content)
+			}
+			assert.Equal(t, []string{"checks", "the cache"}, lines)
+			assert.Less(t, strings.Index(out, `stroke-dasharray="`+model.LifelineDash+`"`), strings.Index(out, `id="interaction-1"`),
+				"the note drawn after the lifelines, over them")
+
+			for _, id := range []string{"interaction-0", "interaction-2"} {
+				m, ok := root.findByID(id)
+				require.True(t, ok)
+				assert.Contains(t, m.Children[0].attr("marker-end"), "url(#", "%s keeps its arrowhead", id)
+			}
+			assert.Equal(t, strings.Count(RenderSequence(basicSequence(), th), "<marker"), strings.Count(out, "<marker"),
+				"the note adds no marker")
 		})
 	}
 }

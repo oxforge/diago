@@ -5,6 +5,7 @@ package sequence
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/oxforge/diago/internal/model"
@@ -44,13 +45,14 @@ func LayoutWithOptions(diagram model.SequenceDiagram, p Profile, opts LayoutOpti
 	for i, a := range diagram.Actors {
 		actorIndex[a.ID] = i
 	}
+	notes := measureNotes(diagram.Interactions, actorIndex, p)
 	plans := planFragments(diagram.Fragments, diagram.Interactions, actorIndex, p)
 
 	// 1. Position actors.
-	posActors, centerX, maxHeaderH := layoutActors(diagram, actorIndex, plans, p)
+	posActors, centerX, maxHeaderH := layoutActors(diagram, actorIndex, plans, notes, p)
 
-	// 2. Position interactions vertically and route them.
-	posInteractions, interactionY := layoutInteractions(diagram, actorIndex, centerX, maxHeaderH, p)
+	// 2. Position the steps vertically: route the messages, place the notes.
+	posInteractions, interactionY := layoutInteractions(diagram, actorIndex, centerX, maxHeaderH, notes, p)
 
 	// 3. Compute activation boxes (if enabled).
 	var posActivations []model.PositionedActivation
@@ -59,10 +61,10 @@ func LayoutWithOptions(diagram model.SequenceDiagram, p Profile, opts LayoutOpti
 	}
 
 	// 4. Compute fragment bounds.
-	posFragments := computeFragments(plans, diagram.Interactions, interactionY, actorIndex, centerX, posActors, p)
+	posFragments := computeFragments(plans, diagram.Interactions, notes, interactionY, actorIndex, centerX, posActors, p)
 
 	// 5. End the lifelines.
-	setLineBottoms(diagram, posActors, posFragments, interactionY, maxHeaderH, p)
+	setLineBottoms(diagram, posActors, posFragments, interactionY, maxHeaderH, notes, p)
 
 	return &model.PositionedSequence{
 		Title:        diagram.Title,
@@ -79,7 +81,8 @@ type actorSize struct {
 
 // layoutActors computes the header box sizes and X-coordinates for each
 // actor: far enough apart for their boxes, the labels of their messages
-// (SQ2.2) and the fragment headers (plans). An actor-kind header is as
+// (SQ2.2), their notes (SQ3.4) and the fragment headers (plans), which
+// reach past the notes in their ranges (SQ3.5). An actor-kind header is as
 // wide as a participant's box with its label, and its own height is its
 // figure's, the gap and its label block's (SQ4); every header takes the
 // tallest one's height (SQ2.1).
@@ -87,6 +90,7 @@ func layoutActors(
 	diagram model.SequenceDiagram,
 	actorIndex map[string]int,
 	plans []fragmentPlan,
+	notes []noteSize,
 	p Profile,
 ) ([]model.PositionedActor, []float64, float64) {
 	sizes := make([]actorSize, len(diagram.Actors))
@@ -135,6 +139,9 @@ func layoutActors(
 	// lifeline.
 	selfNeed := make([]float64, len(diagram.Actors))
 	for _, it := range diagram.Interactions {
+		if it.IsNote() {
+			continue
+		}
 		if it.From == it.To {
 			i := actorIndex[it.From]
 			if need := selfMessageRight(it, 0, p) + p.ActorPaddingX; need > selfNeed[i] {
@@ -171,7 +178,7 @@ func layoutActors(
 	for _, it := range diagram.Interactions {
 		fi, ti := actorIndex[it.From], actorIndex[it.To]
 		lo, hi := min(fi, ti), max(fi, ti)
-		if hi-lo < 2 {
+		if it.IsNote() || hi-lo < 2 {
 			continue
 		}
 		if p.TextMode() {
@@ -188,11 +195,13 @@ func layoutActors(
 		}
 	}
 
+	spaceForNotes(diagram.Interactions, notes, actorIndex, centerX, p)
+
 	boxW := make([]float64, len(sizes))
 	for i, sz := range sizes {
 		boxW[i] = sz.w
 	}
-	spaceForFragmentHeaders(plans, diagram.Interactions, actorIndex, boxW, centerX, p)
+	spaceForFragmentHeaders(plans, diagram.Interactions, notes, actorIndex, boxW, centerX, p)
 
 	actorBoxY := p.TopMargin
 	posActors := make([]model.PositionedActor, len(diagram.Actors))
@@ -217,12 +226,16 @@ func layoutActors(
 	return posActors, centerX, maxHeaderH
 }
 
-// layoutInteractions computes the vertical positions and point coordinates for interactions.
+// layoutInteractions computes the vertical positions of the steps and
+// the point coordinates of the messages, and places the notes (SQ3.2,
+// SQ3.3): a note's box takes its own row, its top at its step's Y, and the
+// next step lies InteractionSpacingY below the note's bottom.
 func layoutInteractions(
 	diagram model.SequenceDiagram,
 	actorIndex map[string]int,
 	centerX []float64,
 	maxHeaderH float64,
+	notes []noteSize,
 	p Profile,
 ) ([]model.PositionedInteraction, []float64) {
 	// fragmentSectionStarts counts the sections that start at each
@@ -257,14 +270,17 @@ func layoutInteractions(
 	interactionY := make([]float64, len(diagram.Interactions))
 	currentY := firstInteractionY
 	for i, it := range diagram.Interactions {
-		above, below := labelReach(it.Label, p)
+		above, below := stepReach(it, p)
 		currentY += float64(fragmentSectionStarts[i]) * p.FragmentHeaderHeight
 		currentY += guardRooms[i]
 		currentY += above
 		interactionY[i] = currentY
-		if it.From == it.To {
+		switch {
+		case it.IsNote():
+			currentY += noteDepth(notes[i], p) + p.InteractionSpacingY
+		case it.From == it.To:
 			currentY += p.SelfLoopHeight + p.InteractionSpacingY
-		} else {
+		default:
 			currentY += p.InteractionSpacingY
 		}
 		currentY += below
@@ -274,6 +290,20 @@ func layoutInteractions(
 	posInteractions := make([]model.PositionedInteraction, len(diagram.Interactions))
 	for i, it := range diagram.Interactions {
 		y := interactionY[i]
+		if it.IsNote() {
+			x0, x1 := noteBox(it, notes[i], actorIndex, centerX, p)
+			posInteractions[i] = model.PositionedInteraction{
+				Y:      y,
+				Note:   it.Note,
+				Actors: slices.Clone(it.Actors),
+				Place:  it.Place,
+				NoteX:  x0,
+				NoteY:  y,
+				NoteW:  x1 - x0,
+				NoteH:  notes[i].h,
+			}
+			continue
+		}
 		fromIdx := actorIndex[it.From]
 		toIdx := actorIndex[it.To]
 		fromX := centerX[fromIdx]
@@ -312,28 +342,33 @@ func layoutInteractions(
 }
 
 // setLineBottoms ends every lifeline BottomMargin below the lowest of the
-// last message (its loop's bottom for a self-message, and the reach of its
-// label block below a one-line label's; the first message row when there
-// is none) and every fragment's frame.
+// last step (its loop's bottom for a self-message, the note's bottom for a
+// note, and the reach of a message's label block below a one-line
+// label's; the first step's row when there is none) and every fragment's
+// frame.
 func setLineBottoms(
 	diagram model.SequenceDiagram,
 	posActors []model.PositionedActor,
 	posFragments []model.PositionedFragment,
 	interactionY []float64,
 	maxHeaderH float64,
+	notes []noteSize,
 	p Profile,
 ) {
 	firstInteractionY := p.TopMargin + maxHeaderH + p.InteractionSpacingY
 	maxY := firstInteractionY
-	if len(interactionY) > 0 {
-		last := interactionY[len(interactionY)-1]
-		lastIt := diagram.Interactions[len(diagram.Interactions)-1]
-		if lastIt.From == lastIt.To {
+	if n := len(interactionY); n > 0 {
+		last := interactionY[n-1]
+		lastIt := diagram.Interactions[n-1]
+		switch {
+		case lastIt.IsNote():
+			maxY = last + noteDepth(notes[n-1], p)
+		case lastIt.From == lastIt.To:
 			maxY = last + p.SelfLoopHeight
-		} else {
+		default:
 			maxY = last
 		}
-		_, below := labelReach(lastIt.Label, p)
+		_, below := stepReach(lastIt, p)
 		maxY += below
 	}
 

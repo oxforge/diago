@@ -8,7 +8,7 @@ import (
 
 // NormalizeSequenceWithProfile shifts all sequence diagram elements so that
 // the content starts at (margin, margin), ensuring equal margins on all
-// sides.
+// sides. The content takes every note's box, so none is clipped (SQ3.4).
 func NormalizeSequenceWithProfile(ps *model.PositionedSequence, p Profile) {
 	margin := p.NormalizeMargin
 
@@ -32,6 +32,12 @@ func NormalizeSequenceWithProfile(ps *model.PositionedSequence, p Profile) {
 				maxX = max(maxX, pt.X)
 			}
 		}
+		if it.IsNote() {
+			minX = min(minX, it.NoteX)
+			minY = min(minY, it.NoteY)
+			maxX = max(maxX, it.NoteX+it.NoteW)
+			maxY = max(maxY, it.NoteY+it.NoteH)
+		}
 	}
 	for _, f := range ps.Fragments {
 		minX = min(minX, f.X)
@@ -46,7 +52,7 @@ func NormalizeSequenceWithProfile(ps *model.PositionedSequence, p Profile) {
 
 	// Include interaction label extents in bounds.
 	for _, it := range ps.Interactions {
-		if it.Label == "" {
+		if it.Label == "" || it.IsNote() {
 			continue
 		}
 		lw, _ := p.MeasureText(it.Label, p.Fonts.LabelSize, p.Fonts.Family)
@@ -88,9 +94,14 @@ func NormalizeSequenceWithProfile(ps *model.PositionedSequence, p Profile) {
 		ps.Actors[i].LineBottom += dy
 	}
 
-	// Shift interactions.
+	// Shift interactions: a message's arrow and loop, a note's box.
 	for i := range ps.Interactions {
 		ps.Interactions[i].Y += dy
+		if ps.Interactions[i].IsNote() {
+			ps.Interactions[i].NoteX += dx
+			ps.Interactions[i].NoteY += dy
+			continue
+		}
 		ps.Interactions[i].FromX += dx
 		ps.Interactions[i].ToX += dx
 		for j := range ps.Interactions[i].SelfPoints {
