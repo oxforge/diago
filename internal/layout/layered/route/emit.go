@@ -119,7 +119,8 @@ func (r *router) vertexLoop(lj loopJog) []model.Point {
 }
 
 // Simplify drops repeated points and the middle point of three collinear
-// ones.
+// ones. A run that doubles back onto the point it started from collapses
+// into that point, so no two consecutive points are equal.
 func Simplify(pts []model.Point) []model.Point {
 	var out []model.Point
 	for _, p := range pts {
@@ -130,6 +131,9 @@ func Simplify(pts []model.Point) []model.Point {
 			a, b := out[n-2], out[n-1]
 			if (a.X == b.X && b.X == p.X) || (a.Y == b.Y && b.Y == p.Y) {
 				out[n-1] = p
+				if p == a {
+					out = out[:n-1]
+				}
 				continue
 			}
 		}
