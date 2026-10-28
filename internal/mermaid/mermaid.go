@@ -88,10 +88,16 @@ func stripComment(r string) string {
 	return r
 }
 
-// splitLines strips a leading UTF-8 BOM, splits src on "\n", trims a
-// trailing "\r", strips comments and trims whitespace.
+// rawLines strips a leading UTF-8 BOM and splits src on "\n"; a line
+// keeps its "\r", comment and whitespace.
+func rawLines(src []byte) []string {
+	return strings.Split(strings.TrimPrefix(string(src), "\ufeff"), "\n")
+}
+
+// splitLines splits src with rawLines, trims a trailing "\r", strips
+// comments and trims whitespace.
 func splitLines(src []byte) []line {
-	raw := strings.Split(strings.TrimPrefix(string(src), "\ufeff"), "\n")
+	raw := rawLines(src)
 	out := make([]line, len(raw))
 	for i, r := range raw {
 		r = strings.TrimSuffix(r, "\r")
@@ -121,7 +127,7 @@ var initDirectiveRE = regexp.MustCompile(`(?i)^%%\{\s*init(?:ialize)?\s*:`)
 // no diago meaning; splitLines drops it as the comment it starts with.
 func initReports(src []byte) []Report {
 	var out []Report
-	for i, r := range strings.Split(strings.TrimPrefix(string(src), "\ufeff"), "\n") {
+	for i, r := range rawLines(src) {
 		if initDirectiveRE.MatchString(strings.TrimSpace(r)) {
 			out = append(out, Report{Line: i + 1, Message: "init directive ignored"})
 		}

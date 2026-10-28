@@ -128,40 +128,39 @@ func TestFlowchart_Edges(t *testing.T) {
 }
 
 func TestFlowchart_EdgeIDs(t *testing.T) {
-	id := func(s string) *string { return &s }
 
 	// an id before the arrow, in each arrow form, becomes the edge's id
 	spec, reports := parseFlow(t, "flowchart LR\n  a e1@--> b\n  b e-2@-->|yes| c\n  c e3@-- no --> d\n  d e4@==> e\n  e e5@-.- f\n  f e6@<--> g\n  g --> a")
 	assert.Equal(t, []schema.EdgeSpec{
-		{ID: id("e1"), From: "a", To: "b"},
-		{ID: id("e-2"), From: "b", To: "c", Label: "yes"},
-		{ID: id("e3"), From: "c", To: "d", Label: "no"},
-		{ID: id("e4"), From: "d", To: "e", Style: "thick"},
-		{ID: id("e5"), From: "e", To: "f", Style: "dotted", Direction: "none"},
-		{ID: id("e6"), From: "f", To: "g", Direction: "both"},
+		{ID: strp("e1"), From: "a", To: "b"},
+		{ID: strp("e-2"), From: "b", To: "c", Label: "yes"},
+		{ID: strp("e3"), From: "c", To: "d", Label: "no"},
+		{ID: strp("e4"), From: "d", To: "e", Style: "thick"},
+		{ID: strp("e5"), From: "e", To: "f", Style: "dotted", Direction: "none"},
+		{ID: strp("e6"), From: "f", To: "g", Direction: "both"},
 		edge("g", "a"),
 	}, spec.Edges)
 	assert.Empty(t, reports)
 
 	// each hop of a chain takes its own id; without spaces around the arrow too
 	spec, _ = parseFlow(t, "graph TD\n  a e1@--> b --> c e3@-->d\n")
-	assert.Equal(t, []schema.EdgeSpec{{ID: id("e1"), From: "a", To: "b"}, edge("b", "c"), {ID: id("e3"), From: "c", To: "d"}}, spec.Edges)
+	assert.Equal(t, []schema.EdgeSpec{{ID: strp("e1"), From: "a", To: "b"}, edge("b", "c"), {ID: strp("e3"), From: "c", To: "d"}}, spec.Edges)
 
 	// on a fan-out, the id goes to the edge from the last source to the
 	// first target, as Mermaid gives it; the others have none
 	spec, _ = parseFlow(t, "graph TD\n  a & b e1@--> c & d\n")
-	assert.Equal(t, []schema.EdgeSpec{edge("a", "c"), edge("a", "d"), {ID: id("e1"), From: "b", To: "c"}, edge("b", "d")}, spec.Edges)
+	assert.Equal(t, []schema.EdgeSpec{edge("a", "c"), edge("a", "d"), {ID: strp("e1"), From: "b", To: "c"}, edge("b", "d")}, spec.Edges)
 
 	// a repeated id stays with its first edge; the later one has none, as
 	// in Mermaid, and the importer says so
 	spec, reports = parseFlow(t, "graph TD\n  a e1@--> b\n  b e1@--> c\n")
-	assert.Equal(t, []schema.EdgeSpec{{ID: id("e1"), From: "a", To: "b"}, edge("b", "c")}, spec.Edges)
+	assert.Equal(t, []schema.EdgeSpec{{ID: strp("e1"), From: "a", To: "b"}, edge("b", "c")}, spec.Edges)
 	assert.Equal(t, []Report{{Line: 3, Message: `edge id "e1" already used on line 2, b->c imported without one`}}, reports)
 
 	// an edge's properties (animation, curve) have no diago meaning: dropped
 	// with a report, the edge kept
 	spec, reports = parseFlow(t, "graph TD\n  a e1@--> b\n  e1@{ animate: true }\n  e1@{ curve: linear };\n")
-	assert.Equal(t, []schema.EdgeSpec{{ID: id("e1"), From: "a", To: "b"}}, spec.Edges)
+	assert.Equal(t, []schema.EdgeSpec{{ID: strp("e1"), From: "a", To: "b"}}, spec.Edges)
 	assert.Equal(t, []Report{
 		{Line: 3, Message: `properties of edge "e1" ignored, diago draws no edge animation or curve`},
 		{Line: 4, Message: `properties of edge "e1" ignored, diago draws no edge animation or curve`},
@@ -261,9 +260,8 @@ func TestFlowchart_Errors(t *testing.T) {
 // An @ inside a node's label is not an edge id: only an id shaped like a
 // node id, right before the arrow, is one.
 func TestFlowchart_AnAtSignInALabelIsNotAnEdgeID(t *testing.T) {
-	id := func(s string) *string { return &s }
 	spec, reports := parseFlow(t, "flowchart LR\n  a-->d[me@x.org]\n  b e1@--> c")
-	assert.Equal(t, []schema.EdgeSpec{edge("a", "d"), {ID: id("e1"), From: "b", To: "c"}}, spec.Edges)
+	assert.Equal(t, []schema.EdgeSpec{edge("a", "d"), {ID: strp("e1"), From: "b", To: "c"}}, spec.Edges)
 	labels := map[string]string{}
 	for _, n := range spec.Nodes {
 		labels[n.ID] = n.Label
@@ -293,7 +291,6 @@ func reportsOn(msg string, lines ...int) []Report {
 // asks for a longer rank span, which diago has no form for: each long link
 // reports it once.
 func TestFlowchart_LongLinks(t *testing.T) {
-	id := func(s string) *string { return &s }
 	spec, reports := parseFlow(t, example(t, "long-link.mmd"))
 	assert.Equal(t, []schema.EdgeSpec{edge("a", "b")}, spec.Edges)
 	assert.Equal(t, reportsOn("link length not kept", 2), reports)
@@ -308,7 +305,7 @@ func TestFlowchart_LongLinks(t *testing.T) {
 		{From: "f", To: "g", Style: "thick", Direction: "none"},
 		{From: "g", To: "h", Direction: "both"},
 		{From: "h", To: "i", Label: "far"},
-		{ID: id("e1"), From: "i", To: "j"},
+		{ID: strp("e1"), From: "i", To: "j"},
 		edge("j", "k"),
 	}, spec.Edges)
 	assert.Equal(t, reportsOn("link length not kept", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), reports)
@@ -328,7 +325,6 @@ func TestFlowchart_LongLinks(t *testing.T) {
 // headed: "-- t -->", "-- t ---", "-. t .->", "-. t .-", "== t ==>" and
 // "== t ===". The translation is exact: no report.
 func TestFlowchart_TextInLinks(t *testing.T) {
-	id := func(s string) *string { return &s }
 	for _, c := range []struct{ file, style string }{
 		{"dotted-text-link.mmd", "dotted"},
 		{"thick-text-link.mmd", "thick"},
@@ -347,9 +343,21 @@ func TestFlowchart_TextInLinks(t *testing.T) {
 		{From: "e", To: "f", Label: "hot", Style: "thick"},
 		{From: "f", To: "g", Label: "hot path", Style: "thick", Direction: "none"},
 		{From: "g", To: "h", Label: "v1.2", Style: "dotted"},
-		{ID: id("e1"), From: "h", To: "i", Label: "id", Style: "thick"},
+		{ID: strp("e1"), From: "h", To: "i", Label: "id", Style: "thick"},
 		{From: "i", To: "j", Label: "tight"},
 		{From: "j", To: "k", Label: "a=b", Style: "thick"},
+	}, spec.Edges)
+	assert.Empty(t, reports)
+
+	// quoted text is unquoted, a closing link inside the quotes is text;
+	// only a whole quoted text loses its quotes
+	spec, reports = parseFlow(t, "graph TD\n  a -- \"yes, go\" --> b\n  b -. \"maybe\" .-> c\n  c == \"hot\" ==> d\n  d -- \"x --> y\" --> e\n  e -- \"q\" r --> f\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "a", To: "b", Label: "yes, go"},
+		{From: "b", To: "c", Label: "maybe", Style: "dotted"},
+		{From: "c", To: "d", Label: "hot", Style: "thick"},
+		{From: "d", To: "e", Label: "x --> y"},
+		{From: "e", To: "f", Label: `"q" r`},
 	}, spec.Edges)
 	assert.Empty(t, reports)
 
@@ -460,7 +468,6 @@ func TestFlowchart_QuotedSubgraphIdIsUnique(t *testing.T) {
 
 // Node and subgraph ids take Unicode letters and digits, as diago ids do.
 func TestFlowchart_UnicodeIds(t *testing.T) {
-	id := func(s string) *string { return &s }
 	spec, reports := parseFlow(t, example(t, "unicode-id.mmd"))
 	assert.Equal(t, []schema.NodeSpec{node("é", "é", ""), node("b", "b", "")}, spec.Nodes)
 	assert.Equal(t, []schema.EdgeSpec{edge("é", "b")}, spec.Edges)
@@ -469,7 +476,7 @@ func TestFlowchart_UnicodeIds(t *testing.T) {
 	spec, reports = parseFlow(t, "flowchart LR\n  数据[Data store] --> 服务-一\n  Ωmega_٣ e边@--> ü.ber\n  classé --> 数据\n  subgraph 区域[Zone]\n    数据\n  end\n")
 	assert.Equal(t, []schema.NodeSpec{node("数据", "Data store", ""), node("服务-一", "服务-一", ""),
 		node("Ωmega_٣", "Ωmega_٣", ""), node("ü.ber", "ü.ber", ""), node("classé", "classé", "")}, spec.Nodes)
-	assert.Equal(t, []schema.EdgeSpec{edge("数据", "服务-一"), {ID: id("e边"), From: "Ωmega_٣", To: "ü.ber"}, edge("classé", "数据")}, spec.Edges)
+	assert.Equal(t, []schema.EdgeSpec{edge("数据", "服务-一"), {ID: strp("e边"), From: "Ωmega_٣", To: "ü.ber"}, edge("classé", "数据")}, spec.Edges)
 	assert.Equal(t, []schema.GroupSpec{{ID: "区域", Label: "Zone", Contains: []string{"数据"}}}, spec.Groups)
 	assert.Empty(t, reports)
 }
@@ -512,6 +519,14 @@ func TestFlowchart_UnknownLinkIsNamed(t *testing.T) {
 		{"a & b ~~~ c & d", "~~~"},
 		{"a --x b --> c", "--x"},
 		{"a -- t --x b", "-- t --x"},
+		{"a -- t --x b --> c", "-- t --x"},
+		{"a -- t --o b --> c", "-- t --o"},
+		{"a == t ==x b ==> c", "== t ==x"},
+		{"a == t ==o b ==> c", "== t ==o"},
+		{"a -- t ---x b", "-- t ---x"},
+		{"a -. t .-x b", "-. t .-x"},
+		{"a -. t .-x b -.-> c", "-. t .-x"},
+		{"p-.q[L] -- see --> r", "-."},
 		{"a -- t ==> b", "-- t ==>"},
 		{"a <-- t --> b", "<-- t -->"},
 		{"a -.-x b", "-.-x"},
@@ -535,6 +550,8 @@ func TestFlowchart_UnknownLinkIsNamed(t *testing.T) {
 		{"a ~~~", `expected an arrow near "~~~"`},
 		{"a ~~~ b c", `expected an arrow near "~~~ b c"`},
 		{"a --x --> b", `expected an arrow near "--x --> b"`},
+		{"a -. t .-x --> b", `expected an arrow near "-. t .-x --> b"`},
+		{"a -- t --x", `expected an arrow near "-- t --x"`},
 		{"a -- text b", `expected an arrow near "-- text b"`},
 		{"a b", `expected an arrow near "b"`},
 	} {
@@ -542,4 +559,26 @@ func TestFlowchart_UnknownLinkIsNamed(t *testing.T) {
 		assert.Equal(t, 2, pe.Line, c.src)
 		assert.Equal(t, c.msg, pe.Message, c.src)
 	}
+}
+
+// A dotted link written against its ends, as Mermaid's own docs write it
+// ("A-.->B"), splits from the ids: "-" continues an id only before a
+// character other than ">", "-" and ".", Mermaid's rule, so "a-b", "a.b"
+// and "a.-b" stay whole.
+func TestFlowchart_UnspacedDottedLinks(t *testing.T) {
+	spec, reports := parseFlow(t, "flowchart LR\n  A-.->B\n  B-..->C\n  C-. text .->D\n  D-.text.->E\n  E-.-F\n  a-b.c-->x.-y\n")
+	assert.Equal(t, []schema.EdgeSpec{
+		{From: "A", To: "B", Style: "dotted"},
+		{From: "B", To: "C", Style: "dotted"},
+		{From: "C", To: "D", Label: "text", Style: "dotted"},
+		{From: "D", To: "E", Label: "text", Style: "dotted"},
+		{From: "E", To: "F", Style: "dotted", Direction: "none"},
+		edge("a-b.c", "x.-y"),
+	}, spec.Edges)
+	var ids []string
+	for _, n := range spec.Nodes {
+		ids = append(ids, n.ID)
+	}
+	assert.Equal(t, []string{"A", "B", "C", "D", "E", "F", "a-b.c", "x.-y"}, ids)
+	assert.Equal(t, reportsOn("link length not kept", 3), reports)
 }

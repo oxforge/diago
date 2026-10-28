@@ -173,6 +173,9 @@ func TestParse_TheSpecKeepsAngleBracketsAndAmpersands(t *testing.T) {
 	assert.NotContains(t, string(res.JSON), `\u00`)
 }
 
+// strp returns a pointer to s, for an optional id field.
+func strp(s string) *string { return &s }
+
 // example reads a Mermaid source of testdata/.
 func example(t *testing.T, name string) string {
 	t.Helper()

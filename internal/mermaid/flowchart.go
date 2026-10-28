@@ -13,9 +13,11 @@ import (
 func init() { dialects[KindFlowchart] = parseFlowchart }
 
 // flowID is a node or subgraph id: Unicode letters and digits, "_" and
-// ".", with "-" allowed only between two such runs, so "a-->b" splits as
-// id "a" plus the link "-->".
-const flowID = `[` + idChar + `.]+(?:-[` + idChar + `.]+)*`
+// ".", with a "-" continuing it only before a letter, a digit or "_".
+// That is Mermaid's rule (a "-" before ">", "-" or "." starts a link), so
+// "a-->b" and "A-.->B" split as id, link, id, and "a-b" and "a.-b" stay
+// whole.
+const flowID = `[` + idChar + `.]+(?:-[` + idChar + `][` + idChar + `.]*)*`
 
 const quotedLabel = `"[^"]*"`
 
@@ -35,22 +37,25 @@ var (
 	// Submatch 1 is the link.
 	flowEndedLinkRE = regexp.MustCompile(`^([xo<]?(?:-{2,}|={2,}|-?\.+-)[xo])[\s|]`)
 	// flowTextLinkREs hold text inside a link, "-- t -->", "== t ===",
-	// "-. t .->", each line style closed by a link of its own style, at
-	// any length. Submatch 1 is the text, 2 the closing link.
+	// "-. t .->": the text ends at the first link of its line style, at any
+	// length and with any end Mermaid's lexer closes it on, a cross or
+	// circle end included ("-- t --x"); a quoted text holds a closing link
+	// as text. Submatch 1 is the text, 2 the closing link.
 	flowTextLinkREs = []*regexp.Regexp{
-		regexp.MustCompile(`^--\s*(.+?)\s*(-{2,}>|-{3,})\s*`),
-		regexp.MustCompile(`^==\s*(.+?)\s*(={2,}>|={3,})\s*`),
-		regexp.MustCompile(`^-\.\s*(.+?)\s*(-?\.+->|-?\.+-)\s*`),
+		regexp.MustCompile(`^--\s*(` + quotedLabel + `|.+?)\s*(-{2,}[-xo>])\s*`),
+		regexp.MustCompile(`^==\s*(` + quotedLabel + `|.+?)\s*(={2,}[=xo>])\s*`),
+		regexp.MustCompile(`^-\.\s*(` + quotedLabel + `|.+?)\s*(-?\.+-[xo>]?)\s*`),
 	}
 	// flowOtherLinkRE is a link Mermaid reads where flowLinkRE matches
 	// nothing, before it tries text inside a link: "~~~", a cross or
 	// circle end ("--x", "o--o"), "<" with no head or on a thick or dotted
 	// line, a dotted link opening on ".". diago has no form for any.
 	flowOtherLinkRE = regexp.MustCompile(`^(?:~{3,}|[xo<]?-{2,}[-xo>]|[xo<]?={2,}[=xo>]|[xo<]?-?\.+-[xo>]?)`)
-	// flowOtherTextLinkRE is text inside a link that opens or closes on a
-	// link diago has no form for, or closes in another style ("-- t --x",
-	// "<-- t -->", "-- t ==>").
-	flowOtherTextLinkRE = regexp.MustCompile(`^[xo<]?(?:--|==|-\.)\s*.+?\s+[xo<]?[-=.~]{2,}[xo>]?`)
+	// flowOtherTextLinkRE is text inside a link that opens on a link diago
+	// has no form for or closes in another style ("<-- t -->", "-- t ==>"),
+	// spaced as Mermaid writes it, so an id split before "-." ("p-.q") is
+	// not read as one.
+	flowOtherTextLinkRE = regexp.MustCompile(`^[xo<]?(?:--|==|-\.)\s+.+?\s+[xo<]?[-=.~]{2,}[xo>]?`)
 	// flowLinkCharsRE is any other run of link characters ("=>", "->").
 	flowLinkCharsRE = regexp.MustCompile(`^[xo<]?[-=.~]+[xo>]?`)
 	flowPipeTextRE  = regexp.MustCompile(`^\|[^|]*\|\s*`)
@@ -134,10 +139,10 @@ func readLink(tok, label string) flowLink {
 }
 
 // link reads the link at the head of s, returning it and the text after
-// it: a plain link with an optional "|text|", or text inside a link. A
-// link it has no translation for that sits between two node references
-// fails naming it; anything else fails with the generic message near
-// stmt, the rest of the statement.
+// it: a plain link with an optional "|text|", or text inside a link,
+// unquoted. A link it has no translation for that sits between two node
+// references fails naming it; anything else fails with the generic message
+// near stmt, the rest of the statement.
 func link(s, stmt string, n int) (flowLink, string, error) {
 	if m := flowEndedLinkRE.FindStringSubmatch(s); m != nil && betweenNodes(s[len(m[1]):]) {
 		return flowLink{}, "", perr(n, "unsupported link %q", m[1])
@@ -150,11 +155,21 @@ func link(s, stmt string, n int) (flowLink, string, error) {
 	unknown := []string{flowOtherLinkRE.FindString(s)}
 	if unknown[0] == "" {
 		for _, re := range flowTextLinkREs {
-			if m := re.FindStringSubmatch(s); m != nil {
-				return readLink(m[2], strings.TrimSpace(m[1])), s[len(m[0]):], nil
+			m := re.FindStringSubmatchIndex(s)
+			if m == nil {
+				continue
 			}
+			closer := s[m[4]:m[5]]
+			if !strings.ContainsAny(closer[len(closer)-1:], "xo") {
+				return readLink(closer, unquote(s[m[2]:m[3]])), s[m[1]:], nil
+			}
+			// a cross or circle end: Mermaid closed the text there
+			unknown = []string{s[:m[5]]}
+			break
 		}
-		unknown = []string{flowOtherTextLinkRE.FindString(s), flowLinkCharsRE.FindString(s)}
+		if unknown[0] == "" {
+			unknown = []string{flowOtherTextLinkRE.FindString(s), flowLinkCharsRE.FindString(s)}
+		}
 	}
 	for _, tok := range unknown {
 		if tok != "" && betweenNodes(s[len(tok):]) {
