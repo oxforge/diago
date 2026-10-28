@@ -11,20 +11,20 @@ import (
 
 // SequenceSpec is the JSON-tagged input struct for sequence diagram specs.
 type SequenceSpec struct {
-	Type         string            `json:"type"`
+	Type         string            `json:"type" jsonschema:"minLength=1"`
 	Title        string            `json:"title,omitempty" jsonschema:"description=Diagram title\\, rendered as a band above the diagram. A \\n starts a new line."`
-	Actors       []ActorSpec       `json:"actors"`
+	Actors       []ActorSpec       `json:"actors" jsonschema:"minItems=1"`
 	Interactions []InteractionSpec `json:"interactions"`
 	Fragments    []FragmentSpec    `json:"fragments,omitempty"`
 	Activations  *bool             `json:"activations,omitempty"` // default true
 	Theme        string            `json:"theme,omitempty" jsonschema:"enum=default,enum=dark,enum=midnight,enum=sketch,description=Theme the render uses unless the -theme flag overrides it. Defaults to the default theme."`
-	Ignore       []string          `json:"ignore,omitempty" jsonschema:"description=Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."`
+	Ignore       []string          `json:"ignore,omitempty" jsonschema:"minLength=1,description=Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."`
 }
 
 // ActorSpec is the JSON representation of a sequence diagram actor.
 type ActorSpec struct {
-	ID    string `json:"id"`
-	Label string `json:"label" jsonschema:"description=Text shown in the actor's header (its box\\, or under its figure). A \\n starts a new line."`
+	ID    string `json:"id" jsonschema:"minLength=1"`
+	Label string `json:"label" jsonschema:"minLength=1,description=Text shown in the actor's header (its box\\, or under its figure). A \\n starts a new line."`
 	Kind  string `json:"kind,omitempty" jsonschema:"enum=participant,enum=actor,description=How the header is drawn: participant (the default) a box with the label in it; actor a stick figure with the label under it."`
 	Color string `json:"color,omitempty"`
 }
@@ -43,15 +43,15 @@ type InteractionSpec struct {
 	Deactivate bool   `json:"deactivate,omitempty" jsonschema:"description=Deactivates the message's sender at this message\\, closing the innermost bar open on it\\, before activate opens one. The sender must be active."`
 	Note       string `json:"note,omitempty" jsonschema:"description=A note's text\\, drawn in a box on the timeline instead of a message. A \\n starts a new line."`
 	// Actors is the actors a note lies on.
-	Actors []string `json:"actors,omitempty" jsonschema:"description=The actors a note lies on: one or two for over (spanning both)\\, exactly one for left and right."`
+	Actors []string `json:"actors,omitempty" jsonschema:"minItems=1,minLength=1,description=The actors a note lies on: one or two for over (spanning both)\\, exactly one for left and right."`
 	Place  string   `json:"place,omitempty" jsonschema:"enum=over,enum=left,enum=right,description=Where a note lies: over its actors' lifelines (the default)\\, or left or right of its actor's."`
 }
 
 // FragmentSpec is the JSON representation of a sequence diagram fragment.
 type FragmentSpec struct {
 	Type     string                `json:"type" jsonschema:"enum=alt,enum=opt,enum=loop,enum=par,enum=break"`
-	Over     []string              `json:"over"`
-	Sections []FragmentSectionSpec `json:"sections"`
+	Over     []string              `json:"over" jsonschema:"minItems=1,minLength=1"`
+	Sections []FragmentSectionSpec `json:"sections" jsonschema:"minItems=1"`
 }
 
 // FragmentSectionSpec is the JSON representation of one section within a fragment.

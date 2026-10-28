@@ -93,7 +93,7 @@ func walkUnknown(v any, t reflect.Type, path string, top bool, removed map[strin
 				}
 			}
 			msg := fmt.Sprintf("unknown key %q is ignored", k)
-			if s := suggest(k, known.names); s != "" {
+			if s := suggest(k, absentNames(known.names, obj)); s != "" {
 				msg += fmt.Sprintf("; did you mean %q?", s)
 			}
 			*out = append(*out, Advisory{Rule: RuleUnknownField, Field: joinPath(path, k), Message: msg})
@@ -114,6 +114,23 @@ func joinPath(path, key string) string {
 		return key
 	}
 	return path + "." + key
+}
+
+// absentNames returns the declared names obj does not already hold, keys
+// compared case-insensitively as encoding/json matches them: following a
+// suggestion must never duplicate a key.
+func absentNames(names []string, obj map[string]any) []string {
+	held := make(map[string]bool, len(obj))
+	for k := range obj {
+		held[strings.ToLower(k)] = true
+	}
+	var out []string
+	for _, n := range names {
+		if !held[strings.ToLower(n)] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // suggest returns the declared key closest to key within

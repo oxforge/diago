@@ -6,10 +6,12 @@
     "ActorSpec": {
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "description": "Text shown in the actor's header (its box, or under its figure). A \\n starts a new line."
         },
         "kind": {
@@ -65,15 +67,18 @@
         },
         "over": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "sections": {
           "items": {
             "$ref": "#/$defs/FragmentSectionSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         }
       },
       "additionalProperties": false,
@@ -92,6 +97,7 @@
               {
                 "properties": {
                   "note": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -100,6 +106,11 @@
                 ]
               },
               {
+                "properties": {
+                  "actors": {
+                    "type": "array"
+                  }
+                },
                 "required": [
                   "actors"
                 ]
@@ -107,6 +118,7 @@
               {
                 "properties": {
                   "place": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -115,6 +127,16 @@
                 ]
               }
             ]
+          },
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "to": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "required": [
             "from",
@@ -127,6 +149,7 @@
               {
                 "properties": {
                   "from": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -137,6 +160,7 @@
               {
                 "properties": {
                   "to": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -147,6 +171,7 @@
               {
                 "properties": {
                   "label": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -157,6 +182,7 @@
               {
                 "properties": {
                   "style": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -167,6 +193,7 @@
               {
                 "properties": {
                   "color": {
+                    "type": "string",
                     "minLength": 1
                   }
                 },
@@ -177,6 +204,7 @@
               {
                 "properties": {
                   "activate": {
+                    "type": "boolean",
                     "const": true
                   }
                 },
@@ -187,6 +215,7 @@
               {
                 "properties": {
                   "deactivate": {
+                    "type": "boolean",
                     "const": true
                   }
                 },
@@ -195,6 +224,15 @@
                 ]
               }
             ]
+          },
+          "properties": {
+            "note": {
+              "type": "string",
+              "minLength": 1
+            },
+            "actors": {
+              "type": "array"
+            }
           },
           "required": [
             "note",
@@ -240,9 +278,11 @@
         },
         "actors": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
+          "minItems": 1,
           "description": "The actors a note lies on: one or two for over (spanning both), exactly one for left and right."
         },
         "place": {
@@ -261,7 +301,8 @@
     "SequenceSpec": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "title": {
           "type": "string",
@@ -271,7 +312,8 @@
           "items": {
             "$ref": "#/$defs/ActorSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "interactions": {
           "items": {
@@ -300,7 +342,8 @@
         },
         "ignore": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."
@@ -313,5 +356,6 @@
         "actors"
       ]
     }
-  }
+  },
+  "description": "This schema is stricter than diago: it rejects unknown keys and an empty enum value, so an editor flags them where they are written, while diago warns about an unknown key, reads an empty enum value as its default and renders the diagram anyway."
 }

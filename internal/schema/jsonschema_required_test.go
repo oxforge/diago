@@ -4,11 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,13 +109,9 @@ func walk(defs map[string]any, def string, node any, path []any, out *[]instance
 	}
 }
 
-// without returns a deep copy of doc with key deleted from the object at
-// path.
-func without(t *testing.T, doc string, path []any, key string) []byte {
-	t.Helper()
-	var v any
-	require.NoError(t, json.Unmarshal([]byte(doc), &v))
-	node := v
+// objectAt returns the object at path in doc, a decoded JSON value.
+func objectAt(doc any, path []any) map[string]any {
+	node := doc
 	for _, p := range path {
 		switch p := p.(type) {
 		case int:
@@ -120,7 +120,16 @@ func without(t *testing.T, doc string, path []any, key string) []byte {
 			node = node.(map[string]any)[p]
 		}
 	}
-	delete(node.(map[string]any), key)
+	return node.(map[string]any)
+}
+
+// without returns a deep copy of doc with key deleted from the object at
+// path.
+func without(t *testing.T, doc string, path []any, key string) []byte {
+	t.Helper()
+	var v any
+	require.NoError(t, json.Unmarshal([]byte(doc), &v))
+	delete(objectAt(v, path), key)
 	out, err := json.Marshal(v)
 	require.NoError(t, err)
 	return out
@@ -223,23 +232,15 @@ func TestJSONSchema_RequiredMatchesValidation(t *testing.T) {
 			seen := map[string]bool{}
 			for _, o := range objs {
 				def := defs[o.def].(map[string]any)
-				obj := doc
-				for _, p := range o.path {
-					switch p := p.(type) {
-					case int:
-						obj = obj.([]any)[p]
-					case string:
-						obj = obj.(map[string]any)[p]
-					}
-				}
-				required := requiredOf(def, obj.(map[string]any))
+				obj := objectAt(doc, o.path)
+				required := requiredOf(def, obj)
 				var keys []string
 				for k := range def["properties"].(map[string]any) {
 					keys = append(keys, k)
 				}
 				sort.Strings(keys)
 				for _, key := range keys {
-					if _, present := obj.(map[string]any)[key]; !present {
+					if _, present := obj[key]; !present {
 						continue
 					}
 					seen[o.def+"."+key] = true
@@ -275,46 +276,80 @@ func TestJSONSchema_FilesAreCurrent(t *testing.T) {
 	}
 }
 
-// matches reports whether obj, a JSON object, matches s under the
-// keywords the step alternatives use: required, properties (minLength and
-// const), not and anyOf. Any other keyword fails the test, so the check
-// cannot pass by ignoring one.
-func matches(t *testing.T, s map[string]any, obj map[string]any) bool {
+// matches reports whether v, a decoded JSON value, matches s, a schema
+// of the generated files, a $ref resolved in defs (nil when s holds
+// none), under the keywords those files use. A keyword applies only to
+// the values it constrains, as in JSON Schema: minLength to a string,
+// minItems and items to an array, required, properties and
+// additionalProperties to an object. Any other keyword fails the test, so
+// the check cannot pass by ignoring one; every subschema is evaluated,
+// even under a verdict already false, so none hides one.
+func matches(t *testing.T, defs map[string]any, s map[string]any, v any) bool {
 	t.Helper()
+	obj, isObject := v.(map[string]any)
+	arr, isArray := v.([]any)
 	ok := true
 	for key, val := range s {
 		switch key {
+		case "$schema", "$id", "$defs", "description":
+			// Annotations, or definitions $ref reaches: none asserts.
+		case "$ref":
+			name := strings.TrimPrefix(val.(string), "#/$defs/")
+			def, found := defs[name].(map[string]any)
+			require.True(t, found, "matches finds no definition %s", name)
+			ok = matches(t, defs, def, v) && ok
+		case "type":
+			ok = hasType(t, v, val.(string)) && ok
+		case "enum":
+			ok = ok && slices.ContainsFunc(val.([]any), func(e any) bool { return reflect.DeepEqual(e, v) })
+		case "const":
+			ok = ok && reflect.DeepEqual(v, val)
+		case "minLength":
+			if str, isString := v.(string); isString {
+				ok = ok && float64(utf8.RuneCountInString(str)) >= val.(float64)
+			}
+		case "minItems":
+			if isArray {
+				ok = ok && float64(len(arr)) >= val.(float64)
+			}
+		case "items":
+			for _, el := range arr {
+				ok = matches(t, defs, val.(map[string]any), el) && ok
+			}
 		case "required":
-			for _, r := range val.([]any) {
-				_, present := obj[r.(string)]
-				ok = ok && present
+			if isObject {
+				for _, r := range val.([]any) {
+					_, present := obj[r.(string)]
+					ok = ok && present
+				}
 			}
 		case "properties":
 			for name, prop := range val.(map[string]any) {
-				v, present := obj[name]
-				if !present {
+				if el, present := obj[name]; present {
+					ok = matches(t, defs, prop.(map[string]any), el) && ok
+				}
+			}
+		case "additionalProperties":
+			declared, _ := s["properties"].(map[string]any)
+			for name, el := range obj {
+				if _, known := declared[name]; known {
 					continue
 				}
-				for kw, want := range prop.(map[string]any) {
-					switch kw {
-					case "minLength":
-						str, isString := v.(string)
-						ok = ok && isString && float64(len([]rune(str))) >= want.(float64)
-					case "const":
-						ok = ok && v == want
-					default:
-						t.Fatalf("matches does not evaluate %s in properties.%s", kw, name)
-					}
+				switch extra := val.(type) {
+				case bool:
+					ok = ok && extra
+				case map[string]any:
+					ok = matches(t, defs, extra, el) && ok
+				default:
+					t.Fatalf("matches does not evaluate additionalProperties %v", val)
 				}
 			}
 		case "not":
-			ok = ok && !matches(t, val.(map[string]any), obj)
+			ok = !matches(t, defs, val.(map[string]any), v) && ok
 		case "anyOf":
-			some := false
-			for _, alt := range val.([]any) {
-				some = some || matches(t, alt.(map[string]any), obj)
-			}
-			ok = ok && some
+			ok = matching(t, defs, val.([]any), v) > 0 && ok
+		case "oneOf":
+			ok = matching(t, defs, val.([]any), v) == 1 && ok
 		default:
 			t.Fatalf("matches does not evaluate %s", key)
 		}
@@ -322,12 +357,51 @@ func matches(t *testing.T, s map[string]any, obj map[string]any) bool {
 	return ok
 }
 
+// matching counts the schemas of alts that v matches.
+func matching(t *testing.T, defs map[string]any, alts []any, v any) int {
+	t.Helper()
+	n := 0
+	for _, alt := range alts {
+		if matches(t, defs, alt.(map[string]any), v) {
+			n++
+		}
+	}
+	return n
+}
+
+// hasType reports whether v, a decoded JSON value, is of the JSON Schema
+// type typ.
+func hasType(t *testing.T, v any, typ string) bool {
+	t.Helper()
+	switch typ {
+	case "object":
+		_, ok := v.(map[string]any)
+		return ok
+	case "array":
+		_, ok := v.([]any)
+		return ok
+	case "string":
+		_, ok := v.(string)
+		return ok
+	case "boolean":
+		_, ok := v.(bool)
+		return ok
+	case "integer":
+		f, ok := v.(float64)
+		return ok && f == math.Trunc(f)
+	}
+	t.Fatalf("matches does not evaluate type %s", typ)
+	return false
+}
+
 // TestJSONSchema_AStepIsAMessageOrANote: the schema takes a sequence step
 // exactly when diago does, the step matching one alternative of its oneOf:
 // a message (from and to) that sets none of a note's fields, or a note
 // (note and actors) that sets none of a message's. A note with from, a
-// label or an activation flag, and a message with a place, are rejected by
-// both; an empty string or a false flag sets nothing, in both.
+// label or an activation flag, a message with a place, and a message with
+// an empty from or to or a note with an empty text, are rejected by both;
+// an empty string or a false flag of the other alternative sets nothing,
+// in both.
 func TestJSONSchema_AStepIsAMessageOrANote(t *testing.T) {
 	data, err := GenerateJSONSchema("sequence")
 	require.NoError(t, err)
@@ -356,6 +430,9 @@ func TestJSONSchema_AStepIsAMessageOrANote(t *testing.T) {
 		{`{"from":"a","to":"b","actors":["a"]}`, false},
 		{`{"from":"a","to":"b","actors":[]}`, false},
 		{`{"from":"a","to":"b","place":"left"}`, false},
+		{`{"from":"","to":"b"}`, false},
+		{`{"from":"a","to":""}`, false},
+		{`{"note":"","actors":["a"]}`, false},
 		{`{"label":"x"}`, false},
 		{`{}`, false},
 	} {
@@ -366,11 +443,124 @@ func TestJSONSchema_AStepIsAMessageOrANote(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(tc.step), &obj))
 			n := 0
 			for _, alt := range alts {
-				if matches(t, alt.(map[string]any), obj) {
+				if matches(t, nil, alt.(map[string]any), obj) {
 					n++
 				}
 			}
 			assert.Equal(t, tc.valid, n == 1, "the schema's verdict: the step matches %d alternatives", n)
 		})
+	}
+}
+
+// TestJSONSchema_RejectsWhatTheCheckerWarnsAbout pins the decided
+// difference: the schema is stricter than the CLI. A key diago ignores
+// with an unknown-field or removed-field warning is a schema error, so an
+// editor flags it, while diago still warns and renders.
+func TestJSONSchema_RejectsWhatTheCheckerWarnsAbout(t *testing.T) {
+	body := map[string]string{
+		"flow":     `"nodes":[{"id":"a","label":"A"}],"edges":[]`,
+		"sequence": `"actors":[{"id":"a","label":"A"}],"interactions":[]`,
+		"class":    `"classes":[{"id":"a","label":"A"}]`,
+	}
+	for _, specType := range []string{"flow", "sequence", "class"} {
+		t.Run(specType, func(t *testing.T) {
+			data, err := GenerateJSONSchema(specType)
+			require.NoError(t, err)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(data, &raw))
+			defs := raw["$defs"].(map[string]any)
+			accepts := func(spec []byte) bool {
+				var doc any
+				require.NoError(t, json.Unmarshal(spec, &doc))
+				return matches(t, defs, raw, doc)
+			}
+			mk := func(extra string) []byte {
+				return []byte(`{"type":"` + specType + `",` + extra + body[specType] + `}`)
+			}
+
+			// style is a removed field on flow and class, unknown on sequence.
+			rule := RuleRemovedField
+			if specType == "sequence" {
+				rule = RuleUnknownField
+			}
+			for key, want := range map[string]string{"style": rule, "bogus": RuleUnknownField} {
+				spec := mk(`"` + key + `":"x",`)
+				adv, err := Check(spec, CheckOptions{})
+				require.NoError(t, err)
+				var rules []string
+				for _, a := range adv {
+					if a.Field == key {
+						rules = append(rules, a.Rule)
+					}
+				}
+				assert.Equal(t, []string{want}, rules, "%s is advised", key)
+				require.NoError(t, parseFor(specType, spec), "%s is no parse error", key)
+				assert.False(t, accepts(spec), "the schema takes %s, which the checker warns about", key)
+			}
+			require.True(t, accepts(mk(``)), "the schema rejects a clean spec")
+		})
+	}
+}
+
+// TestJSONSchema_SaysWhyItIsStricter: every schema's root description
+// tells an editor user why it flags keys diago accepts.
+func TestJSONSchema_SaysWhyItIsStricter(t *testing.T) {
+	for _, specType := range []string{"flow", "sequence", "class"} {
+		t.Run(specType, func(t *testing.T) {
+			got, err := os.ReadFile(filepath.Join("..", "..", "schemas", specType+".json"))
+			require.NoError(t, err)
+			var raw struct {
+				Description string `json:"description"`
+			}
+			require.NoError(t, json.Unmarshal(got, &raw))
+			assert.Contains(t, raw.Description, "an empty enum value")
+			assert.Contains(t, raw.Description, "diago warns about an unknown")
+			assert.Contains(t, raw.Description, "reads an empty enum value as its default and renders")
+			if specType == "sequence" {
+				assert.NotContains(t, raw.Description, "removed")
+			} else {
+				assert.Contains(t, raw.Description, "rejects unknown and removed keys")
+				assert.Contains(t, raw.Description, "an unknown or removed key")
+			}
+		})
+	}
+}
+
+// TestJSONSchema_SequenceStepIsStrictModeClean: a step's alternatives type
+// every property they test and declare every property they require, as a
+// validator in strict mode demands.
+func TestJSONSchema_SequenceStepIsStrictModeClean(t *testing.T) {
+	got, err := os.ReadFile(filepath.Join("..", "..", "schemas", "sequence.json"))
+	require.NoError(t, err)
+	var doc struct {
+		Defs map[string]struct {
+			OneOf []struct {
+				Not struct {
+					AnyOf []struct {
+						Properties map[string]struct {
+							Type string `json:"type"`
+						} `json:"properties"`
+						Required []string `json:"required"`
+					} `json:"anyOf"`
+				} `json:"not"`
+				Properties map[string]json.RawMessage `json:"properties"`
+				Required   []string                   `json:"required"`
+			} `json:"oneOf"`
+		} `json:"$defs"`
+	}
+	require.NoError(t, json.Unmarshal(got, &doc))
+	step := doc.Defs["InteractionSpec"]
+	require.Len(t, step.OneOf, 2)
+	for i, alt := range step.OneOf {
+		for _, key := range alt.Required {
+			assert.Contains(t, alt.Properties, key, "alternative %d requires %s without declaring it", i, key)
+		}
+		require.NotEmpty(t, alt.Not.AnyOf)
+		for _, set := range alt.Not.AnyOf {
+			require.Len(t, set.Required, 1)
+			key := set.Required[0]
+			assert.Contains(t, set.Properties, key, "alternative %d: the %s test declares no property", i, key)
+			assert.NotEmpty(t, set.Properties[key].Type, "alternative %d: the %s test has no type", i, key)
+		}
 	}
 }

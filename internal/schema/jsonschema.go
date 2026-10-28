@@ -22,12 +22,31 @@ var optionalProperties = map[string][]string{
 // JSONSchemaExtend makes a sequence step either a message, which needs from
 // and to and sets none of a note's fields, or a note, which needs its text
 // and its actors and sets none of a message's: the schema takes one or the
-// other, never both, as validation does (SQ3).
+// other, never both, as validation does (SQ3). A message's from and to and
+// a note's text must not be empty in that alternative only: in the other
+// one an empty value reads as unset.
 func (InteractionSpec) JSONSchemaExtend(s *jsonschema.Schema) {
+	note := notEmpty(&jsonschema.Schema{Required: []string{"note", "actors"}, Not: setsAny(s, "from", "to", "label", "style", "color", "activate", "deactivate")}, "note")
+	// The branch requires actors, so it declares it (the property's own
+	// subschema holds the items and minItems).
+	note.Properties.Set("actors", &jsonschema.Schema{Type: "array"})
 	s.OneOf = []*jsonschema.Schema{
-		{Required: []string{"from", "to"}, Not: setsAny(s, "note", "actors", "place")},
-		{Required: []string{"note", "actors"}, Not: setsAny(s, "from", "to", "label", "style", "color", "activate", "deactivate")},
+		notEmpty(&jsonschema.Schema{Required: []string{"from", "to"}, Not: setsAny(s, "note", "actors", "place")}, "from", "to"),
+		note,
 	}
+}
+
+// notEmpty returns alt with each of the keys, when set, required to be a
+// string of at least one character.
+func notEmpty(alt *jsonschema.Schema, keys ...string) *jsonschema.Schema {
+	one := uint64(1)
+	if alt.Properties == nil {
+		alt.Properties = jsonschema.NewProperties()
+	}
+	for _, key := range keys {
+		alt.Properties.Set(key, &jsonschema.Schema{Type: "string", MinLength: &one})
+	}
+	return alt
 }
 
 // setsAny is a schema an object matches when it sets any of the keys of
@@ -42,9 +61,11 @@ func setsAny(s *jsonschema.Schema, keys ...string) *jsonschema.Schema {
 		if prop, ok := s.Properties.Get(key); ok {
 			switch prop.Type {
 			case "string":
-				value = &jsonschema.Schema{MinLength: &one}
+				value = &jsonschema.Schema{Type: "string", MinLength: &one}
 			case "boolean":
-				value = &jsonschema.Schema{Const: true}
+				value = &jsonschema.Schema{Type: "boolean", Const: true}
+			case "array":
+				value = &jsonschema.Schema{Type: "array"}
 			}
 		}
 		if value != nil {
@@ -54,6 +75,23 @@ func setsAny(s *jsonschema.Schema, keys ...string) *jsonschema.Schema {
 		sets = append(sets, set)
 	}
 	return &jsonschema.Schema{AnyOf: sets}
+}
+
+// strictnessDescription is each schema's root description, scoped to where
+// the schema is stricter than diago: it keeps additionalProperties false on
+// every object and a non-empty enum, so an editor flags a typo or an empty
+// value where it is written, while diago warns about an unknown or removed
+// key, reads an empty enum value as its default and renders the diagram
+// anyway. A sequence spec has no removed keys.
+func strictnessDescription(diagramType string) string {
+	if diagramType == "sequence" {
+		return "This schema is stricter than diago: it rejects unknown keys and an empty enum value, " +
+			"so an editor flags them where they are written, while diago warns about an unknown key, " +
+			"reads an empty enum value as its default and renders the diagram anyway."
+	}
+	return "This schema is stricter than diago: it rejects unknown and removed keys and an empty enum value, " +
+		"so an editor flags them where they are written, while diago warns about an unknown or removed key, " +
+		"reads an empty enum value as its default and renders the diagram anyway."
 }
 
 // GenerateJSONSchema generates a JSON Schema document for the given diagram type.
@@ -72,6 +110,7 @@ func GenerateJSONSchema(diagramType string) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("unknown diagram type: %q", diagramType)
 	}
+	s.Description = strictnessDescription(diagramType)
 	for name, def := range s.Definitions {
 		def.Required = slices.DeleteFunc(def.Required, func(p string) bool {
 			return slices.Contains(optionalProperties[name], p)

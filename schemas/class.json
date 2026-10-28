@@ -7,6 +7,7 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
@@ -19,7 +20,8 @@
         },
         "type_params": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Generic parameters. Rendered after the class name as a comma-separated list inside angle brackets."
@@ -49,7 +51,8 @@
     "ClassSpec": {
       "properties": {
         "type": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "title": {
           "type": "string",
@@ -80,7 +83,8 @@
           "items": {
             "$ref": "#/$defs/ClassNodeSpec"
           },
-          "type": "array"
+          "type": "array",
+          "minItems": 1
         },
         "relations": {
           "items": {
@@ -108,7 +112,8 @@
         },
         "ignore": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Advisory rules to silence for this spec (see diago check). Each entry must be a rule name."
@@ -125,15 +130,18 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Unique id. It must not contain -\u003e or end in @ followed by digits."
         },
         "label": {
           "type": "string",
+          "minLength": 1,
           "description": "Title shown at the top of the group. A \\n starts a new line."
         },
         "contains": {
           "items": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "type": "array",
           "description": "Node IDs or group IDs belonging to this group. Referencing a group ID creates a nested child group (max 3 levels deep)."
@@ -161,7 +169,8 @@
           ]
         },
         "text": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "static": {
           "type": "boolean"
@@ -180,13 +189,16 @@
       "properties": {
         "id": {
           "type": "string",
+          "minLength": 1,
           "description": "Optional stable identifier. Keep ids stable across edits because diffs and layout anchoring key on them. Defaults to from-\u003eto#n over the endpoints as written."
         },
         "from": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "to": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "kind": {
           "type": "string",
@@ -227,5 +239,6 @@
         "to"
       ]
     }
-  }
+  },
+  "description": "This schema is stricter than diago: it rejects unknown and removed keys and an empty enum value, so an editor flags them where they are written, while diago warns about an unknown or removed key, reads an empty enum value as its default and renders the diagram anyway."
 }
