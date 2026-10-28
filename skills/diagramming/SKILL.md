@@ -180,7 +180,16 @@ word: a long one widens the frame, and the art with it.
   by zero-based index, `start` to `end` inclusive.
 - At most 8 participants (`seq-too-many-participants`), about 6 when the art
   must fit a terminal: each actor is a column.
-- `"activations": false` drops the activation bars for a lighter drawing.
+- A note is a step in `interactions`: `{"note": "text", "actors": ["b"],
+  "place": "over"}`; `place` is `over` (default, one or two actors), `left` or
+  `right` (one actor). Fragment `start`/`end` count notes as steps.
+- `"kind": "actor"` on an actor draws a stick figure for a person; the default
+  `participant` is a box.
+- Activation bars: `"activate": true` on a message activates its `to`,
+  `"deactivate": true` deactivates its `from`; nested activations stack. Once
+  any message sets a flag the bars come only from flags, so flag every call
+  that should show one; with no flags they are derived from the calls.
+  `"activations": false` drops the bars for a lighter drawing.
 
 ## Class diagrams
 

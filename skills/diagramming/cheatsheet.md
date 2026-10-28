@@ -44,6 +44,20 @@ Groups nest up to 3 levels (a group id inside another group's `contains`).
   ] }
 ```
 
+A note, an actor kind and activation flags:
+
+```json
+{ "type": "sequence",
+  "actors": [ { "id": "u", "label": "User", "kind": "actor" }, { "id": "api", "label": "API" } ],
+  "interactions": [
+    { "from": "u", "to": "api", "label": "GET /report", "activate": true },
+    { "note": "cached for 60 s", "actors": ["api"], "place": "right" },
+    { "from": "api", "to": "u", "label": "200", "style": "dashed", "deactivate": true }
+  ] }
+```
+
+`place` is `over` (default; one or two actors), `left` or `right` (one actor). Once any message sets `activate` or `deactivate` the bars come only from flags; `"activations": false` hides them. A note is a step: fragment indices count it.
+
 Fragment sections cover interactions by zero-based index, `start` to `end`
 inclusive, in order without overlapping; two fragments nest or stay apart. Self-messages use the same actor for `from` and `to`.
 
