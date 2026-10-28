@@ -117,7 +117,9 @@ func TestLayout_NestedExplicitActivations(t *testing.T) {
 // InteractionSpacingY/2 below that step's bottom: its Y for a message, its
 // loop's bottom for a self-message, the note's bottom for a note (the top
 // of its bottom row in text, SQ3.2), every depth alike, and the lifelines
-// run on past it.
+// run on past it. A bar opened by the last message is half a spacing tall
+// on screen; in text, where that half is the message's own row, it is a
+// whole spacing tall, as the engine's stub, so it shows below the head.
 func TestLayout_AnOpenExplicitBarRunsToTheEnd(t *testing.T) {
 	for _, np := range screenAndText() {
 		t.Run(np.name, func(t *testing.T) {
@@ -148,9 +150,14 @@ func TestLayout_AnOpenExplicitBarRunsToTheEnd(t *testing.T) {
 				})
 			}
 
-			// A bar opened by the last message is half a spacing tall.
+			// A bar opened by the last message: half a spacing tall on
+			// screen, a whole one in text.
 			ps := layOut(t, flagSpec("", `{"from":"a","to":"b","label":"call","activate":true}`), p)
-			assert.Equal(t, []bar{{"b", 0, ps.Interactions[0].Y, ps.Interactions[0].Y + half}}, barsOf(t, ps, p))
+			tall := half
+			if p.TextMode() {
+				tall = p.InteractionSpacingY
+			}
+			assert.Equal(t, []bar{{"b", 0, ps.Interactions[0].Y, ps.Interactions[0].Y + tall}}, barsOf(t, ps, p))
 		})
 	}
 }

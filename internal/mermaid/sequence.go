@@ -66,7 +66,9 @@ type seqParser struct {
 }
 
 // droppedActivation stands in active for an activation dropped with a
-// report: its deactivation is dropped with it.
+// report: its deactivation is dropped with it. It is never a step's
+// index; the -1 lastMessage gives when there is no step comes with false,
+// and deactivateLine checks that before comparing the two.
 const droppedActivation = -1
 
 func (p *seqParser) report(n int, format string, args ...any) {
@@ -265,7 +267,7 @@ func (p *seqParser) deactivateLine(ln line, id string) error {
 	switch {
 	case closed == droppedActivation:
 		p.report(ln.n, "%q dropped with the activation it closes", "deactivate "+id)
-	case closed == i:
+	case ok && closed == i:
 		p.steps[i].Activate = false
 	case !ok || p.steps[i].From != id:
 		p.report(ln.n, "%q dropped: the step before it is not a message from %q", "deactivate "+id, id)

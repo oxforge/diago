@@ -752,3 +752,26 @@ func TestRenderText_ANote(t *testing.T) {
 		})
 	}
 }
+
+// SQ5.4: a bar opened by the last message shows in text art: the row
+// under the message's arrowhead is the bar's ┃, as under the engine's
+// stub, the control.
+func TestRenderText_ABarOpenedByTheLastMessageShows(t *testing.T) {
+	for name, step := range map[string]string{
+		"explicit": `{"from":"a","to":"b","label":"go","activate":true}`,
+		"engine":   `{"from":"a","to":"b","label":"go"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, art := figureArt(t, `{"type":"sequence","actors":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"interactions":[`+step+`]}`, nil)
+			row, col := -1, -1
+			for r, line := range art {
+				if c := columnOf(line, '►'); c >= 0 {
+					row, col = r, c
+				}
+			}
+			require.GreaterOrEqual(t, row, 0, "the arrowhead:\n%s", strings.Join(art, "\n"))
+			require.Less(t, row+1, len(art))
+			assert.Equal(t, "┃", cellsAt(art[row+1], col, 1), "under the arrowhead:\n%s", strings.Join(art, "\n"))
+		})
+	}
+}

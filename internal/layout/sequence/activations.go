@@ -63,7 +63,10 @@ func activationBar(id string, depth int, top, height float64, actorIndex map[str
 // when no bar is open, as after a masked activation), then activates its
 // to actor, opening a bar there one depth deeper than the bars already
 // open on it. A bar still open after the last step ends
-// InteractionSpacingY/2 below that step's bottom (stepBottom). The bars
+// InteractionSpacingY/2 below that step's bottom (stepBottom); in text,
+// where that half is the step's own row, no sooner than
+// InteractionSpacingY below its top, as the engine's stub, so it shows
+// below the message that opens it (SQ5.4). The bars
 // are listed by depth, so a deeper one is drawn over the shallower ones,
 // in the order they close, then the open ones by actor and depth.
 func flagActivations(
@@ -96,7 +99,11 @@ func flagActivations(
 		end := stepBottom(interactions[n-1], interactionY[n-1], notes[n-1], p) + p.InteractionSpacingY/2
 		for _, a := range posActors {
 			for d, top := range open[a.ID] {
-				result = append(result, activationBar(a.ID, d, top, end-top, actorIndex, posActors, p))
+				bottom := end
+				if p.TextMode() {
+					bottom = max(bottom, top+p.InteractionSpacingY)
+				}
+				result = append(result, activationBar(a.ID, d, top, bottom-top, actorIndex, posActors, p))
 			}
 		}
 	}
