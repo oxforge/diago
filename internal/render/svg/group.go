@@ -99,10 +99,8 @@ func renderGroupTitle(g model.PositionedGroup, style theme.GroupStyle) (SVGGroup
 	}
 	var children []Element
 	if g.LabelWidth > 0 {
-		// The text is drawn at font-size px, while MeasureText, like the
-		// layout's LabelWidth, reads the size as points: measure the glyphs
-		// as drawn, so the backing cuts no wire beside them.
-		drawn, _ := font.MeasureText(g.Label, style.LabelFont.Size*72/96, style.LabelFont.Family)
+		// The glyphs as drawn, so the backing cuts no wire beside them.
+		drawn, _ := font.MeasureText(g.Label, style.LabelFont.Size, style.LabelFont.Family)
 		children = append(children, Rect{
 			Class: "backing",
 			X:     g.X + labelX - backingPad, Y: g.Y + labelOffsetY - g.LabelHeight/2,

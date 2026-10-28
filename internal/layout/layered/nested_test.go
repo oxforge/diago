@@ -195,7 +195,7 @@ func TestLayout_AWireReachesItsRealNode(t *testing.T) {
 	a, outer := box(positioned(t, pg, "a")), group(t, pg, "outer")
 	in := edge(t, pg, "x->a#0").Points
 	last, before := in[len(in)-1], in[len(in)-2]
-	assert.Equal(t, a[1], last.Y, "on a's top")
+	assert.InDelta(t, a[1], last.Y, 1e-9, "on a's top")
 	assert.Equal(t, last.X, before.X, "a straight last segment")
 	assert.Less(t, before.Y, outer.Y, "which starts above outer")
 	out := edge(t, pg, "a->y#0").Points

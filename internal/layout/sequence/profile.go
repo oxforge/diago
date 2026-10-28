@@ -9,7 +9,7 @@ import (
 // reads. ScreenProfile is the screen configuration, in px; TextProfile is the
 // cell-multiple configuration for text art.
 type Profile struct {
-	MeasureText func(text string, sizePt float64, family string) (w, h float64)
+	MeasureText func(text string, sizePx float64, family string) (w, h float64)
 	Fonts       LayoutFonts
 
 	ActorPaddingX, ActorPaddingY  float64

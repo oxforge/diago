@@ -12,11 +12,11 @@ import (
 	"github.com/oxforge/diago/internal/model"
 )
 
-// MeasureFunc measures one line of text in a font: its width and its line
-// height.
-type MeasureFunc func(text string, sizePt float64, family string) (w, h float64)
+// MeasureFunc measures text in a font at a size in px: its width and its
+// height, one line height per line.
+type MeasureFunc func(text string, sizePx float64, family string) (w, h float64)
 
-// Font is a font family and a point size.
+// Font is a font family and a size in px.
 type Font struct {
 	Family string
 	Size   float64

@@ -302,12 +302,9 @@ func TestRender_GroupTitleAtItsOffset(t *testing.T) {
 // side, so a wire under it shows a gap and a wire beside it does not.
 func TestRender_GroupTitleInFront(t *testing.T) {
 	th := themetest.Default()
-	// A layout measures the title at the theme's size read as points
-	// (the layered engine's size stage, S1); the
-	// renderer draws it at that many px, three quarters as wide.
-	measured, _ := font.MeasureText("Backend", th.Group.LabelFont.Size, th.Group.LabelFont.Family)
-	drawn, _ := font.MeasureText("Backend", th.Group.LabelFont.Size*72/96, th.Group.LabelFont.Family)
-	require.Greater(t, measured-drawn, 8.0, "the backing's pad would not hide the difference")
+	// The title as drawn, at the theme's size in px, as the layout
+	// measures it (the layered engine's size stage, S1).
+	drawn, _ := font.MeasureText("Backend", th.Group.LabelFont.Size, th.Group.LabelFont.Family)
 	g := &model.PositionedGraph{
 		Width: 400, Height: 300,
 		Nodes: []model.PositionedNode{
@@ -317,7 +314,7 @@ func TestRender_GroupTitleInFront(t *testing.T) {
 		Edges: []model.PositionedEdge{{ID: "A->B#0", From: "A", To: "B", Label: "call",
 			Points: []model.Point{{X: 100, Y: 35}, {X: 100, Y: 100}}, LabelPos: &model.Point{X: 130, Y: 80}, LabelWidth: 24, LabelHeight: 14}},
 		Groups: []model.PositionedGroup{
-			{ID: "g1", Label: "Backend", X: 60, Y: 50, Width: 180, Height: 130, Depth: 1, LabelWidth: measured, LabelHeight: 14, LabelBlocked: true},
+			{ID: "g1", Label: "Backend", X: 60, Y: 50, Width: 180, Height: 130, Depth: 1, LabelWidth: drawn, LabelHeight: 14, LabelBlocked: true},
 		},
 	}
 	out := Render(g, th)

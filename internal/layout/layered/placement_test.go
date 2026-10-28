@@ -223,10 +223,12 @@ func TestLayout_ACascadesSecondariesRouteAsLs(t *testing.T) {
 // separation between the parts too, so d's main line runs straight on and
 // d->c is an L. Under RIGHT and LEFT o leaves the row clear when the
 // rounds judge it, so c gets no room, and packing still closes up over the
-// column the router moves out.
+// column the router moves out. c's label, "The other branch", is what
+// gets it the room: as "Other branch" c gets none under DOWN and UP
+// either, and d->c jogs there too.
 func TestLayout_PackingKeepsARoom(t *testing.T) {
 	specs := []string{"s->d:diamond", "d->a", "a->b", "d->c", "x->o"}
-	labels := map[string]string{"c": "Other branch", "o": "Other node"}
+	labels := map[string]string{"c": "The other branch", "o": "Other node"}
 	for _, dir := range []model.Direction{model.Down, model.Up} {
 		g := graph(t, labels, specs...)
 		g.Direction = dir
@@ -267,13 +269,15 @@ func TestLayout_ARoomGivesWayToAForcing(t *testing.T) {
 // TestLayout_ADenialThatBuysNoLIsGivenBack pins the undo of S7's denial
 // on the finished layout, where the placement test stops at synthetic
 // widths: under DOWN and UP, z, as wide as its label makes it, also feeds
-// endendee and blocks m's right column; m's secondary gets room, the room
-// does not hold, and m is denied its primary; denied, m->endendee still
-// cannot leave as an L, so m gets its primary back, and its main line runs
-// straight on from its out-vertex into mainmainmainmain.
+// endendeeee and blocks m's right column; m's secondary gets room, the
+// room does not hold, and m is denied its primary; denied,
+// m->endendeeee still cannot leave as an L, so m gets its primary back,
+// and its main line runs straight on from its out-vertex into
+// mainmainmainmain. endendeeee's width is what keeps the room from
+// holding: as endendee, the room holds and m->endendee is an L.
 func TestLayout_ADenialThatBuysNoLIsGivenBack(t *testing.T) {
 	for _, dir := range []model.Direction{model.Down, model.Up} {
-		g := graph(t, nil, "s->m:diamond", "m->mainmainmainmain", "m->endendee", "z->endendee", "mainmainmainmain->next")
+		g := graph(t, nil, "s->m:diamond", "m->mainmainmainmain", "m->endendeeee", "z->endendeeee", "mainmainmainmain->next")
 		pg, recs := layLogged(t, g, dir, false)
 		var changes []string
 		for _, rec := range recs {
@@ -281,7 +285,7 @@ func TestLayout_ADenialThatBuysNoLIsGivenBack(t *testing.T) {
 				changes = append(changes, fmt.Sprint(d, " ", rec["node"], " ", rec["edge"]))
 			}
 		}
-		assert.Equal(t, []string{"primary_denied m m->endendee#0", "primary_restored m m->endendee#0"}, changes, "%s", dir)
+		assert.Equal(t, []string{"primary_denied m m->endendeeee#0", "primary_restored m m->endendeeee#0"}, changes, "%s", dir)
 		pts := edge(t, pg, "m->mainmainmainmain#0").Points
 		require.Len(t, pts, 2, "%s: the main line runs straight on: %v", dir, pts)
 		near(t, outVertex(positioned(t, pg, "m"), dir), pts[0], dir.String()+" m's main line from its out-vertex")
@@ -370,10 +374,16 @@ func TestLayout_ARoomWaitsForItsPrimary(t *testing.T) {
 // n3, which puts the lane n3->n6's column would give way to exactly on
 // n0's clearance (40 - 12 = Reach + InLaneGap); taken, as the allowance
 // would let it, the wire would jog 8 px back to its port. It stays an L.
+// The case needs that lane to lie within float noise inside n0's
+// clearance, as an 18 px node font puts it: at 14 px every box here is a
+// whole number of px wide, so the lane lies exactly on the clearance,
+// which leaves the row clear, and the column gives way and jogs.
 func TestLayout_AColumnGivesWayOnlyWhereTheRowIsClear(t *testing.T) {
 	g := decisionSeed27()
 	g.Direction = model.Down
-	pg := lay(t, g, screen(), model.Down)
+	cfg := screen()
+	cfg.Size.NodeFont.Size = 18
+	pg := lay(t, g, cfg, model.Down)
 	assert.Len(t, edge(t, pg, "n3->n6#0").Points, 3, "n3->n6 is an L")
 }
 

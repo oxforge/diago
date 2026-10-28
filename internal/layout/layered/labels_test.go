@@ -207,14 +207,21 @@ func clientServer(dir model.Direction) model.Graph {
 }
 
 func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
-	// flow-client-server under RIGHT and LEFT: "/auth/*" 24 from its own
-	// wire and 3.6 from proxy->assets' would read as that edge's. A label
-	// resolved sits where no other wire lies nearer than its own, beyond
-	// the slack, or falls back, marked unresolved (S10); only
-	// proxy->auth's falls back, so the check covers every other label
+	// flow-client-server under RIGHT and LEFT, proxy->auth labelled
+	// "/oauth/*", a little longer than the example's "/auth/*", so that no
+	// spot beside its own wire is clear: 24 from its own wire and 18.6 from
+	// proxy->assets', it would read as that edge's. A label resolved sits
+	// where no other wire lies nearer than its own, beyond the slack, or
+	// falls back, marked unresolved (S10); only proxy->auth's falls back,
+	// so the check covers every other label
 	for _, dir := range []model.Direction{model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
 			g := clientServer(dir)
+			for i := range g.Edges {
+				if g.Edges[i].ID == "proxy->auth#0" {
+					g.Edges[i].Label = "/oauth/*"
+				}
+			}
 			cfg := screen()
 			pg := lay(t, g, cfg, dir)
 			var unresolved []string

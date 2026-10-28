@@ -131,7 +131,7 @@ func TestMeasure_CollapsesRunsOfSpacesButKeepsTheLineListWhenItChanges(t *testin
 func TestMeasure_NeverNarrowerThanTall(t *testing.T) {
 	// no two of these words fit on one 200 px line, so the label stacks
 	// eight lines whose widest, padded, is narrower than the box is tall
-	label := "Authorization Authentication Reconciliation Transformation Serialization Normalization Deduplication Tokenization"
+	label := "Containerization Synchronization Personalization Decentralization Characterization Implementations Multiprocessing Instrumentation"
 	got := one(screen, model.Node{ID: "n", Label: label})
 	require.Len(t, got.Lines, 8)
 	widest := 0.0
@@ -198,11 +198,12 @@ func TestMeasure_CompactLabels(t *testing.T) {
 		oneLine float64 // the one-line box's width, which the box undercuts
 	}{
 		{"a diamond at its two-line floor", "Metrics healthy?", model.ShapeDiamond,
-			[]string{"Metrics", "healthy?"}, 179.8, 103.8, 1.5 * (textWidth("Metrics healthy?", 14) + 40)},
+			[]string{"Metrics", "healthy?"}, 156.9, 90.6, 1.5 * (textWidth("Metrics healthy?", 14) + 40)},
 		{"a hexagon", "Redis Cache", model.ShapeHexagon,
-			[]string{"Redis", "Cache"}, 96.7, 83.8, textWidth("Redis Cache", 14) + 40},
-		{"a circle", "git push", model.ShapeCircle,
-			[]string{"git", "push"}, 83.4, 83.4, textWidth("git push", 14) + 40},
+			[]string{"Redis", "Cache"}, 82.5, 71.5, textWidth("Redis Cache", 14) + 40},
+		// "rebase" is wider than MinW less the padding, so the text sets the circle
+		{"a circle", "git rebase", model.ShapeCircle,
+			[]string{"git", "rebase"}, 85.4, 85.4, textWidth("git rebase", 14) + 40},
 		{"a diamond on the narrower of two splits", "i < array.length?", model.ShapeDiamond,
 			[]string{"i <", "array.length?"}, 1.5 * (textWidth("array.length?", 14) + 40), 1.5 * (textWidth("array.length?", 14) + 40) / math.Sqrt(3),
 			1.5 * (textWidth("i < array.length?", 14) + 40)},
@@ -252,8 +253,9 @@ func TestMeasure_CompactLabelsInTheSketchFont(t *testing.T) {
 			nil, 1.5 * (width("All green?") + 40), 1.5 * (width("All green?") + 40) / math.Sqrt(3), 1.5 * (width("All green?") + 40)},
 		{"a circle", "Order shipped", model.ShapeCircle,
 			[]string{"Order", "shipped"}, width("shipped") + 40, width("shipped") + 40, width("Order shipped") + 40},
-		{"a hexagon", "Redis Cache", model.ShapeHexagon,
-			[]string{"Redis", "Cache"}, width("Cache") + 40, (width("Cache") + 40) * math.Sqrt(3) / 2, width("Redis Cache") + 40},
+		// "Cluster" is wider than MinW less the padding, so the text sets the hexagon
+		{"a hexagon", "Redis Cluster", model.ShapeHexagon,
+			[]string{"Redis", "Cluster"}, width("Cluster") + 40, (width("Cluster") + 40) * math.Sqrt(3) / 2, width("Redis Cluster") + 40},
 		{"a wrapped label takes a line more", "Is the payment settled?", model.ShapeHexagon,
 			[]string{"Is the", "payment", "settled?"}, width("payment") + 40, (width("payment") + 40) * math.Sqrt(3) / 2,
 			width("Is the payment") + 40},
@@ -283,37 +285,46 @@ func TestMeasure_CompactLabelsBreakTiesTowardFewerAndFullerLines(t *testing.T) {
 	}
 
 	// "go go go" on two lines splits either way with the same widest line:
-	// the first line takes the most words
-	got := one(screen, model.Node{ID: "n", Label: "go go go", Shape: model.ShapeCircle})
+	// the first line takes the most words. At 16 px a circle is narrowest
+	// on two lines, wider than MinW, since three stand taller than two are
+	// wide; at 14 px both fall to MinW.
+	o := screen
+	o.NodeFont.Size = 16
+	got := one(o, model.Node{ID: "n", Label: "go go go", Shape: model.ShapeCircle})
 	assert.Equal(t, []string{"go go", "go"}, got.Lines)
-	assert.Equal(t, textWidth("go go", 14)+40, got.W)
+	assert.Equal(t, textWidth("go go", 16)+40, got.W)
 }
 
 func TestMeasure_CompactLabelsTryUpToThreeMoreLines(t *testing.T) {
-	const label = "one two three four five six seven eight nine ten eleven twelve"
-	// the wrap keeps three lines of four words; a circle's box is narrowest
-	// on six, three more
+	const label = "alpha bravo charlie delta echo foxtrot golf hotel india juliett kilo lima"
+	// the wrap keeps three lines; a circle's box is narrowest on six, three
+	// more, since five lines run wider than six stand tall
 	got := one(screen, model.Node{ID: "n", Label: label, Shape: model.ShapeCircle})
-	assert.Equal(t, []string{"one two", "three four", "five six seven", "eight nine ten", "eleven", "twelve"}, got.Lines)
+	require.Len(t, wrap(label, screen.WrapWidth, func(s string) float64 { return textWidth(s, 14) }), 3)
+	assert.Equal(t, []string{"alpha bravo", "charlie delta", "echo foxtrot", "golf hotel", "india juliett", "kilo lima"}, got.Lines)
 
 	// with the whole label on one line, the circle tries four lines at most,
 	// although five would be narrower still
 	wide := screen
 	wide.WrapWidth = 1000
-	four := []string{"one two three", "four five six", "seven eight nine", "ten eleven twelve"}
-	five := []string{"one two", "three four", "five six seven", "eight nine ten", "eleven twelve"}
+	four := []string{"alpha bravo charlie", "delta echo foxtrot", "golf hotel india", "juliett kilo lima"}
+	five := []string{"alpha bravo", "charlie delta", "echo foxtrot", "golf hotel india", "juliett kilo lima"}
 	require.Less(t,
 		one(wide, model.Node{ID: "n", Label: strings.Join(five, "\n"), Shape: model.ShapeCircle}).W,
 		one(wide, model.Node{ID: "n", Label: strings.Join(four, "\n"), Shape: model.ShapeCircle}).W)
 	got = one(wide, model.Node{ID: "n", Label: label, Shape: model.ShapeCircle})
 	assert.Equal(t, four, got.Lines)
 
-	// and never fewer lines than the wrap: under a 40 px wrap width "go go go"
-	// stays on three lines, though a circle is narrower on two
+	// and never fewer lines than the wrap: under a 30 px wrap width, which
+	// "go" fits and "go go" does not, "go go go go" stays on four lines,
+	// though a circle is narrower on two
 	narrow := screen
-	narrow.WrapWidth = 40
-	got = one(narrow, model.Node{ID: "n", Label: "go go go", Shape: model.ShapeCircle})
-	assert.Equal(t, []string{"go", "go", "go"}, got.Lines)
+	narrow.WrapWidth = 30
+	require.Less(t,
+		one(narrow, model.Node{ID: "n", Label: "go go\ngo go", Shape: model.ShapeCircle}).W,
+		one(narrow, model.Node{ID: "n", Label: "go\ngo\ngo\ngo", Shape: model.ShapeCircle}).W)
+	got = one(narrow, model.Node{ID: "n", Label: "go go go go", Shape: model.ShapeCircle})
+	assert.Equal(t, []string{"go", "go", "go", "go"}, got.Lines)
 }
 
 func TestMeasure_CompactLabelsKeepTheOtherLabels(t *testing.T) {
@@ -371,7 +382,7 @@ func TestMeasure_CompactLabelsRecordTheCountsTried(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, widths, 2, "one line and two")
 	assert.InDelta(t, 1.5*(textWidth("Metrics healthy?", 14)+40), widths[0], 1e-9)
-	assert.InDelta(t, 179.8, widths[1], 0.05)
+	assert.InDelta(t, 156.9, widths[1], 0.05)
 }
 
 // TestMeasure_CompactLabelsMeasureBoundedRuns pins the bound on S1's
@@ -387,10 +398,10 @@ func TestMeasure_CompactLabelsMeasureBoundedRuns(t *testing.T) {
 	}
 	o := screen
 	measured := 0
-	o.Measure = func(text string, sizePt float64, family string) (float64, float64) {
+	o.Measure = func(text string, sizePx float64, family string) (float64, float64) {
 		measured++
 		require.LessOrEqual(t, measured, 10*len(words), "S1 measures more than a few runs per word")
-		return font.MeasureText(text, sizePt, family)
+		return font.MeasureText(text, sizePx, family)
 	}
 	got := one(o, model.Node{ID: "n", Label: strings.Join(words, " "), Shape: model.ShapeDiamond})
 	assert.Equal(t, words, strings.Fields(strings.Join(got.Lines, " ")), "every word, in order")

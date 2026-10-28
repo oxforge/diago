@@ -74,9 +74,11 @@ const flatByProfileSpec = `{"type":"flow","direction":"DOWN","nodes":[{"id":"sta
 	`{"from":"d1","to":"d2","label":"retry","flat":true,"id":"e6"},{"from":"err","to":"fetch","flat":true,"id":"e7"}]}`
 
 // flatByThemeSpec has a flat edge, edges[0], that the default theme's
-// screen layout ranks, n3 between its ends, and the sketch theme's routes.
-const flatByThemeSpec = `{"type":"flow","direction":"DOWN","nodes":[{"id":"n1","label":"Node 1 long name","shape":"hexagon"},` +
-	`{"id":"n3","label":"Node 3","shape":"hexagon"},{"id":"n8","label":"Node 8","shape":"rounded"}],` +
+// screen layout ranks, n3 between its ends, and the sketch theme's routes
+// as a Z past n3: the two themes' layouts differ only in their fonts'
+// widths, which size diamond n1 differently.
+const flatByThemeSpec = `{"type":"flow","direction":"DOWN","nodes":[{"id":"n1","label":"Node 1 long name","shape":"diamond"},` +
+	`{"id":"n3","label":"Node 3","shape":"rounded"},{"id":"n8","label":"Node 8","shape":"hexagon"}],` +
 	`"edges":[{"from":"n1","to":"n8","flat":true}],"ignore":["isolated-node"]}`
 
 // rankedAdvisories are advs' flat-edge-ranked findings.

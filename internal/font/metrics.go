@@ -13,6 +13,8 @@ import (
 	xfont "golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
+
+	"github.com/oxforge/diago/internal/cells"
 )
 
 //go:embed fonts/Inter-Regular.ttf
@@ -59,61 +61,61 @@ func HasGlyph(family string, r rune) bool {
 	return err == nil && gid != 0
 }
 
-// pointsToPixels converts typographic points to SVG user units (pixels at 96 dpi).
-// 1pt = 1.333...px at 96 dpi  (96/72 = 1.3333).
-func pointsToPixels(pt float64) float64 {
-	return pt * 96.0 / 72.0
+// lineHeightEm is the line height in ems.
+const lineHeightEm = 1.3
+
+// LineHeight is the distance between consecutive lines of text drawn at
+// sizePx px: 1.3 em, the one spacing the layout measures a block of lines by
+// and every renderer draws its lines at. Every embedded face's ascent plus
+// descent fits in it, so lines never overlap.
+func LineHeight(sizePx float64) float64 {
+	return lineHeightEm * sizePx
 }
 
-// MeasureText returns the rendered width and line height of text at a given font size
-// using the specified font family. sizePt is in typographic points.
-// Returns dimensions in SVG user units (pixels at 96 dpi).
-// An empty string returns zero width and non-zero height.
-// Unknown font families fall back to Inter.
-func MeasureText(text string, sizePt float64, family string) (width, height float64) {
+// MeasureText returns the extents of text drawn at sizePx px in family (Inter
+// when unknown), in px, as a block of the lines its "\n" separate: w is the
+// widest line's advance and h the line count times LineHeight(sizePx). An
+// empty string is one empty line: zero width, one line height. A rune the
+// face lacks measures one em, the fallback glyph a browser draws for it,
+// unless it takes no display width (a combining mark, a joiner), when it
+// measures 0.
+func MeasureText(text string, sizePx float64, family string) (w, h float64) {
 	f := resolveFont(family)
-	height = textHeightForFont(f, sizePt)
-	if text == "" {
-		return 0, height
+	lines := strings.Split(text, "\n")
+	for _, line := range lines {
+		w = max(w, lineWidth(f, line, sizePx))
 	}
-
-	ppem := fixed.Int26_6(math.Round(pointsToPixels(sizePt) * 64))
-	var buf sfnt.Buffer
-	totalAdv := fixed.Int26_6(0)
-
-	for _, r := range text {
-		gid, err := f.GlyphIndex(&buf, r)
-		if err != nil {
-			// Unmapped glyph: use advance of space as fallback.
-			spaceGID, _ := f.GlyphIndex(&buf, ' ')
-			if adv, e2 := f.GlyphAdvance(&buf, spaceGID, ppem, xfont.HintingNone); e2 == nil {
-				totalAdv += adv
-			}
-			continue
-		}
-		adv, err := f.GlyphAdvance(&buf, gid, ppem, xfont.HintingNone)
-		if err == nil {
-			totalAdv += adv
-		}
-	}
-
-	width = float64(totalAdv) / 64.0
-	return width, height
+	return w, float64(len(lines)) * LineHeight(sizePx)
 }
 
-func textHeightForFont(f *sfnt.Font, sizePt float64) float64 {
-	ppem := fixed.Int26_6(math.Round(pointsToPixels(sizePt) * 64))
-
+// lineWidth is the advance of one line of text in f at sizePx px.
+func lineWidth(f *sfnt.Font, line string, sizePx float64) float64 {
+	ppem := fixed.Int26_6(math.Round(sizePx * 64))
 	var buf sfnt.Buffer
-	metrics, err := f.Metrics(&buf, ppem, xfont.HintingNone)
-	if err != nil {
-		// Fallback: approximate line height as 1.2× the pixel size.
-		return pointsToPixels(sizePt) * 1.2
+	var covered fixed.Int26_6
+	uncovered := 0.0
+	for _, r := range line {
+		if adv, ok := glyphAdvance(f, &buf, r, ppem); ok {
+			covered += adv
+		} else if cells.RuneWidth(r) > 0 {
+			uncovered += sizePx
+		}
 	}
+	return float64(covered)/64 + uncovered
+}
 
-	ascent := float64(metrics.Ascent) / 64.0
-	descent := float64(metrics.Descent) / 64.0
-	return ascent + descent
+// glyphAdvance is r's advance in f at ppem, and false when f has no glyph
+// for r.
+func glyphAdvance(f *sfnt.Font, buf *sfnt.Buffer, r rune, ppem fixed.Int26_6) (fixed.Int26_6, bool) {
+	gid, err := f.GlyphIndex(buf, r)
+	if err != nil || gid == 0 {
+		return 0, false
+	}
+	adv, err := f.GlyphAdvance(buf, gid, ppem, xfont.HintingNone)
+	if err != nil {
+		return 0, false
+	}
+	return adv, true
 }
 
 // FontFacesCSS returns @font-face CSS blocks for the requested font families.
