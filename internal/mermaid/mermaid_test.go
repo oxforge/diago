@@ -238,3 +238,47 @@ func TestMermaid_HeaderOnlyIsAnError(t *testing.T) {
 	spec, _ := parseFlow(t, "graph TD\n  a\n")
 	assert.Equal(t, []schema.NodeSpec{node("a", "a", "")}, spec.Nodes)
 }
+
+// Ids take Unicode letters and digits and "_", as diago ids do, in every
+// dialect: a flowchart node, a sequence participant and a class name. A
+// keyword the importer rejects ends where an id character cannot continue
+// it, so a participant whose id starts with one is a participant.
+func TestUnicodeIds_AllDialects(t *testing.T) {
+	flow, reports := parseFlow(t, example(t, "unicode-id.mmd"))
+	assert.Equal(t, []schema.EdgeSpec{edge("é", "b")}, flow.Edges)
+	assert.Empty(t, reports)
+
+	seq, reports := parseSeq(t, "participant 数据 as Data\nactor Ωmega_٣\n数据->>+Ωmega_٣: hi\nΩmega_٣-->>-ü.ber-1: ok\n"+
+		"Note right of ü.ber-1: seen\nactivate 数据\nboxé->>数据: x\nü.ber-1->数据: open")
+	omega := actor("Ωmega_٣", "Ωmega_٣")
+	omega.Kind = "actor"
+	assert.Equal(t, []schema.ActorSpec{actor("数据", "Data"), omega, actor("ü.ber-1", "ü.ber-1"), actor("boxé", "boxé")}, seq.Actors)
+	assert.Equal(t, []schema.InteractionSpec{
+		activated(msg("数据", "Ωmega_٣", "hi", "")), deactivated(msg("Ωmega_٣", "ü.ber-1", "ok", "dashed")),
+		note("seen", "right", "ü.ber-1"), msg("boxé", "数据", "x", ""), msg("ü.ber-1", "数据", "open", ""),
+	}, seq.Interactions)
+	assert.Equal(t, []Report{
+		{7, `"activate 数据" dropped: the step before it is not a message to "数据"`},
+		{9, "open arrow drawn with a head"},
+	}, reports)
+	// the control: an ASCII keyword prefix still names the keyword
+	assert.Equal(t, `"box" is not supported by diago's sequence subset`, errOf(t, "sequenceDiagram\nbox-a->>B: x").Message)
+
+	cls, reports := parseCls(t, "classDiagram\n  class Заказ~T~ {\n    +id: string\n  }\n  Заказ <|-- 特別注文\n  Заказ \"1\" .. \"*\" ü_2 : has\n"+
+		"  ü_2 : +total() Money\n  <<entity>> 特別注文\n  class Ωmega_٣\n")
+	assert.Empty(t, reports)
+	ids := make([]string, 0, len(cls.Classes))
+	for _, c := range cls.Classes {
+		ids = append(ids, c.ID)
+	}
+	assert.Equal(t, []string{"Заказ", "特別注文", "ü_2", "Ωmega_٣"}, ids)
+	assert.Equal(t, []string{"T"}, cls.Classes[0].TypeParams)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "id: string"}}, cls.Classes[0].Attributes)
+	assert.Equal(t, "entity", cls.Classes[1].Stereotype)
+	assert.Equal(t, []schema.MemberSpec{{Visibility: "+", Text: "total() Money"}}, cls.Classes[2].Methods)
+	no := false
+	assert.Equal(t, []schema.RelationSpec{
+		rel("特別注文", "Заказ", "inheritance"),
+		{From: "Заказ", To: "ü_2", Kind: "dependency", FromCard: "1", ToCard: "*", Label: "has", Directed: &no},
+	}, cls.Relations)
+}

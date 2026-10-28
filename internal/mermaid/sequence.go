@@ -11,15 +11,19 @@ import (
 
 func init() { dialects[KindSequence] = parseSequence }
 
-const seqID = `[A-Za-z0-9_.-]+`
+// seqID is a participant id: Unicode letters and digits, "_", "." and
+// "-".
+const seqID = `[` + idChar + `.-]+`
 
 // The "from" endpoint is lazy: the id class includes "-", so a greedy match
 // would swallow the leading dashes of the arrow ("W-->>X" would split as
 // from "W-", arrow "->>"). Lazy matching grows only until an arrow fits.
-const seqIDLazy = `[A-Za-z0-9_.-]+?`
+const seqIDLazy = `[` + idChar + `.-]+?`
 
 var (
-	seqMsgRE         = regexp.MustCompile(`^(` + seqIDLazy + `)\s*(-->>|->>|--\)|-\))\s*([+-])?\s*(` + seqID + `)\s*:\s*(.*)$`)
+	// seqMsgRE reads a message's arrow: headed "->>" and "-->>", async
+	// "-)" and "--)", and the open "->" and "-->".
+	seqMsgRE         = regexp.MustCompile(`^(` + seqIDLazy + `)\s*(-->>|->>|--\)|-\)|-->|->)\s*([+-])?\s*(` + seqID + `)\s*:\s*(.*)$`)
 	seqParticipantRE = regexp.MustCompile(`^(participant|actor)\s+(` + seqID + `)(?:\s+as\s+(.+))?$`)
 	seqNoteRE        = regexp.MustCompile(`^[Nn]ote\s+(over|left of|right of)\s+(` + seqID + `)(?:\s*,\s*(` + seqID + `))?\s*:\s*(.*)$`)
 	seqBlockRE       = regexp.MustCompile(`^(loop|opt|alt|par|break)(?:\s+(.*))?$`)
@@ -27,10 +31,23 @@ var (
 	seqAndRE         = regexp.MustCompile(`^and(?:\s+(.*))?$`)
 	seqActivateRE    = regexp.MustCompile(`^(activate|deactivate)\s+(` + seqID + `)$`)
 	seqLostRE        = regexp.MustCompile(`^` + seqID + `\s*--?x`)
-	seqUnsupportedRE = regexp.MustCompile(`^(critical|autonumber|create|destroy|rect|box|links?|properties|details)\b`)
+	// seqUnsupportedRE ends a keyword where an id character cannot
+	// continue it, so "boxé" is a participant.
+	seqUnsupportedRE = regexp.MustCompile(`^(critical|autonumber|create|destroy|rect|box|links?|properties|details)(?:[^` + idChar + `]|$)`)
 )
 
-var seqStyles = map[string]string{"->>": "", "-->>": "dashed", "-)": "async", "--)": "async"}
+// seqStyles maps an arrow to its message style. The open arrows "->" and
+// "-->" draw no head in Mermaid; their nearest message has one.
+var seqStyles = map[string]string{"->>": "", "-->>": "dashed", "-)": "async", "--)": "async", "->": "", "-->": "dashed"}
+
+// seqArrowReports names what an arrow loses as a diago message: the open
+// arrows gain a head, and the dotted async arrow is drawn solid, as diago
+// has no dashed async style.
+var seqArrowReports = map[string]string{
+	"->":  "open arrow drawn with a head",
+	"-->": "open arrow drawn with a head",
+	"--)": `dotted line of "--)" drawn solid`,
+}
 
 // seqSection is one branch of an open block: its interaction range, with
 // start -1 until the first step, a message or a note, lands in it.
@@ -188,6 +205,9 @@ func (p *seqParser) statement(ln line) error {
 		p.ensure(from)
 		p.ensure(to)
 		step := schema.InteractionSpec{From: from, To: to, Label: label, Style: seqStyles[arrow]}
+		if r, ok := seqArrowReports[arrow]; ok {
+			p.report(ln.n, "%s", r)
+		}
 		switch sign {
 		case "+":
 			step.Activate = true

@@ -10,14 +10,20 @@ import (
 
 func init() { dialects[KindClass] = parseClass }
 
+// classID is a class name: Unicode letters and digits and "_". classDeclRE
+// also keeps a declared name from starting with a digit.
+const classID = `[` + idChar + `]+`
+
 var (
-	classDeclRE        = regexp.MustCompile(`^class\s+([A-Za-z_]\w*)(?:~([^~]+)~)?\s*(\{)?$`)
+	classDeclRE        = regexp.MustCompile(`^class\s+([\p{L}_][` + idChar + `]*)(?:~([^~]+)~)?\s*(\{)?$`)
 	classDirectionRE   = regexp.MustCompile(`^direction\s+(TB|LR|BT|RL)$`)
 	classStereoLineRE  = regexp.MustCompile(`^<<(\w+)>>$`)
-	classStereoAloneRE = regexp.MustCompile(`^<<(\w+)>>\s+(\w+)$`)
-	classInlineRE      = regexp.MustCompile(`^(\w+)\s*:\s*(.+)$`)
+	classStereoAloneRE = regexp.MustCompile(`^<<(\w+)>>\s+(` + classID + `)$`)
+	classInlineRE      = regexp.MustCompile(`^(` + classID + `)\s*:\s*(.+)$`)
 	classMemberRE      = regexp.MustCompile(`^([+\-#~])?\s*(.+?)\s*([*$])?$`)
-	classRelationRE    = regexp.MustCompile(`^(\w+)\s*(?:"([^"]*)"\s*)?(<\|--|<\|\.\.|--\|>|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|<\.\.|--)\s*(?:"([^"]*)"\s*)?(\w+)\s*(?::\s*(.+))?$`)
+	// classRelationRE tries the plain lines "--" and ".." last, after the
+	// operators that start with them, so "A --oB" keeps its "--o".
+	classRelationRE    = regexp.MustCompile(`^(` + classID + `)\s*(?:"([^"]*)"\s*)?(<\|--|<\|\.\.|--\|>|\.\.\|>|\*--|--\*|o--|--o|-->|<--|\.\.>|<\.\.|--|\.\.)\s*(?:"([^"]*)"\s*)?(` + classID + `)\s*(?::\s*(.+))?$`)
 	classUnsupportedRE = regexp.MustCompile(`^(note|namespace|cssClass|click)\b`)
 	classKeywordRE     = regexp.MustCompile(`^class\s`)
 )
@@ -26,21 +32,27 @@ var classDirections = map[string]string{"TB": "DOWN", "LR": "RIGHT", "BT": "UP",
 
 // classOp maps an operator to its kind, whether the written operands swap
 // to reach the JSON's canonical orientation (from: subtype, implementer,
-// owner or dependent), and whether it writes directed: true.
+// owner or dependent), and the directed value it writes, nil for the
+// kind's default: true for a headed association, false for the dashed
+// link "..", a dependency with no head.
 type classOp struct {
 	kind     string
 	swap     bool
-	directed bool
+	directed *bool
 }
 
+// boolp returns a pointer to b.
+func boolp(b bool) *bool { return &b }
+
 var classOps = map[string]classOp{
-	"<|--": {"inheritance", true, false}, "--|>": {"inheritance", false, false},
-	"<|..": {"realization", true, false}, "..|>": {"realization", false, false},
-	"*--": {"composition", false, false}, "--*": {"composition", true, false},
-	"o--": {"aggregation", false, false}, "--o": {"aggregation", true, false},
-	"-->": {"association", false, true}, "<--": {"association", true, true},
-	"..>": {"dependency", false, false}, "<..": {"dependency", true, false},
-	"--": {"association", false, false},
+	"<|--": {"inheritance", true, nil}, "--|>": {"inheritance", false, nil},
+	"<|..": {"realization", true, nil}, "..|>": {"realization", false, nil},
+	"*--": {"composition", false, nil}, "--*": {"composition", true, nil},
+	"o--": {"aggregation", false, nil}, "--o": {"aggregation", true, nil},
+	"-->": {"association", false, boolp(true)}, "<--": {"association", true, boolp(true)},
+	"..>": {"dependency", false, nil}, "<..": {"dependency", true, nil},
+	"--": {"association", false, nil},
+	"..": {"dependency", false, boolp(false)},
 }
 
 type classParser struct {
@@ -133,9 +145,8 @@ func parseClass(title string, body []line) (any, []Report, error) {
 					fromCard, toCard = toCard, fromCard
 				}
 				r := schema.RelationSpec{From: from, To: to, Kind: op.kind, FromCard: fromCard, ToCard: toCard, Label: strings.TrimSpace(m[6])}
-				if op.directed {
-					yes := true
-					r.Directed = &yes
+				if op.directed != nil {
+					r.Directed = boolp(*op.directed)
 				}
 				p.rels = append(p.rels, r)
 				continue

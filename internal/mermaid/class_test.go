@@ -95,6 +95,37 @@ func TestClass_Zoo(t *testing.T) {
 	assert.Equal(t, []string{"Animal", "Dog", "Pet", "Owner", "Toy", "Food", "Vet", "Clinic", "Leash", "Bowl", "Cat", "Feline", "Kennel", "Pack", "Groomer"}, ids)
 }
 
+// Mermaid's dashed link ".." is a plain dashed line, with no head: a
+// dependency with directed false draws exactly that, so it imports with no
+// report, its cardinalities and label kept. The control: the headed "..>"
+// and "<.." stay dependencies of the default direction, and "..|>" a
+// realization.
+func TestClass_DashedLinkIsAnUndirectedDependency(t *testing.T) {
+	no := false
+	res, err := Parse([]byte(example(t, "dashed-link.mmd")))
+	require.NoError(t, err)
+	assert.Empty(t, res.Reports)
+	assert.Contains(t, string(res.JSON), `"directed": false`)
+	spec, reports := parseCls(t, example(t, "dashed-link.mmd"))
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.RelationSpec{{From: "A", To: "B", Kind: "dependency", Directed: &no}}, spec.Relations)
+	g, err := schema.ParseClass(res.JSON)
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 1)
+	assert.False(t, g.Edges[0].Directed, "no arrowhead")
+	assert.Equal(t, "dashed", g.Edges[0].Style.String(), "a dashed line")
+
+	spec, reports = parseCls(t, "classDiagram\n  Order \"1\" .. \"*\" Item : uses\n  Item..Stock\n  A ..> B\n  C <.. D\n  E ..|> F\n")
+	assert.Empty(t, reports)
+	assert.Equal(t, []schema.RelationSpec{
+		{From: "Order", To: "Item", Kind: "dependency", FromCard: "1", ToCard: "*", Label: "uses", Directed: &no},
+		{From: "Item", To: "Stock", Kind: "dependency", Directed: &no},
+		rel("A", "B", "dependency"),
+		rel("D", "C", "dependency"),
+		rel("E", "F", "realization"),
+	}, spec.Relations)
+}
+
 func TestClass_BareAndStandalone(t *testing.T) {
 	// bare "class Name" declaration with no block; standalone "<<word>> Name"
 	spec, _ := parseCls(t, "classDiagram\n  class Marker\n  <<interface>> Marker\n")
