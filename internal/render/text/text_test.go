@@ -449,6 +449,37 @@ func TestRenderText_ARemovedWideLabelBoxLinesUp(t *testing.T) {
 	assert.Equal(t, mustRender(t, pg).Art, dashedAsSolid.Replace(r.Art))
 }
 
+// A removed class's record box is dashed, its sides and its top and
+// bottom borders, its corners and lines as in a plain render; the
+// compartment separators stay solid, as on screen: they divide the box and
+// are not its border.
+func TestRenderText_ARemovedClassIsDashed(t *testing.T) {
+	n := cellNode("order", "- Order", model.ShapeRect, 0, 0, 22, 8)
+	n.Members = &model.PositionedMembers{
+		Header:           []model.PositionedLine{{Text: "«entity»", Stereotype: true}, {Text: "- Order"}},
+		Attributes:       []model.PositionedLine{{Text: "- id: string"}},
+		Methods:          []model.PositionedLine{{Text: "+ total(): Money *", Italic: true}},
+		HeaderLineHeight: 16, MemberLineHeight: 16,
+	}
+	pg := &model.PositionedGraph{Nodes: []model.PositionedNode{n}, Width: 22 * cellW, Height: 8 * cellH}
+	r := mustRenderWith(t, pg, &Options{RemovedNodes: map[string]bool{"order": true}})
+	lines := rows(t, r)
+	assert.Equal(t, []string{
+		"┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐",
+		"╎      «entity»      ╎",
+		"╎      - Order       ╎",
+		"├────────────────────┤",
+		"╎ - id: string       ╎",
+		"├────────────────────┤",
+		"╎ + total(): Money * ╎",
+		"└╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘",
+	}, lines, r.Art)
+	for _, i := range []int{3, 5} {
+		assert.NotContains(t, lines[i], "╌", "separator row %d stays solid", i)
+	}
+	assert.Equal(t, mustRender(t, pg).Art, dashedAsSolid.Replace(r.Art), "the removed box is the plain one, dashed")
+}
+
 // A removed edge's wire is dashed, horizontal and vertical runs alike,
 // its head as in a plain render, and so is its glyph where it crosses
 // another wire.
