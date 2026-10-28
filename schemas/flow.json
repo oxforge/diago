@@ -188,5 +188,6 @@
         "label"
       ]
     }
-  }
+  },
+  "description": "This schema is stricter than diago: it rejects unknown and removed keys so an editor flags a typo, while diago warns about them and renders the diagram anyway."
 }

@@ -1,0 +1,21 @@
+{
+  "type": "sequence",
+  "style": "solid",
+  "actors": [
+    {
+      "id": "a",
+      "label": "A"
+    },
+    {
+      "id": "b",
+      "label": "B"
+    }
+  ],
+  "interactions": [
+    {
+      "from": "a",
+      "to": "b",
+      "label": "x"
+    }
+  ]
+}

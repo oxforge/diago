@@ -173,7 +173,7 @@ incoming edge: add a start node or break a cycle), `empty-group` (a group or
 package that contains nothing), `duplicate-edge` (two edges with the same ends
 and label), `seq-too-many-participants` (more than 8), `god-class` (more than
 15 members), `overlong-member` (over 40 characters), `unknown-field` (a key the
-schema does not know, ignored; the message suggests the nearest known key),
+schema does not know, ignored; the message suggests the nearest known key the object does not already have),
 and `text-label-dropped` (text art had no room for a label: shorten it). Fix
 the JSON; add a rule to `ignore` only when the finding is deliberate, never to
 silence it.

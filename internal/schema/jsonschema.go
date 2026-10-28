@@ -71,6 +71,14 @@ func setsAny(s *jsonschema.Schema, keys ...string) *jsonschema.Schema {
 	return &jsonschema.Schema{AnyOf: sets}
 }
 
+// strictnessDescription is each schema's root description. The schemas keep
+// additionalProperties false on every object although diago itself ignores
+// unknown and removed keys with a warning: an editor then flags a typo
+// before the CLI is run. The text says so, so a user who sees the schema
+// reject a spec diago renders knows it is by design.
+const strictnessDescription = "This schema is stricter than diago: it rejects unknown and removed keys " +
+	"so an editor flags a typo, while diago warns about them and renders the diagram anyway."
+
 // GenerateJSONSchema generates a JSON Schema document for the given diagram type.
 // Returns the schema as indented JSON bytes.
 func GenerateJSONSchema(diagramType string) ([]byte, error) {
@@ -87,6 +95,7 @@ func GenerateJSONSchema(diagramType string) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("unknown diagram type: %q", diagramType)
 	}
+	s.Description = strictnessDescription
 	for name, def := range s.Definitions {
 		def.Required = slices.DeleteFunc(def.Required, func(p string) bool {
 			return slices.Contains(optionalProperties[name], p)

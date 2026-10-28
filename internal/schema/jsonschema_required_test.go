@@ -451,3 +451,70 @@ func TestJSONSchema_AStepIsAMessageOrANote(t *testing.T) {
 		})
 	}
 }
+
+// TestJSONSchema_RejectsWhatTheCheckerWarnsAbout pins the decided
+// difference: the schema is stricter than the CLI. A key diago ignores
+// with an unknown-field or removed-field warning is a schema error, so an
+// editor flags it, while diago still warns and renders.
+func TestJSONSchema_RejectsWhatTheCheckerWarnsAbout(t *testing.T) {
+	body := map[string]string{
+		"flow":     `"nodes":[{"id":"a","label":"A"}],"edges":[]`,
+		"sequence": `"actors":[{"id":"a","label":"A"}],"interactions":[]`,
+		"class":    `"classes":[{"id":"a","label":"A"}]`,
+	}
+	for _, specType := range []string{"flow", "sequence", "class"} {
+		t.Run(specType, func(t *testing.T) {
+			data, err := GenerateJSONSchema(specType)
+			require.NoError(t, err)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(data, &raw))
+			defs := raw["$defs"].(map[string]any)
+			accepts := func(spec []byte) bool {
+				var doc any
+				require.NoError(t, json.Unmarshal(spec, &doc))
+				return matches(t, defs, raw, doc)
+			}
+			mk := func(extra string) []byte {
+				return []byte(`{"type":"` + specType + `",` + extra + body[specType] + `}`)
+			}
+
+			// style is a removed field on flow and class, unknown on sequence.
+			rule := RuleRemovedField
+			if specType == "sequence" {
+				rule = RuleUnknownField
+			}
+			for key, want := range map[string]string{"style": rule, "bogus": RuleUnknownField} {
+				spec := mk(`"` + key + `":"x",`)
+				adv, err := Check(spec, CheckOptions{})
+				require.NoError(t, err)
+				var rules []string
+				for _, a := range adv {
+					if a.Field == key {
+						rules = append(rules, a.Rule)
+					}
+				}
+				assert.Equal(t, []string{want}, rules, "%s is advised", key)
+				require.NoError(t, parseFor(specType, spec), "%s is no parse error", key)
+				assert.False(t, accepts(spec), "the schema takes %s, which the checker warns about", key)
+			}
+			require.True(t, accepts(mk(``)), "the schema rejects a clean spec")
+		})
+	}
+}
+
+// TestJSONSchema_SaysWhyItIsStricter: every schema's root description
+// tells an editor user why it flags keys diago accepts.
+func TestJSONSchema_SaysWhyItIsStricter(t *testing.T) {
+	for _, specType := range []string{"flow", "sequence", "class"} {
+		t.Run(specType, func(t *testing.T) {
+			got, err := os.ReadFile(filepath.Join("..", "..", "schemas", specType+".json"))
+			require.NoError(t, err)
+			var raw struct {
+				Description string `json:"description"`
+			}
+			require.NoError(t, json.Unmarshal(got, &raw))
+			assert.Contains(t, raw.Description, "rejects unknown and removed keys")
+			assert.Contains(t, raw.Description, "diago warns about them and renders")
+		})
+	}
+}

@@ -86,7 +86,7 @@ func TestCheckClass_PackagesAndUnknownField(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		`empty-group packages[0]: group "p" contains nothing and renders as an empty box`,
-		`unknown-field clases: unknown key "clases" is ignored; did you mean "classes"?`,
+		`unknown-field clases: unknown key "clases" is ignored`,
 		`unknown-field classes[0].attrs: unknown key "attrs" is ignored`,
 	}, got)
 }

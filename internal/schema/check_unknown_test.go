@@ -1,7 +1,10 @@
 package schema
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -126,11 +129,9 @@ func TestCheck_RemovedFields(t *testing.T) {
 			name: "sequence never had a style: still unknown-field",
 			spec: `{"type":"sequence","style":"lawful","actors":[{"id":"a","label":"A"}],"interactions":[]}`,
 			want: []Advisory{
-				// "style" is edit-distance 2 from SequenceSpec's own "type" field
-				// (pre-existing suggest() behavior, unrelated to removed-field),
-				// so the generic unknown-field path attaches its usual
-				// "did you mean" suggestion.
-				{Rule: RuleUnknownField, Field: "style", Message: `unknown key "style" is ignored; did you mean "type"?`},
+				// "style" is edit-distance 2 from SequenceSpec's "type", but the
+				// spec already has a "type": no suggestion.
+				{Rule: RuleUnknownField, Field: "style", Message: `unknown key "style" is ignored`},
 			},
 		},
 	}
@@ -164,4 +165,53 @@ func TestUnknownFields_NoteKeysAreKnown(t *testing.T) {
 	advs, err := unknownFields([]byte(spec), reflect.TypeOf(SequenceSpec{}), nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"interactions[1].actor"}, fieldsOf(advs))
+}
+
+func TestCheck_NoSuggestionNamesAKeyAlreadyPresent(t *testing.T) {
+	re := regexp.MustCompile(`did you mean "([^"]+)"`)
+	suggestions := func(t *testing.T, spec []byte) []string {
+		t.Helper()
+		adv, err := Check(spec, CheckOptions{})
+		require.NoError(t, err)
+		var out []string
+		for _, a := range adv {
+			if a.Rule != RuleUnknownField {
+				continue
+			}
+			if m := re.FindStringSubmatch(a.Message); m != nil {
+				out = append(out, m[1])
+			}
+		}
+		return out
+	}
+	node := func(extra string) []byte {
+		return []byte(`{"type":"flow","nodes":[{"id":"a",` + extra + `}],"edges":[]}`)
+	}
+	stray, err := os.ReadFile(filepath.Join("testdata", "sequence-stray-style.json"))
+	require.NoError(t, err)
+
+	assert.Empty(t, suggestions(t, stray), "a stray style next to type")
+	assert.Empty(t, suggestions(t,
+		[]byte(`{"type":"sequence","Type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[]}`)),
+		"a stray Type next to type, compared case-insensitively")
+	assert.Empty(t, suggestions(t, node(`"label":"A","labl":"B"`)), "labl next to label")
+	assert.Equal(t, []string{"label"}, suggestions(t, node(`"labl":"B"`)), "control: label is absent")
+
+	// A filtered-out candidate gives way to the next-closest one, or to none.
+	type fields struct {
+		Abcd, Abce, Abcf string
+	}
+	hint := func(doc string) string {
+		adv, err := unknownFields([]byte(doc), reflect.TypeOf(fields{}), nil)
+		require.NoError(t, err)
+		require.Len(t, adv, 1)
+		if m := re.FindStringSubmatch(adv[0].Message); m != nil {
+			return m[1]
+		}
+		return ""
+	}
+	assert.Equal(t, "Abcd", hint(`{"abcg":1}`), "control: the first candidate in declaration order")
+	assert.Equal(t, "Abce", hint(`{"abcg":1,"abcd":1}`), "the next candidate takes over")
+	assert.Equal(t, "Abcf", hint(`{"abcg":1,"ABCD":1,"abce":1}`), "case-insensitively")
+	assert.Equal(t, "", hint(`{"abcg":1,"abcd":1,"abce":1,"abcf":1}`), "none left: no suggestion")
 }
