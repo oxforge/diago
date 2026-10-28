@@ -13,7 +13,7 @@ type Theme struct {
 	Node        NodeStyle         `json:"node"`
 	Edge        EdgeAppearance    `json:"edge"`
 	Group       GroupStyle        `json:"group"`
-	Actor       ActorStyle        `json:"actor"`      // sequence diagram actor header boxes and lifelines
+	Actor       ActorStyle        `json:"actor"`      // sequence diagram actor headers and lifelines
 	Fragment    FragmentStyle     `json:"fragment"`   // sequence diagram fragment bounding boxes
 	Activation  ActivationStyle   `json:"activation"` // sequence diagram activation boxes
 	Class       ClassStyle        `json:"class"`      // class diagram record boxes
@@ -67,7 +67,7 @@ type Padding struct {
 	Y float64 `json:"y"`
 }
 
-// ActorStyle defines how sequence diagram actors (header boxes and lifelines) are rendered.
+// ActorStyle defines how sequence diagram actors (headers and lifelines) are rendered.
 type ActorStyle struct {
 	Fill        string    `json:"fill"`
 	Stroke      string    `json:"stroke"`

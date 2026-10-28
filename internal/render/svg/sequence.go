@@ -63,8 +63,7 @@ func RenderSequenceWithOptions(seq *model.PositionedSequence, th theme.Theme, op
 	doc.Defs = sequenceMarkers(seq.Interactions, th, opts, sketch)
 
 	// Fragments behind everything, then lifelines and activation bars, then
-	// interactions, then the actor header boxes, covering the lifelines'
-	// tops.
+	// interactions, then the actor headers.
 	doc.Children = append(doc.Children, renderFragments(seq.Fragments, th, opts)...)
 	doc.Children = append(doc.Children, renderLifelines(seq, th, opts)...)
 	doc.Children = append(doc.Children, renderInteractions(seq.Interactions, th, opts, sketch)...)
@@ -174,7 +173,7 @@ func renderInteractions(its []model.PositionedInteraction, th theme.Theme, opts 
 	return out
 }
 
-// renderActors renders the actor header boxes. An actor's accent sets its
+// renderActors renders the actor headers. An actor's accent sets its
 // fill and, unless the render paints status, its stroke and text color.
 func renderActors(actors []model.PositionedActor, th theme.Theme, opts *RenderOptions, sketch bool) []Element {
 	out := make([]Element, 0, len(actors))

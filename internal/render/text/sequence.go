@@ -85,8 +85,8 @@ func RenderSequenceWithOptions(ps *model.PositionedSequence, showActivations boo
 		left := colOf[a.ID] - w/2
 		lines := strings.Split(a.Label, "\n")
 		if a.Kind == model.ActorActor {
-			drawFigure(g, colOf[a.ID], left, w, px2row(a.BoxY)+h-len(stickFigure)-len(lines), lines, false)
-			drawFigure(g, colOf[a.ID], left, w, px2row(a.LineBottom), lines, true)
+			drawFigure(g, colOf[a.ID], w, px2row(a.BoxY)+h-len(stickFigure)-len(lines), lines, false)
+			drawFigure(g, colOf[a.ID], w, px2row(a.LineBottom), lines, true)
 			continue
 		}
 		st := styleOf(opts.RemovedActors, a.ID, styleSolid)
@@ -106,10 +106,12 @@ var stickFigure = [...]string{" o ", `/|\`, `/ \`}
 // drawFigure paints an actor-kind header or footer from row top: the
 // figure's three rows on column col, then the label's lines, or for a
 // footer the lines first and the figure, upright, under them (SQ4.3).
-// Each line is centered in the header's w columns from left as a
-// participant's label is in its box. The header's spare rows, above a
-// header's figure and below a footer's, stay as they are.
-func drawFigure(g *charGrid, col, left, w, top int, lines []string, footer bool) {
+// Each line, cut to the header's w columns less one on either side, is
+// centered on the figure's axis by display width: its middle cell, the
+// right-hand one of the two middle cells for an even width, on column col
+// (SQ4.2). The header's spare rows, above a header's figure and below a
+// footer's, stay as they are.
+func drawFigure(g *charGrid, col, w, top int, lines []string, footer bool) {
 	figTop, labelTop := top, top+len(stickFigure)
 	if footer {
 		figTop, labelTop = top+len(lines), top
@@ -119,7 +121,7 @@ func drawFigure(g *charGrid, col, left, w, top int, lines []string, footer bool)
 	}
 	for i, line := range lines {
 		line = fit(line, max(0, w-2))
-		g.writeText(left+max(1, (w-cells.Width(line))/2), labelTop+i, line)
+		g.writeText(col-cells.Width(line)/2, labelTop+i, line)
 	}
 }
 

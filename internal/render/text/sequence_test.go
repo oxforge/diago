@@ -610,11 +610,12 @@ type figureRow struct {
 
 // SQ4.2 and SQ4.3: an actor-kind header is a figure of three rows, " o ",
 // "/|\" and "/ \", their middle column the lifeline's, the label's rows
-// right under them, each line centered in the header's width as a
-// participant's label is in its box, and no box: at the bottom of a
-// shared header taller than its own, so the lifeline starts on the row
-// under the label. The footer mirrors it: from the lifeline's end, the
-// label's rows, then the figure upright, then the spare rows. A removed
+// right under them, each line centered on the figure's axis (its middle
+// cell, the right-hand one of the two for an even width, on the lifeline's
+// column, odd widths included), and no box: at the bottom of a shared
+// header taller than its own, so the lifeline starts on the row under the
+// label. The footer mirrors it: from the lifeline's end, the label's rows,
+// on the axis too, then the figure upright, then the spare rows. A removed
 // figure has no border to dash: it draws as in a plain render, its
 // lifeline dashed. The participant beside it, the control, keeps its box.
 func TestRenderText_AStickFigureHeaderAndFooter(t *testing.T) {
@@ -625,6 +626,8 @@ func TestRenderText_AStickFigureHeaderAndFooter(t *testing.T) {
 		spare               bool // the shared header is taller than the figure's own
 	}{
 		{"own height", "User", "Server", []string{"User"}, false},
+		{"odd width", "A", "Server", []string{"A"}, false},
+		{"odd widths", "Bob\nA", "Server", []string{"Bob", "A"}, false},
 		{"taller header", "Web\nUser", "API\nGateway\nService\nv2", []string{"Web", "User"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -668,8 +671,9 @@ func TestRenderText_AStickFigureHeaderAndFooter(t *testing.T) {
 					case fr.figure != "":
 						assert.Equal(t, fr.figure, cellsAt(lines[fr.row], col-1, 3), "%s row %d: the figure on the lifeline's column\n%s", part.name, fr.row, art)
 					case fr.line != "":
-						at := left + max(1, (w-cells.Width(fr.line))/2)
-						assert.Equal(t, at, lineAt(lines, fr.row, fr.line), "%s row %d: %q centered in the header's width\n%s", part.name, fr.row, fr.line, art)
+						assert.Equal(t, col-cells.Width(fr.line)/2, lineAt(lines, fr.row, fr.line), "%s row %d: %q centered on the figure's axis\n%s", part.name, fr.row, fr.line, art)
+						middle := string([]rune(fr.line)[cells.Width(fr.line)/2])
+						assert.Equal(t, middle, cellsAt(lines[fr.row], col, 1), "%s row %d: %q's middle cell on the lifeline's column\n%s", part.name, fr.row, fr.line, art)
 					default:
 						assert.Equal(t, strings.Repeat(" ", w), cellsAt(lines[fr.row], left, w), "%s row %d is spare\n%s", part.name, fr.row, art)
 					}

@@ -23,7 +23,7 @@ type SequenceSpec struct {
 // ActorSpec is the JSON representation of a sequence diagram actor.
 type ActorSpec struct {
 	ID    string `json:"id"`
-	Label string `json:"label" jsonschema:"description=Text shown in the actor's header box. A \\n starts a new line."`
+	Label string `json:"label" jsonschema:"description=Text shown in the actor's header (its box\\, or under its figure). A \\n starts a new line."`
 	Kind  string `json:"kind,omitempty" jsonschema:"enum=participant,enum=actor,description=How the header is drawn: participant (the default) a box with the label in it; actor a stick figure with the label under it."`
 	Color string `json:"color,omitempty"`
 }

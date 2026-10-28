@@ -10,7 +10,7 @@
         },
         "label": {
           "type": "string",
-          "description": "Text shown in the actor's header box. A \\n starts a new line."
+          "description": "Text shown in the actor's header (its box, or under its figure). A \\n starts a new line."
         },
         "kind": {
           "type": "string",
