@@ -329,7 +329,7 @@ func TestLayout_ARoomGivesWayToAForcing(t *testing.T) {
 		g := graph(t, nil, specs...)
 		g.Direction = dir
 		_, recs := layLogged(t, g, dir, false) // the screen contract holds too
-		room, denial := -1, -1
+		room, denial, restored := -1, -1, -1
 		for i, rec := range recs {
 			assert.NotEqual(t, "side_exit_dropped", rec["decision"], "%s: no forcing drops", dir)
 			switch {
@@ -337,10 +337,13 @@ func TestLayout_ARoomGivesWayToAForcing(t *testing.T) {
 				room = i
 			case rec["decision"] == "primary_denied" && rec["node"] == "n2" && denial < 0:
 				denial = i
+			case rec["decision"] == "primary_restored" && rec["node"] == "n2" && restored < 0:
+				restored = i
 			}
 		}
 		require.GreaterOrEqual(t, room, 0, "%s: n2's secondary gets room", dir)
 		assert.Greater(t, denial, room, "%s: the room gives way, and n2 is denied its primary after it", dir)
+		assert.Greater(t, restored, denial, "%s: the denial clears no row, and n2 gets its primary back", dir)
 	}
 }
 

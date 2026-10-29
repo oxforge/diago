@@ -68,8 +68,8 @@ type candidate struct {
 // two vertices in one block whose offsets break it. A forced batch
 // outranks the rooms: one that only they make infeasible is accepted, and
 // the rooms its order or its offsets contradict give way. After a round
-// that accepts a batch, the blocks are compacted
-// toward the reference under the minimum separations and the kept rooms.
+// that accepts a batch, the blocks are compacted toward the reference
+// under the minimum separations and the kept rooms.
 func align(in alignInput) []float64 {
 	g := in.g
 	prefix := make([][]float64, len(g.Layers))
