@@ -51,9 +51,10 @@ func TestPack_SideBySideVerticalsTakeTheOtherOrder(t *testing.T) {
 // lanes: four jogs of one text channel (probe seed 388, DOWN, inside G1)
 // whose constraints form a cycle. Three keep two verticals from running
 // side by side (d above b, c above d, a above c) and one only avoids a
-// crossing (b above c). The cycle releases b, held by no side-by-side
-// constraint: b crosses c, and no two verticals share a column. Releasing
-// the unit with the fewest constraints, b first in edge order, would put b
+// crossing (b above c). The cycle releases c, held by no side-by-side
+// constraint once a sits above it (b, which d must sit above, is held by
+// one): b crosses c, and no two verticals share a column. Releasing the
+// unit with the fewest constraints, b first in edge order, would put b
 // above d, d's terminal column on b's port column (C9.1).
 func TestPack_ACycleReleasesACrossingBeforeSideBySideVerticals(t *testing.T) {
 	r := &router{o: text, lanes: laneMap{}}
@@ -128,8 +129,8 @@ func TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn(t *testing.T) {
 
 // TestPack_LogsTheUnitACycleReleases pins S8's lane_cycle_released
 // record: the channel, the edges of the unit a cycle of constraints
-// releases, the edges of the units it was still to sit below, and what
-// its order accepts. In the cycle of
+// releases (released), the edges of the units it was still to sit below
+// (unmet), and what its order accepts. In the cycle of
 // TestPack_ACycleReleasesACrossingBeforeSideBySideVerticals, c, held by
 // no side-by-side constraint once a sits above it, is released above b,
 // which crosses it; in that of
@@ -146,8 +147,8 @@ func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 		}
 		return out
 	}
-	released := func(edge, unmet, accepts string) map[string]any {
-		return rec("lane_cycle_released", map[string]any{"channel": 0.0, "edges": []any{edge}, "unmet": []any{unmet}, "accepts": accepts})
+	releaseRec := func(edge, unmet, accepts string) map[string]any {
+		return rec("lane_cycle_released", map[string]any{"channel": 0.0, "released": []any{edge}, "unmet": []any{unmet}, "accepts": accepts})
 	}
 	for _, tc := range []struct {
 		name string
@@ -155,9 +156,9 @@ func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 		jogs []jog
 		want []map[string]any
 	}{
-		{"a crossing", text, jog3([2]float64{35.5, 46.5}, [2]float64{37.5, 32.5}, [2]float64{39.5, 34.5}, [2]float64{32.5, 39.5}), []map[string]any{released("c", "b", "crossing")}},
-		{"two verticals side by side", text, jog3([2]float64{21, 0}, [2]float64{0, 10}, [2]float64{11, 20}), []map[string]any{released("q", "r", "side_by_side")}},
-		{"two verticals on one column", text, jog3([2]float64{20, 0}, [2]float64{0, 10}, [2]float64{10, 20}), []map[string]any{released("p", "q", "one_column")}},
+		{"a crossing", text, jog3([2]float64{35.5, 46.5}, [2]float64{37.5, 32.5}, [2]float64{39.5, 34.5}, [2]float64{32.5, 39.5}), []map[string]any{releaseRec("c", "b", "crossing")}},
+		{"two verticals side by side", text, jog3([2]float64{21, 0}, [2]float64{0, 10}, [2]float64{11, 20}), []map[string]any{releaseRec("q", "r", "side_by_side")}},
+		{"two verticals on one column", text, jog3([2]float64{20, 0}, [2]float64{0, 10}, [2]float64{10, 20}), []map[string]any{releaseRec("p", "q", "one_column")}},
 		{"the control", screen, jog3([2]float64{40, -20}, [2]float64{-20, 100}), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

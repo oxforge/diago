@@ -18,7 +18,7 @@ func (r *router) emit() [][]model.Point {
 			continue
 		}
 		var pts []model.Point
-		head, tail := chain[0], chain[len(chain)-1]
+		head, tail := r.end(e, ports.Head), r.end(e, ports.Tail)
 		w := r.wires[e]
 		if a := r.attach[e][ports.Head]; a != nil {
 			pts = append(pts, r.sidePoint(head, a.side), model.Point{X: w.stops[0], Y: r.midY(head)})

@@ -27,12 +27,12 @@ func (r *router) deconflict(ctx context.Context) {
 		}
 		w := r.wires[e]
 		for _, which := range [2]int{ports.Head, ports.Tail} {
-			i, v := 0, chain[0]
-			if which == ports.Tail {
-				i, v = len(w.stops)-1, chain[len(chain)-1]
-			}
-			if r.pinned(v) || r.attach[e][which] != nil || r.ranks[e][which].Anchored {
+			if r.fixedEnd(e, which) {
 				continue
+			}
+			i, v := 0, r.end(e, which)
+			if which == ports.Tail {
+				i = len(w.stops) - 1
 			}
 			c, x0 := w.channels(i)[0], w.stops[i]
 			if r.clear(c, x0, e, v, 0) {

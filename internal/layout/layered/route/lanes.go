@@ -68,7 +68,6 @@ func (r *router) packLanes(ctx context.Context) {
 		if len(w.stops) < 2 {
 			continue
 		}
-		chain := g.Chains[e]
 		for i := 0; i+1 < len(w.stops); i++ {
 			j := jog{edge: e, from: w.stops[i], to: w.stops[i+1], toRail: -1, fromRail: -1, head: -1}
 			// settle leaves stops equal, more than Snap apart, or, between two
@@ -78,15 +77,16 @@ func (r *router) packLanes(ctx context.Context) {
 				continue
 			}
 			if i == len(w.stops)-2 {
-				tail := chain[len(chain)-1]
-				if r.pinned(tail) && r.attach[e][1] == nil && math.Abs(j.to-r.x[tail]) <= r.o.Snap {
+				tail := r.end(e, ports.Tail)
+				if r.pinned(tail) && r.attach[e][ports.Tail] == nil && math.Abs(j.to-r.x[tail]) <= r.o.Snap {
 					j.toRail = tail
 				}
 			}
 			if i == 0 {
-				j.head = chain[0]
-				if r.pinned(chain[0]) && r.attach[e][0] == nil && math.Abs(j.from-r.x[chain[0]]) <= r.o.Snap {
-					j.fromRail = chain[0]
+				head := r.end(e, ports.Head)
+				j.head = head
+				if r.pinned(head) && r.attach[e][ports.Head] == nil && math.Abs(j.from-r.x[head]) <= r.o.Snap {
+					j.fromRail = head
 				}
 			}
 			channels[w.start+i] = append(channels[w.start+i], j)
@@ -117,16 +117,16 @@ func (r *router) packLanes(ctx context.Context) {
 func (r *router) pack(ctx context.Context, c int, jogs []jog, loops []int) int {
 	units := r.units(jogs, loops)
 	above, beside, column := r.constraints(units)
-	topo, released := stackOrder(units, above, beside, column)
-	if len(released) > 0 && layoutdbg.Armed(ctx) {
-		for _, rl := range released {
+	topo, rels := stackOrder(units, above, beside, column)
+	if len(rels) > 0 && layoutdbg.Armed(ctx) {
+		for _, rl := range rels {
 			var unmet []string
 			for _, a := range rl.unmet {
 				unmet = append(unmet, r.unitEdges(jogs, units[a])...)
 			}
 			layoutdbg.Decision(ctx, "lane_cycle_released",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
-				"channel", c, "edges", r.unitEdges(jogs, units[rl.unit]), "unmet", unmet, "accepts", rl.accepts)
+				"channel", c, "released", r.unitEdges(jogs, units[rl.unit]), "unmet", unmet, "accepts", rl.accepts)
 		}
 	}
 	// A fan's pair takes one lane (S12, Rule C). A pair still apart once

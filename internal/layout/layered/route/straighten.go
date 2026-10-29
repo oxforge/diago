@@ -31,10 +31,10 @@ func (r *router) straighten(ctx context.Context) {
 		if hi-lo <= r.o.Snap {
 			continue
 		}
-		if column, ok := r.backColumn(e); ok && r.straightOn(ctx, e, w, column, "column") {
+		if column, ok := r.backColumn(e); ok && r.straightOn(ctx, e, w, column, "column", true) {
 			continue
 		}
-		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port") || r.straightOn(ctx, e, w, stops[0], "out_port")) {
+		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", false) || r.straightOn(ctx, e, w, stops[0], "out_port", false)) {
 			continue
 		}
 		if walked := r.walkUp(e, w); walked > 0 {
@@ -47,11 +47,10 @@ func (r *router) straighten(ctx context.Context) {
 
 // straightOn runs edge e's wire w straight on target, which on names (a
 // back edge's pinned column, its in-port's x or its out-port's), when
-// unify can, the column alone where the stops may spread beyond Span
-// (unify's far); it logs how each end got there, and reports whether it
-// did.
-func (r *router) straightOn(ctx context.Context, e int, w wire, target float64, on string) bool {
-	ends, ok := r.unify(e, w, target, on == "column")
+// unify can, far where the stops may spread beyond Span (the column); it
+// logs how each end got there, and reports whether it did.
+func (r *router) straightOn(ctx context.Context, e int, w wire, target float64, on string, far bool) bool {
+	ends, ok := r.unify(e, w, target, far)
 	if ok {
 		layoutdbg.Decision(ctx, "wire_straightened",
 			"phase", "route", "module", "diago", "spec_ref", "S8",
@@ -204,7 +203,7 @@ func (r *router) shifts(w wire, e, i, which int, x float64) bool {
 // wire, S9) never slide, nor does a side column.
 func (r *router) slides(w wire, e, i, which int, x float64) bool {
 	v := r.end(e, which)
-	if r.attach[e][which] != nil || r.pinned(v) || r.ranks[e][which].Anchored || r.node(v).Terminal {
+	if r.fixedEnd(e, which) || r.node(v).Terminal {
 		return false
 	}
 	lo, hi := r.span(v, which).Inside()

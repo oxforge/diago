@@ -11,10 +11,9 @@ import (
 
 // columns settles every side column once every end has attached and every
 // self-loop has its side (S8, Side attachments): each column first runs
-// Reach out; then, in edge order, each moves out over the x it aims at
-// when that column keeps the row clear, an end aiming over its one-hop
-// partner's column after that partner, over where the partner's column
-// landed. So an end attached early never takes a column that a later
+// Reach out; then, in edge order, an edge's head before its tail, each
+// moves out over the x it aims at (columnAim) when that column keeps the
+// row clear. So an end attached early never takes a column that a later
 // end's column, Reach out, leaves no room for. The ends of a side rail
 // land Reach out and move only as one. Last, in edge order, every column
 // that has landed beside another edge's vertical in its channel gives way
@@ -29,13 +28,8 @@ func (r *router) columns(ctx context.Context) {
 		}
 	}
 	for e := range r.attach {
-		for _, which := range [2]int{ports.Head, ports.Tail} {
-			if a := r.attach[e][which]; a != nil && !a.partner {
-				r.moveOut(ctx, e, which)
-			}
-		}
-		for _, which := range [2]int{ports.Head, ports.Tail} {
-			if a := r.attach[e][which]; a != nil && a.partner {
+		for which, a := range r.attach[e] {
+			if a != nil {
 				r.moveOut(ctx, e, which)
 			}
 		}
@@ -53,14 +47,16 @@ func (r *router) columns(ctx context.Context) {
 // farther out than its column and keeps the row clear. An end on a side
 // rail never moves out on its own. A column that the row keeps from moving
 // out falls back to Reach out, and is logged.
+//
+// A head on a node with faces whose tail, on a pinned node, attached first
+// aims over the tail's column before that column moves out, and lands
+// where it would over the column landed: the tail's column moves out only
+// over the head node's center, which lies inside the head's own column
+// Reach out.
 func (r *router) moveOut(ctx context.Context, e, which int) {
 	a := r.attach[e][which]
-	aim := a.aim
-	if a.partner {
-		aim = r.attach[e][1-which].vx
-	}
 	v := r.end(e, which)
-	vx := r.column(v, a.side, aim)
+	vx := r.column(v, a.side, r.columnAim(e, which))
 	if r.railed(e, which) || sign(a.side)*(vx-a.vx) <= 0 {
 		return
 	}
@@ -88,24 +84,40 @@ func (r *router) railed(e, which int) bool {
 // pinned node's side vertex, every other end attached there, in edge
 // order; loop reports whether a self-loop leaves that vertex too.
 func (r *router) onColumn(e, which int) (ends []endRef, loop bool) {
-	a, v := r.attach[e][which], r.end(e, which)
+	v := r.end(e, which)
 	ends = []endRef{{e, which}}
 	if !r.pinned(v) {
 		return ends, false
 	}
-	for f, fe := range r.attach {
-		for w, b := range fe {
-			if b != nil && f != e && b.side == a.side && r.end(f, w) == v {
-				ends = append(ends, endRef{f, w})
+	rail := r.rails[v][slot(r.attach[e][which].side)]
+	for _, en := range rail.ends {
+		if en.edge != e {
+			ends = append(ends, en)
+		}
+	}
+	return ends, rail.loop
+}
+
+// indexRails records what leaves each side vertex of every pinned node
+// (S8): the ends attached there, in edge order, and whether a self-loop
+// leaves it too. It runs once every end has attached and every self-loop
+// has its side; no end attaches or changes side after.
+func (r *router) indexRails() {
+	r.rails = make([][2]sideRail, len(r.g.Level.Nodes))
+	for e, ends := range r.attach {
+		for which, a := range ends {
+			if a == nil {
+				continue
+			}
+			if v := r.end(e, which); r.pinned(v) {
+				rail := &r.rails[v][slot(a.side)]
+				rail.ends = append(rail.ends, endRef{e, which})
 			}
 		}
 	}
 	for _, lj := range r.loopAt {
-		if lj.node == v && lj.side == a.side {
-			loop = true
-		}
+		r.rails[lj.node][slot(lj.side)].loop = true
 	}
-	return ends, loop
 }
 
 // giveWay moves edge e's side column outward when it lies within
@@ -270,7 +282,8 @@ func (r *router) column(v int, side ports.Vertex, aim float64) float64 {
 
 // blocked reports whether a side attachment of node v, a stub from vertex
 // to the column vx at mid-height and the column itself, would come within
-// the node clearance of another vertex of v's row by more than slack: 0
+// the node clearance of another vertex of v's row by more than slack (the
+// stub ends on the column, so its stretch holds the column's x): 0
 // takes the clearance as computed, noise lets a vertex exactly at it,
 // where S7 solves a room to, keep the row clear. A node with self-loops
 // reaches as far out as its outermost loop leg: a node with faces that
@@ -303,7 +316,7 @@ func (r *router) blocked(v int, vx, vertex, slack float64) bool {
 		case !g.Dummy(o) && len(r.loops[o]) > 0:
 			right += ports.LoopOut(r.o.Reach, r.o.InLaneGap, 0, len(r.loops[o]), r.o.Text)
 		}
-		if (vx > left+slack && vx < right-slack) || (lo < right-slack && hi > left+slack) {
+		if lo < right-slack && hi > left+slack {
 			return true
 		}
 	}

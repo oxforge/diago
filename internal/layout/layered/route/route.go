@@ -42,11 +42,16 @@ type Result struct {
 // attachment is a chain end that leaves or enters its node at a side: a
 // diamond's or circle's side vertex, or a side face.
 type attachment struct {
-	side    ports.Vertex // ports.Left or ports.Right
-	vx      float64      // the column the wire runs along beside the node
-	rect    bool         // on a non-pinned node's side face
-	aim     float64      // the x its column runs over when that is farther out than Reach
-	partner bool         // aims over its one-hop partner end's column, which attached first
+	side ports.Vertex // ports.Left or ports.Right
+	vx   float64      // the column the wire runs along beside the node
+	rect bool         // on a non-pinned node's side face
+}
+
+// sideRail is what leaves one side vertex of a pinned node (S8): the ends
+// attached there, in edge order, and whether a self-loop leaves it too.
+type sideRail struct {
+	ends []endRef
+	loop bool
 }
 
 type router struct {
@@ -60,8 +65,9 @@ type router struct {
 	taken    [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free
 	wires    []wire   // per edge; empty for a self-loop
 	claims   [][]claim
-	loopAt   []loopJog // self-loops on pinned nodes, which jog in the channel above their node
-	loopWide [][2]bool // per node: whether a pinned self-loop reaches Reach out on its left/right
+	loopAt   []loopJog     // self-loops on pinned nodes, which jog in the channel above their node
+	loopWide [][2]bool     // per node: whether a pinned self-loop reaches Reach out on its left/right
+	rails    [][2]sideRail // per node: what leaves its left and right side vertex, on a pinned node (indexRails)
 	lanes    laneMap
 	rowTop   []float64
 	rowH     []float64
@@ -76,6 +82,7 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	r.assignPorts(ctx)
 	r.loopSides()
 	r.attachRects()
+	r.indexRails()
 	r.columns(ctx)
 	r.buildWires()
 	r.deconflict(ctx)

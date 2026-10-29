@@ -19,6 +19,10 @@ const (
 	CapRatio = 0.18 // a cylinder's cap, as a fraction of its height
 )
 
+// cell is one text-profile cell along a face, in the engine's units: the
+// text profile lays out in cells (S14).
+const cell = 1.0
+
 // Pinned reports whether a node of shape s connects only at its four
 // vertices (C8): diamonds and circles, except in the text profile, where
 // every shape is a box.
@@ -46,7 +50,7 @@ func (s Span) At(k, n int) float64 {
 	if !s.Cells {
 		return s.Lo + (s.Hi-s.Lo)*float64(k+1)/float64(n+1)
 	}
-	step := max(1, math.Floor((s.Hi-s.Lo)/float64(n+1)))
+	step := max(cell, math.Floor((s.Hi-s.Lo)/float64(n+1)))
 	mid := (s.Hi - s.Lo) / 2
 	at := mid + (float64(k)-float64(n-1)/2)*step
 	if at < mid && at == math.Floor(at) {
@@ -73,7 +77,7 @@ func (s Span) Inner() (lo, hi float64) {
 func (s Span) Inside() (lo, hi float64) {
 	lo, hi = s.Inner()
 	if s.Cells {
-		lo, hi = max(lo, s.Lo+1), min(hi, s.Hi-1)
+		lo, hi = max(lo, s.Lo+cell), min(hi, s.Hi-cell)
 	}
 	return lo, hi
 }

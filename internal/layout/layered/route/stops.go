@@ -37,18 +37,16 @@ func (w wire) channels(i int) []int {
 // pinnedEnd reports whether edge e's end is a vertex of a pinned node that
 // is not a side attachment: the in-vertex or the bottom, which never moves.
 func (r *router) pinnedEnd(e, which int) bool {
-	chain := r.g.Chains[e]
-	v := chain[0]
-	if which == ports.Tail {
-		v = chain[len(chain)-1]
-	}
-	return r.pinned(v) && r.attach[e][which] == nil
+	return r.pinned(r.end(e, which)) && r.attach[e][which] == nil
 }
 
-// fixedEnd reports whether edge e's end keeps its x when a stop within
-// Snap meets it (S8): a pinned node's vertex, which never moves, a side
-// column, which keeps Reach outside its side, or an anchored port on a
-// group's face, which meets its terminal inside the group (S9).
+// fixedEnd reports whether edge e's end keeps its x (S8): a pinned node's
+// vertex, which never moves, a side column, which keeps Reach outside its
+// side, or an anchored port on a group's face, which meets its terminal
+// inside the group (S9). A stop within Snap that meets such an end moves
+// onto it (buildWires); the end never gives way as a port (deconflict),
+// slides along its face (slides) or attaches at a side face
+// (attachRect).
 func (r *router) fixedEnd(e, which int) bool {
 	return r.pinnedEnd(e, which) || r.attach[e][which] != nil || r.ranks[e][which].Anchored
 }
@@ -140,9 +138,9 @@ func (r *router) hold(e, i int, x float64) {
 	node := -1
 	switch i {
 	case 0:
-		node = r.g.Chains[e][0]
+		node = r.end(e, ports.Head)
 	case len(w.stops) - 1:
-		node = r.g.Chains[e][len(r.g.Chains[e])-1]
+		node = r.end(e, ports.Tail)
 	}
 	for _, c := range w.channels(i) {
 		r.claims[c] = append(r.claims[c], claim{x: x, edge: e, stop: i, node: node})
