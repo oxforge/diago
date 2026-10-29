@@ -13,6 +13,7 @@ import (
 	"github.com/oxforge/diago/internal/export"
 	"github.com/oxforge/diago/internal/export/drawio"
 	"github.com/oxforge/diago/internal/export/excalidraw"
+	"github.com/oxforge/diago/internal/layout/layered"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
 	"github.com/oxforge/diago/internal/model"
 	pngrender "github.com/oxforge/diago/internal/render/png"
@@ -136,7 +137,8 @@ func parseDiffInputs(before, after []byte) (diffInputs, error) {
 // anchored on before's carrier, its order completed from after's
 // (diff.UnionGraph.Anchor; text: under the text profile, on the stamped
 // copy so boxes fit their prefixes). Removed elements are real participants.
-// It also returns the before layout's own carrier (basePG.LayoutHints),
+// On screen every node wraps as its own version's layout wraps it
+// (versionCounts). It also returns the before layout's own carrier (basePG.LayoutHints),
 // whose Ranked the union's anchor shares: flatRankedDiffFields checks a
 // union flat edge's id against it to tell a kept fallback (S13, keepRanked)
 // from a fresh one.
@@ -154,12 +156,33 @@ func layoutFlowDiff(ctx context.Context, u diff.UnionGraph, before, after *model
 	if err != nil {
 		return nil, nil, fmt.Errorf("diff: layout after: %w", err)
 	}
-	pg, err := layoutWith(ctx, union, th, text, u.Anchor(basePG.LayoutHints, afterPG.LayoutHints))
+	anchor := u.Anchor(basePG.LayoutHints, afterPG.LayoutHints)
+	var pg *model.PositionedGraph
+	if text {
+		pg, err = layoutWith(ctx, union, th, true, anchor)
+	} else {
+		cfg := screenConfig(th)
+		cfg.Size.Counts = versionCounts(basePG, afterPG)
+		pg, err = layered.Layout(ctx, union, cfg, anchor)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("diff: layout union: %w", err)
 	}
 	reportContract(ctx, pg, union, text)
 	return pg, basePG.LayoutHints, nil
+}
+
+// versionCounts is, per node of a diff, the line count its own version's
+// layout gives its label (S13, Diff; S1, Parallel labels in a diff):
+// after's for a node the after spec holds, before's for a removed one.
+func versionCounts(before, after *model.PositionedGraph) map[string]int {
+	counts := make(map[string]int, len(before.Nodes)+len(after.Nodes))
+	for _, pg := range []*model.PositionedGraph{before, after} {
+		for _, n := range pg.Nodes {
+			counts[n.ID] = max(1, len(n.Lines))
+		}
+	}
+	return counts
 }
 
 // graphStatuses is a flow or class union's statuses for a diff render, the

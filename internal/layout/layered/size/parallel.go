@@ -3,6 +3,7 @@ package size
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/oxforge/diago/internal/layout/layered/cycle"
@@ -20,13 +21,18 @@ const parallelGain = 0.05
 // each node's screen label. A candidate is a node whose label compacts,
 // with exactly one edge ending at it (flat edges and self-loops counted),
 // that edge a forward edge from another node: not flat, and not reversed
-// by S2's search over the whole graph's other edges, groups ignored and
+// by S2's search over the whole graph's non-flat edges, groups ignored and
 // with no previous layout. Two candidates are siblings in one container,
 // with one shape and labels of one word count, when their in-edges leave
 // the same node or one's leaves the other. A group is the candidates
 // siblinghood links, two or more, in declaration order; the groups come
 // in their first members' order.
 func parallelGroups(g model.Graph, labels []screenLabel) [][]int {
+	// no candidate without a compact label: a graph of none, a class
+	// diagram's or one of one-word labels, runs no search
+	if !slices.ContainsFunc(labels, func(l screenLabel) bool { return l.tried != nil }) {
+		return nil
+	}
 	index := make(map[string]int, len(g.Nodes))
 	for i, n := range g.Nodes {
 		index[n.ID] = i
@@ -195,4 +201,24 @@ func wrapAlike(ctx context.Context, nodes []model.Node, members []int, labels []
 	layoutdbg.Decision(ctx, "siblings_wrapped",
 		"phase", "size", "module", "diago", "spec_ref", "S1",
 		"nodes", ids, "first_lines", lo, "sums", sums, "lines", count, "kept", kept)
+}
+
+// versioned gives a diff union's compact label the line count its own
+// version's layout gives it (S1, Parallel labels in a diff; S13, Diff),
+// counts[id], and that count's balanced wrap. A count the label did not
+// try, or a node counts does not list, keeps the label's own count. The
+// version_wrapped record logs a count that differs from the label's own.
+func versioned(ctx context.Context, id string, l *screenLabel, counts map[string]int) {
+	t := l.tried
+	if t == nil {
+		return
+	}
+	count, ok := counts[id]
+	if !ok || count < t.first || count >= t.first+len(t.lines) || count == t.first+t.own {
+		return
+	}
+	l.lines = t.lines[count-t.first]
+	layoutdbg.Decision(ctx, "version_wrapped",
+		"phase", "size", "module", "diago", "spec_ref", "S1",
+		"node", id, "lines", count, "own_lines", t.first+t.own)
 }

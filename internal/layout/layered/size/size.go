@@ -22,7 +22,8 @@ type Font struct {
 	Size   float64
 }
 
-// Options carries S1's values from the Config (S14). With Cells set, every
+// Options carries S1's values from the Config (S14), and for a diff's
+// union the line counts of its versions (Counts). With Cells set, every
 // length is in character cells and text is measured by its terminal
 // display width (cells.Width); Measure and the fonts are then unused.
 type Options struct {
@@ -41,6 +42,12 @@ type Options struct {
 	ClassPadX        float64 // screen: record-box padding beside the text
 	ClassPadY        float64 // screen: record-box padding above and below a compartment
 	ClassMinW        float64 // screen: the narrowest record-box text
+
+	// Counts sizes a diff's union (S13, Diff; S1, Parallel labels in a
+	// diff): per node id, the line count its own version's layout gives
+	// its label. Set, the graph forms no parallel group of its own and a
+	// compact label it lists takes that count; nil outside a diff.
+	Counts map[string]int
 }
 
 // Size is a node's measured box in the output frame: W is horizontal.
@@ -63,7 +70,8 @@ const noise = 1e-6
 
 // Measure sizes every node of g, in order (S1). On screen, a compact
 // label whose node has siblings in g wraps with them (Parallel labels),
-// which is all S1 reads g's edges and groups for. Each node's node_sized
+// which is all S1 reads g's edges and groups for; in a diff's union
+// (o.Counts set) it takes its own version's line count instead. Each node's node_sized
 // record logs its box and its lines: a label's, or a record box's header,
 // attributes and methods.
 func Measure(ctx context.Context, g model.Graph, o Options) []Size {
@@ -81,8 +89,14 @@ func Measure(ctx context.Context, g model.Graph, o Options) []Size {
 		}
 	}
 	if !o.Cells {
-		for _, members := range parallelGroups(g, labels) {
-			wrapAlike(ctx, nodes, members, labels)
+		if o.Counts != nil {
+			for i, n := range nodes {
+				versioned(ctx, n.ID, &labels[i], o.Counts)
+			}
+		} else {
+			for _, members := range parallelGroups(g, labels) {
+				wrapAlike(ctx, nodes, members, labels)
+			}
 		}
 		for i, n := range nodes {
 			if n.Members == nil {

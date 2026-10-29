@@ -12,6 +12,7 @@ import (
 
 	"github.com/oxforge/diago/internal/diff"
 	seqlayout "github.com/oxforge/diago/internal/layout/sequence"
+	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/theme"
 )
 
@@ -194,4 +195,56 @@ func TestDiff_ActivationFlags(t *testing.T) {
 			assert.Equal(t, []bar{{"w", 0, y[1], y[2]}}, bars, "only after's bar, not nested in the removed one")
 		})
 	})
+}
+
+// TestLayoutFlowDiff_WrapsEveryNodeAsItsVersionDoes pins S13's Diff and
+// S1's Parallel labels in a diff: every union node takes the lines its
+// own version's layout gives it, a node the after spec holds the after
+// layout's and a removed node the before layout's, though the union's
+// merged edges would group it otherwise. In the cascade of "Accept 0?" to
+// "Accept 2?", moving d0->d1 to s->d1 gives d1 two in-edges in the union
+// alone (both versions wrap it on two lines with its siblings); dropping
+// d0->d1 leaves it no sibling in the after spec (one line), where the
+// union still chains it (two). In the fan, the removed d1 wraps with d0
+// before, while the union, where d0 has a second in-edge, leaves it alone
+// on one line.
+func TestLayoutFlowDiff_WrapsEveryNodeAsItsVersionDoes(t *testing.T) {
+	th, err := resolveTheme("default")
+	require.NoError(t, err)
+	for _, c := range []struct {
+		name, before, after string
+		node                string // the node the union alone would wrap otherwise
+	}{
+		{"an in-edge moved", "diff-parallel-cascade-v1.json", "diff-parallel-cascade-v2.json", "d1"},
+		{"an in-edge removed", "diff-parallel-cascade-v1.json", "diff-parallel-cascade-v3.json", "d1"},
+		{"a removed node", "diff-parallel-fan-v1.json", "diff-parallel-fan-v2.json", "d1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in, err := parseDiffInputs(example(t, c.before), example(t, c.after))
+			require.NoError(t, err)
+			ctx := context.Background()
+			lines := func(pg *model.PositionedGraph) map[string][]string {
+				out := map[string][]string{}
+				for _, n := range pg.Nodes {
+					out[n.ID] = n.Lines
+				}
+				return out
+			}
+			beforePG, err := layoutWith(ctx, *in.flowBefore, th, false, nil)
+			require.NoError(t, err)
+			afterPG, err := layoutWith(ctx, *in.flowAfter, th, false, nil)
+			require.NoError(t, err)
+			u := diff.BuildUnion(in.flowBefore, in.flowAfter)
+			alone, err := layoutWith(ctx, u.Graph, th, false, nil)
+			require.NoError(t, err)
+			want := lines(beforePG)
+			for id, l := range lines(afterPG) {
+				want[id] = l
+			}
+			require.NotEqual(t, want[c.node], lines(alone)[c.node], "the union alone wraps %s otherwise", c.node)
+			pg, _, err := layoutFlowDiff(ctx, u, in.flowBefore, in.flowAfter, th, false)
+			require.NoError(t, err)
+			assert.Equal(t, want, lines(pg), "every node as its version wraps it")
+		})
+	}
 }

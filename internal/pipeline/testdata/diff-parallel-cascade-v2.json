@@ -1,0 +1,23 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "s", "label": "Start", "shape": "rounded"},
+    {"id": "d0", "label": "Accept 0?", "shape": "diamond"},
+    {"id": "x0", "label": "Fail 0"},
+    {"id": "d1", "label": "Accept 1?", "shape": "diamond"},
+    {"id": "x1", "label": "Fail 1"},
+    {"id": "d2", "label": "Accept 2?", "shape": "diamond"},
+    {"id": "x2", "label": "Fail 2"},
+    {"id": "ok", "label": "OK"}
+  ],
+  "edges": [
+    {"from": "s", "to": "d0"},
+    {"from": "d0", "to": "x0", "label": "no"},
+    {"from": "s", "to": "d1"},
+    {"from": "d1", "to": "x1", "label": "no"},
+    {"from": "d1", "to": "d2", "label": "yes"},
+    {"from": "d2", "to": "x2", "label": "no"},
+    {"from": "d2", "to": "ok", "label": "yes"}
+  ]
+}

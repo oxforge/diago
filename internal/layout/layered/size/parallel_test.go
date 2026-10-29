@@ -260,3 +260,55 @@ func TestMeasure_ParallelLabelsNotInCells(t *testing.T) {
 	assert.Equal(t, map[string][]string{"s": nil, "d0": nil, "d1": nil, "d2": nil}, linesOf(t, g, inCells))
 	assert.Empty(t, wrapped(t, g, inCells))
 }
+
+// A node's container is the innermost group listing it: "Accept 0?" and
+// "Accept 1?", fanned out of s, wrap alike when the inner group of two
+// nested ones lists both, and apart when it lists one and the outer group
+// the other.
+func TestMeasure_ParallelLabelsTakeTheInnermostContainer(t *testing.T) {
+	nodes := []string{"s", "a:diamond:Accept 0?", "b:diamond:Accept 1?"}
+	for _, c := range []struct {
+		name         string
+		inner, outer []string
+		b            []string
+	}{
+		{"both in the inner group", []string{"a", "b"}, nil, []string{"Accept", "1?"}},
+		{"one in each", []string{"a"}, []string{"b"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := flow(t, nodes, "s->a", "s->b")
+			g.Groups = []model.Group{
+				{ID: "outer", Label: "Outer", Contains: c.outer, Children: []string{"inner"}, Depth: 1},
+				{ID: "inner", Label: "Inner", Contains: c.inner, Depth: 2},
+			}
+			got := linesOf(t, g, screen)
+			assert.Equal(t, []string{"Accept", "0?"}, got["a"])
+			assert.Equal(t, c.b, got["b"])
+		})
+	}
+}
+
+// In a diff's union (Counts set) a compact label takes its version's line
+// count and the graph forms no group of its own: the cascade, which wraps
+// alike on two lines by itself, takes one line for "Accept 0?" and two for
+// "Accept 1?" as its versions give them; "Accept 2?" keeps its own two
+// lines under a count it never tries (five), and "Accept 3?", unlisted,
+// its own too.
+func TestMeasure_ParallelLabelsInADiffTakeTheirVersionsCounts(t *testing.T) {
+	g := flow(t, []string{"s", "d0:diamond:Accept 0?", "d1:diamond:Accept 1?", "d2:diamond:Accept 2?", "d3:diamond:Accept 3?"},
+		"s->d0", "d0->d1", "d1->d2", "d2->d3")
+	o := screen
+	o.Counts = map[string]int{"s": 1, "d0": 1, "d1": 2, "d2": 5}
+	assert.Equal(t, map[string][]string{"s": nil, "d0": nil, "d1": {"Accept", "1?"}, "d2": {"Accept", "2?"}, "d3": one(screen, g.Nodes[4]).Lines},
+		linesOf(t, g, o))
+	ctx, buf := layoutdbgtest.Capture()
+	Measure(ctx, g, o)
+	versioned := map[string]any{}
+	for _, rec := range layoutdbgtest.Records(t, buf) {
+		require.NotEqual(t, "siblings_wrapped", rec["decision"], "no group in a diff's union")
+		if rec["decision"] == "version_wrapped" {
+			versioned[rec["node"].(string)] = []any{rec["lines"], rec["own_lines"]}
+		}
+	}
+	assert.Equal(t, map[string]any{"d0": []any{1.0, 2.0}, "d1": []any{2.0, 1.0}}, versioned, "the counts that differ from each label's own")
+}
