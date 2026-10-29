@@ -3,6 +3,7 @@ package layered
 import (
 	"context"
 	"math"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -613,6 +615,32 @@ func TestLayout_AParallelogramsTopAndBottomPortsLineUp(t *testing.T) {
 			sort.Float64s(ins)
 			sort.Float64s(outs)
 			assert.InDeltaSlice(t, ins, outs, 1e-6, "the in-ports and the out-ports line up")
+		})
+	}
+}
+
+// TestLayout_TheRailClauseCountsASelfLoopOnTheRail pins S7's rail clause
+// on a side vertex an exit shares with a self-loop (a grouped random
+// graph): diamond n1's two exits take its left and right vertices, so its
+// loop n1->n1 leaves the right one too (S8, Self-loops), a side rail that
+// the router never moves out. n3's port lies 8 px beyond that column on
+// the baseline, which counted alone would have reached it: the exit is
+// forced onto the column, and n1->n3 routes as an L, three points, in
+// every direction, where it jogged below the column (five points). The
+// control: n1->n0, alone on n1's other side vertex, an L either way.
+func TestLayout_TheRailClauseCountsASelfLoopOnTheRail(t *testing.T) {
+	raw, err := os.ReadFile("testdata/exit-beside-a-self-loop.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g.Direction = dir
+			pg := lay(t, *g, screen(), dir)
+			lone := edge(t, pg, "n1->n0#0").Points
+			assert.Len(t, lone, 3, "n1->n0 is an L: %v", lone)
+			railed := edge(t, pg, "n1->n3#0").Points
+			assert.Len(t, railed, 3, "n1->n3 is an L: %v", railed)
 		})
 	}
 }
