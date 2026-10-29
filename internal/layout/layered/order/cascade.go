@@ -136,18 +136,20 @@ func offside(ds []decision, count int, at []int) []int {
 	return off
 }
 
-// oneSide tries S6's cascade moves on g's order (Cascades on one side):
-// each decision off its cascade's side (offside), in vertex order, whose
-// secondary's next vertex is a node of the same band as its primary's
-// (Bands), has that vertex moved to just beyond the primary's, then the
-// primary's to just beyond it, and each ordering seeds a run of
-// anchoredSweeps. It returns the first run's best with as many crossings
-// as crossings, no more vertices enclosed (Loops kept together), no more
-// side-aware crossings (Side-aware crossings) and fewer decisions off
-// their cascade's side, with its crossings, the sweeps run and true; or
-// g's order, crossings, the sweeps run and false when none has, or when
-// ctx is done before the next move. A run with fewer crossings is not
-// taken either: the move is a pure tie-break.
+// oneSide tries S6's cascade moves on g's order (Cascades on one side), a
+// screen layout's: each decision off its cascade's side (offside), in
+// vertex order, whose secondary's next vertex is a node of the same band
+// as its primary's (Bands), has that vertex moved to just beyond the
+// primary's, then the primary's, a dummy too, to just beyond it (S7
+// forces a primary's first hop straight under its diamond whatever its
+// length), and each ordering seeds a run of anchoredSweeps. It returns
+// the first run's best with as many crossings as crossings, no more
+// vertices enclosed (Loops kept together), no more side-aware crossings
+// (Side-aware crossings) and fewer decisions off their cascade's side,
+// with its crossings, the sweeps run and true; or g's order, crossings,
+// the sweeps run and false when none has, or when ctx is done before the
+// next move. A run with fewer crossings is not taken either: the move is
+// a pure tie-break.
 func oneSide(ctx context.Context, g *lgraph.Graph, crossings int) ([][]int, int, int, bool) {
 	ds, count := cascades(g)
 	if count == 0 {

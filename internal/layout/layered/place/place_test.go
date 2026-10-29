@@ -51,7 +51,7 @@ func ordered(t *testing.T, ctx context.Context, lv *lgraph.Level) *lgraph.Graph 
 	reversed := cycle.Break(ctx, lv, nil)
 	g, err := lgraph.Build(lv, rank.Assign(ctx, lv, reversed, nil), reversed, 8)
 	require.NoError(t, err)
-	g.Layers = order.Minimize(ctx, g, false)
+	g.Layers = order.Minimize(ctx, g, order.Options{})
 	return g
 }
 

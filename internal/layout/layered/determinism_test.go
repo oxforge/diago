@@ -68,7 +68,7 @@ func TestArrange_Deterministic(t *testing.T) {
 			"s->c:diamond", "c->d:diamond", "c->ec", "d->ok2", "d->ed", "ok2->done2"}, model.Down, false},
 		{"interleaved parts", interleavedParts, model.Down, false},
 		{"a cascade on one side", cascadeOfDecisions, model.Down, false},
-		{"two cascades on their own sides in text", twoCascades, model.Right, true},
+		{"two cascades on their own sides", twoCascades, model.Right, false},
 		{"a pinned neighbor's loop and side exits", []string{"m:diamond->a", "m->b", "a->a2", "o:diamond->p", "o->q", "o->o"}, model.Down, false},
 	}
 	for _, tc := range cases {

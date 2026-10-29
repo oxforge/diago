@@ -44,7 +44,7 @@ func ids(g *lgraph.Graph) [][]string {
 func TestMinimize_UntanglesACrossing(t *testing.T) {
 	g := graph(t, "a", "b", "c", "d", "a->d", "b->c")
 	require.Equal(t, 1, g.Crossings())
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"a", "b"}, {"d", "c"}}, ids(g))
 	assert.Equal(t, 0, g.Crossings())
 }
@@ -54,7 +54,7 @@ func TestMinimize_KeepsTheSeedAmongEqualCrossings(t *testing.T) {
 	// order: b before a, d before c) is nearest to itself and wins; a
 	// lexicographic tie-break would have reordered it to a b / c d.
 	g := graph(t, "b", "a", "d", "c", "b->d", "b->c", "a->d", "a->c")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"b", "a"}, {"d", "c"}}, ids(g))
 	assert.Equal(t, 1, g.Crossings())
 }
@@ -65,7 +65,7 @@ func TestMinimize_PrefersTheSeedOverALaterEqualOrdering(t *testing.T) {
 	// children's median is 0.5: a b i ties the seed at one crossing but
 	// orders one pair opposite to it, so the seed stays.
 	g := graph(t, "a", "i", "b", "a->c", "a->d", "b->c", "b->d")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"a", "i", "b"}, {"c", "d"}}, ids(g))
 	assert.Equal(t, 1, g.Crossings())
 }
@@ -75,7 +75,7 @@ func TestMinimize_TakesTheEarliestAmongEqualDistances(t *testing.T) {
 	// third, fifth and seventh reach another one-crossing ordering (n2
 	// before n1 on top), also at distance 2, and the earliest stays.
 	g := graph(t, "n0", "n1", "n2", "n3", "n4", "n1->n4", "n2->n4", "n4->n0", "n4->n3", "n2->n0", "n1->n0")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"n1", "n2"}, {"n1->n0#0@1", "n4", "n2->n0#0@1"}, {"n0", "n3"}}, ids(g))
 	assert.Equal(t, 1, g.Crossings())
 }
@@ -104,14 +104,14 @@ func TestTranspose_KeepsAPairWhoseSwapGainsNothing(t *testing.T) {
 func TestMinimize_LeavesACrossingFreeSeed(t *testing.T) {
 	g := graph(t, "r->c", "r->a", "r->b", "a->x")
 	before := ids(g)
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, before, ids(g))
 }
 
 func TestMinimize_IsPure(t *testing.T) {
 	g := graph(t, "a", "b", "c", "d", "a->d", "b->c")
 	before := ids(g)
-	result := Minimize(context.Background(), g, false)
+	result := Minimize(context.Background(), g, Options{})
 	assert.Equal(t, before, ids(g), "Minimize must not modify its argument")
 	g.Layers = result
 	assert.Equal(t, [][]string{{"a", "b"}, {"d", "c"}}, ids(g))
@@ -166,7 +166,7 @@ func TestMinimize_NeverWorseThanTheSeed(t *testing.T) {
 			seedLayers[l] = slices.Sorted(slices.Values(layer))
 		}
 		before := g.Crossings()
-		g.Layers = Minimize(context.Background(), g, false)
+		g.Layers = Minimize(context.Background(), g, Options{})
 		assert.LessOrEqual(t, g.Crossings(), before, "trial %d", trial)
 		for l, layer := range g.Layers {
 			assert.Equal(t, seedLayers[l], slices.Sorted(slices.Values(layer)), "trial %d layer %d is a permutation", trial, l)
@@ -197,17 +197,17 @@ func build(t *testing.T, layers []int, terminals []string, heads map[int]float64
 func TestMinimize_KeepsTheBands(t *testing.T) {
 	specs := []string{"x", "y", "tx", "ty", "x->ty", "y->tx"}
 	g := build(t, []int{0, 0, 1, 1}, []string{"tx", "ty"}, nil, specs...)
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"x", "y"}, {"ty", "tx"}}, ids(g), "free, the terminal row moves")
 
 	g = build(t, []int{0, 0, 1, 1}, []string{"tx", "ty"}, nil, specs...)
 	g.Bands = []int{-1, -1, 0, 1}
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"y", "x"}, {"tx", "ty"}}, ids(g), "in two bands it stays, and x and y swap")
 
 	g = build(t, []int{0, 0, 1, 1}, []string{"tx", "ty"}, nil, specs...)
 	g.Bands = []int{-1, -1, 0, 0}
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"x", "y"}, {"ty", "tx"}}, ids(g), "within one band it moves")
 }
 
@@ -216,7 +216,7 @@ func TestMinimize_KeepsTheBands(t *testing.T) {
 func TestMinimize_CountsAnchoredEnds(t *testing.T) {
 	g := build(t, []int{0, 1, 1}, nil, map[int]float64{0: -50, 1: 50}, "g", "b", "a", "g->a", "g->b")
 	require.Equal(t, 1, g.Crossings(), "g->a leaves left of g->b, a sits right of b")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"g"}, {"a", "b"}}, ids(g))
 }
 
@@ -228,7 +228,7 @@ func TestMinimize_TriesUpwardFirst(t *testing.T) {
 	g := build(t, []int{0, 1, 1, 2, 2}, nil, map[int]float64{1: 50, 2: -20},
 		"u", "rt", "ix", "db", "web", "u->rt", "rt->web", "rt->db", "ix->db")
 	require.Equal(t, 1, g.Crossings())
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{{"u"}, {"ix", "rt"}, {"db", "web"}}, ids(g))
 	assert.Equal(t, 0, g.Crossings())
 }
@@ -277,7 +277,7 @@ func TestMinimize_RestartsFromItsBest(t *testing.T) {
 		"n3->n0", "n6->n0", "n2->n0", "n0->n5", "n3->n1", "n0->n5", "n2->n5")
 	first, crossings, _ := run(context.Background(), g, defaultSweeps)
 	require.Equal(t, 1, crossings, "the fixture must leave the first run a crossing")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, 0, g.Crossings())
 	assert.NotEqual(t, first, g.Layers)
 }
@@ -296,12 +296,12 @@ func TestMinimize_IsItsOwnAnchoredOrdering(t *testing.T) {
 			specs = append(specs, fmt.Sprintf("n%d->n%d", rng.IntN(n), rng.IntN(n)))
 		}
 		g := graph(t, specs...)
-		g.Layers = Minimize(context.Background(), g, false)
+		g.Layers = Minimize(context.Background(), g, Options{})
 		want := slices.Clone(g.Layers)
 		for l := range want {
 			want[l] = slices.Clone(want[l])
 		}
-		assert.Equal(t, want, Minimize(context.Background(), g, true), "trial %d: %v", trial, specs)
+		assert.Equal(t, want, Minimize(context.Background(), g, Options{Anchored: true}), "trial %d: %v", trial, specs)
 	}
 }
 
@@ -330,13 +330,13 @@ func ordered(t *testing.T, order func(context.Context, *lgraph.Graph) [][]int, s
 // records no cap.
 func TestMinimize_StopsAtItsReplacementCap(t *testing.T) {
 	specs := []string{"a", "b", "c", "d", "e", "f", "c->f", "c->d", "e->a", "e->d", "f->c", "d->a", "b->d"}
-	g, got := ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return Minimize(ctx, g, false) }, specs...)
+	g, got := ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return Minimize(ctx, g, Options{}) }, specs...)
 	chosen := got["order_chosen"]
 	require.Equal(t, []any{1.0, 0.0, 1.0}, []any{chosen["restarts"], chosen["side_moves"], chosen["loop_moves"]}, "two replacements")
 	assert.Zero(t, g.Crossings())
 	assert.NotContains(t, got, "order_capped")
 
-	g, got = ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return settle(ctx, g, false, 1) }, specs...)
+	g, got = ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return settle(ctx, g, Options{}, 1) }, specs...)
 	assert.Equal(t, [][]string{{"b", "e", "c"}, {"e->a#0@1", "d", "f"}, {"a"}}, ids(g), "the loop transposition's ordering")
 	assert.Equal(t, 1, g.Crossings())
 	assert.Zero(t, newSweeper(g).enclosed())
@@ -379,7 +379,7 @@ func TestSeed_TiesKeepTheCurrentOrder(t *testing.T) {
 // a level anchored on it is, S6 keeps it (C18.1).
 func TestMinimize_InterleavedChainsTakeOppositeSides(t *testing.T) {
 	g := graph(t, "a->b", "b->c", "c->d", "d->e", "d->a", "e->b")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{
 		{"a"},
 		{"b", "d->a#0@1"},
@@ -388,7 +388,7 @@ func TestMinimize_InterleavedChainsTakeOppositeSides(t *testing.T) {
 		{"e"},
 	}, ids(g))
 	assert.Equal(t, 0, g.Crossings())
-	assert.Equal(t, g.Layers, Minimize(context.Background(), g, true))
+	assert.Equal(t, g.Layers, Minimize(context.Background(), g, Options{Anchored: true}))
 }
 
 // TestMinimize_TheShorterInterleavedChainMoves pins the counter-flow
@@ -405,7 +405,7 @@ func TestMinimize_TheShorterInterleavedChainMoves(t *testing.T) {
 	}
 	for _, backs := range [][]string{{"d->a", "f->b"}, {"f->b", "d->a"}} {
 		g := graph(t, append([]string{"a->b", "b->c", "c->d", "d->e", "e->f"}, backs...)...)
-		g.Layers = Minimize(context.Background(), g, false)
+		g.Layers = Minimize(context.Background(), g, Options{})
 		assert.Equal(t, want, ids(g), "%v", backs)
 		assert.Equal(t, 0, g.Crossings(), "%v", backs)
 	}
@@ -450,7 +450,7 @@ func moved(t *testing.T, g *lgraph.Graph, id string, right bool) int {
 // crossings.)
 func TestMinimize_NestedChainsKeepTheirSides(t *testing.T) {
 	g := graph(t, "a->b", "b->c", "c->d", "d->e", "c->x", "e->a", "x->a")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{
 		{"a"},
 		{"b", "e->a#0@1", "x->a#0@1"},
@@ -500,7 +500,7 @@ func TestMinimize_ForwardChainsKeepTheirSides(t *testing.T) {
 		}},
 	} {
 		g := graph(t, append([]string{"a->b", "b->c", "c->d", "d->e"}, f.backs...)...)
-		g.Layers = Minimize(context.Background(), g, false)
+		g.Layers = Minimize(context.Background(), g, Options{})
 		assert.Equal(t, f.want, ids(g), "%v", f.backs)
 		assert.Equal(t, 1, g.Crossings(), "%v: a crossing is left, so the side moves ran", f.backs)
 		assert.Zero(t, moved(t, g, f.mover, false), "%v: a side move would untangle the pair", f.backs)
@@ -516,7 +516,7 @@ func TestMinimize_ForwardChainsKeepTheirSides(t *testing.T) {
 // left ends would take one away.
 func TestMinimize_AChainCrossingTwoKeepsItsSide(t *testing.T) {
 	g := graph(t, "a->b", "b->c", "c->d", "d->e", "e->f", "f->g", "g->h", "d->a", "h->e", "g->b")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{
 		{"a"},
 		{"b", "d->a#0@1"},
@@ -550,7 +550,7 @@ func TestMinimize_TheRightEndsWhenTheLeftEndsFail(t *testing.T) {
 	require.Equal(t, g.Layers, first, "the sweeps keep the seed")
 	require.Equal(t, 1, crossings)
 	require.Equal(t, 1, moved(t, g, "e->b#0", false), "the left ends keep the crossing")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, [][]string{
 		{"a"},
 		{"d->a#0@1", "b"},
@@ -616,7 +616,7 @@ func requireWhole(t *testing.T, g *lgraph.Graph, got [][]int) {
 func TestMinimize_StopsWithAWholeOrderingWhenTheContextIsDone(t *testing.T) {
 	minimizeOn := func(n int) func(context.Context, *lgraph.Graph) [][]int {
 		return func(ctx context.Context, g *lgraph.Graph) [][]int {
-			return Minimize(&lgraphtest.Countdown{Context: ctx, N: n}, g, false)
+			return Minimize(&lgraphtest.Countdown{Context: ctx, N: n}, g, Options{})
 		}
 	}
 	_, live := ordered(t, minimizeOn(math.MaxInt), k33...)

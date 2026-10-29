@@ -32,14 +32,14 @@ func TestMinimize_KeepsALoopTogether(t *testing.T) {
 	g := graph(t, flowLoop...)
 	require.Equal(t, []string{"process", "end", "increment->check#0@3"}, ids(g)[3], "the seed")
 	require.Equal(t, 1, newSweeper(g).enclosed(), "i++'s upper neighbors enclose End")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, []string{"end", "process", "increment->check#0@3"}, ids(g)[3])
 	assert.Zero(t, g.Crossings())
 	assert.Zero(t, newSweeper(g).enclosed())
 
 	g = graph(t, "start:circle->init", "init->check:diamond", "check->end:circle", "check->process",
 		"process->increment", "increment->check")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, []string{"end", "process", "increment->check#0@3"}, ids(g)[3])
 }
 
@@ -58,7 +58,7 @@ func TestMinimize_PicksTheOrderingThatEnclosesNone(t *testing.T) {
 		g := graph(t, specs...)
 		setLayers(t, g, seed)
 		require.Zero(t, g.Crossings(), "%v", seed)
-		g.Layers = Minimize(context.Background(), g, false)
+		g.Layers = Minimize(context.Background(), g, Options{})
 		assert.Equal(t, outside, ids(g), "from %v", seed)
 	}
 	g := graph(t, specs...)
@@ -76,11 +76,11 @@ func TestMinimize_PicksTheOrderingThatEnclosesNone(t *testing.T) {
 func TestMinimize_AnAnchoredLevelKeepsItsLoop(t *testing.T) {
 	g := graph(t, flowLoop...)
 	seed := ids(g)
-	assert.Equal(t, seed, idsOf(g, Minimize(context.Background(), g, true)), "anchored")
-	fresh := Minimize(context.Background(), g, false)
+	assert.Equal(t, seed, idsOf(g, Minimize(context.Background(), g, Options{Anchored: true})), "anchored")
+	fresh := Minimize(context.Background(), g, Options{})
 	assert.Equal(t, []string{"end", "process", "increment->check#0@3"}, idsOf(g, fresh)[3], "fresh")
 	g.Layers = fresh
-	assert.Equal(t, fresh, Minimize(context.Background(), g, true), "anchored on the fresh result")
+	assert.Equal(t, fresh, Minimize(context.Background(), g, Options{Anchored: true}), "anchored on the fresh result")
 }
 
 // idsOf is ids of g with its layers ordered as layers.
@@ -139,7 +139,7 @@ func TestMinimize_KeepsMLTrainingsSides(t *testing.T) {
 	g := graph(t, "raw->split", "split->feat", "feat->train", "train->tune", "tune->train", "train->eval",
 		"eval->good:diamond", "good->reg", "good->feat", "reg->deploy", "deploy->monitor", "monitor->retrain",
 		"retrain->train", "eval->report")
-	g.Layers = Minimize(context.Background(), g, false)
+	g.Layers = Minimize(context.Background(), g, Options{})
 	assert.Equal(t, []string{"good->feat#0@4", "tune", "eval", "retrain->train#0@4"}, ids(g)[4])
 	assert.Zero(t, g.Crossings())
 	for l := range g.Layers {

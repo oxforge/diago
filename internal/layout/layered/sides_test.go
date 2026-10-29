@@ -378,7 +378,7 @@ var twoCascades = []string{
 }
 
 // TestLayout_ACascadesNoBranchesLeaveOneSide pins S6's Cascades on one
-// side on the finished layout, in every direction and both profiles.
+// side on the finished layout, in every direction, on screen.
 // testdata/a-cascade-of-decisions.json chains three decisions by their
 // "yes" exits and declares Backorder before Ship, so the seed orders In
 // stock?'s "no" on the other side of its "yes" from Valid?'s and
@@ -388,7 +388,9 @@ var twoCascades = []string{
 // own. Two cascades side by side each take the side most of their own
 // decisions take: the second, declared with its first two "no" branches
 // on the other side and its last one on the first's, takes the other
-// side, where one side for the whole layer would turn it.
+// side, where one side for the whole layer would turn it. The text
+// profile takes no cascade move, and every "no" keeps the side its
+// declaration gives it.
 func TestLayout_ACascadesNoBranchesLeaveOneSide(t *testing.T) {
 	raw, err := os.ReadFile("testdata/a-cascade-of-decisions.json")
 	require.NoError(t, err)
@@ -421,15 +423,23 @@ func TestLayout_ACascadesNoBranchesLeaveOneSide(t *testing.T) {
 					pg, _ := layLogged(t, c.g, dir, text)
 					valid := noSide(t, pg, dir, "valid", "valid->invalid#0")
 					assert.Equal(t, valid, noSide(t, pg, dir, "authorized", "authorized->forbidden#0"), "Authorized?'s no on Valid?'s side")
+					if text {
+						assert.Equal(t, -valid, noSide(t, pg, dir, "stock", "stock->backorder#0"), "In stock?'s no on its declared side")
+						return
+					}
 					assert.Equal(t, valid, noSide(t, pg, dir, "stock", "stock->backorder#0"), "In stock?'s no on Valid?'s side")
 				})
 			}
 			t.Run(name+"/side by side", func(t *testing.T) {
 				pg, _ := layLogged(t, pair, dir, text)
+				last := 1.0 // the side of each cascade's last no, against its first
+				if text {
+					last = -1
+				}
 				for _, k := range []string{"1", "2"} {
 					v := noSide(t, pg, dir, "v"+k, "v"+k+"->i"+k+"#0")
 					assert.Equal(t, v, noSide(t, pg, dir, "a"+k, "a"+k+"->f"+k+"#0"), "cascade %s: a%s's no on v%s's side", k, k, k)
-					assert.Equal(t, v, noSide(t, pg, dir, "k"+k, "k"+k+"->b"+k+"#0"), "cascade %s: k%s's no on v%s's side", k, k, k)
+					assert.Equal(t, last*v, noSide(t, pg, dir, "k"+k, "k"+k+"->b"+k+"#0"), "cascade %s: k%s's no against v%s's", k, k, k)
 				}
 				assert.Equal(t, -noSide(t, pg, dir, "v1", "v1->i1#0"), noSide(t, pg, dir, "v2", "v2->i2#0"), "the cascades on opposite sides")
 			})
