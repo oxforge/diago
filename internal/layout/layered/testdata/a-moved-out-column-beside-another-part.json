@@ -1,0 +1,21 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "s", "label": "s"},
+    {"id": "d", "label": "d", "shape": "diamond"},
+    {"id": "a", "label": "a"},
+    {"id": "b", "label": "b"},
+    {"id": "c", "label": "The other branch"},
+    {"id": "x", "label": "x"},
+    {"id": "o", "label": "Other node"}
+  ],
+  "edges": [
+    {"from": "s", "to": "d"},
+    {"from": "d", "to": "a"},
+    {"from": "a", "to": "b"},
+    {"from": "d", "to": "c"},
+    {"from": "x", "to": "o"}
+  ],
+  "ignore": ["unlabeled-branch"]
+}

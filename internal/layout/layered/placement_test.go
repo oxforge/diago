@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -233,6 +235,38 @@ func TestLayout_PackingKeepsARoom(t *testing.T) {
 		g := graph(t, labels, specs...)
 		g.Direction = dir
 		assertCascade(t, lay(t, g, screen(), dir), g, dir, []string{"d->a#0"})
+	}
+}
+
+// TestLayout_PackingKeepsEveryMovedOutColumn pins S7's packing on a
+// secondary whose row the rounds judge clear, in every direction (the
+// graph of TestLayout_PackingKeepsARoom): under RIGHT and LEFT d's other
+// branch, c, lies beyond d's side column and o, in d's row but in another
+// part of the level, beyond the node clearance from c's port, so c gets no
+// room and the router moves the column out over the port. Packing then
+// moves the two parts toward the level's center; kept apart only by
+// in-layer separations, o would close up to within the node clearance of
+// the moved-out column, the router would keep the column Reach out, and
+// d->c would jog to its port (five points). The moved-out column is a
+// separation between the parts too, like a room, so d's main line runs
+// straight on and d->c is an L, as under DOWN and UP, where c gets a room.
+// The text profile pins no shape, so it has no side column to keep.
+func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
+	raw, err := os.ReadFile("testdata/a-moved-out-column-beside-another-part.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g.Direction = dir
+			pg, recs := layLogged(t, *g, dir, false)
+			assertCascade(t, pg, *g, dir, []string{"d->a#0"})
+			for _, r := range recs {
+				if r["decision"] == "parts_packed" {
+					assert.Equal(t, false, r["interleaved"], "the parts pack")
+				}
+			}
+		})
 	}
 }
 
