@@ -154,7 +154,8 @@ func (r *router) giveWay(e, which int) {
 // where the chain ends, unless that end is a side attachment, which holds
 // none, and its dummy's column elsewhere. On a side rail, a stop within
 // Snap of x on the wire of another of ends is the rail's own run, not
-// another edge's.
+// another edge's; nor does the in-port of a wire that ends on the pinned
+// in-vertex an end's edge ends on hold x, that vertex's trunk (trunk).
 func (r *router) hemmed(ends []endRef, x float64) bool {
 	g := r.g
 	onRail := func(f int) bool {
@@ -188,6 +189,9 @@ func (r *router) hemmed(ends []endRef, x float64) bool {
 					stop = r.port[f][fw]
 				}
 				if onRail(f) && math.Abs(stop-x) <= r.o.Snap {
+					continue
+				}
+				if fw == ports.Tail && r.trunk(en.edge, f, stop, x) {
 					continue
 				}
 				if math.Abs(stop-x) < r.o.InLaneGap {

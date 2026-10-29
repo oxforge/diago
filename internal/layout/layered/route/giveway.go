@@ -154,10 +154,11 @@ func (r *router) orderFace(c, v, which int) int {
 
 // clear reports whether no other edge holds an x in channel c within
 // InLaneGap of x at a port or side column of a node other than v or at a
-// dummy column, or within rake at another end on v.
+// dummy column, or within rake at another end on v; the trunk of the
+// pinned in-vertex e ends on holds nothing (trunkClaim).
 func (r *router) clear(c int, x float64, e, v int, rake float64) bool {
 	for _, cl := range r.claims[c] {
-		if cl.edge == e {
+		if cl.edge == e || r.trunkClaim(e, cl, x) {
 			continue
 		}
 		gap := r.o.InLaneGap
@@ -183,17 +184,40 @@ func (r *router) move(c, e, i int, x float64) {
 
 // free reports whether stop i of edge e's wire w may move to x (S8,
 // Stops): no other edge holds an x within InLaneGap of it in the stop's
-// channels, and it keeps InLaneGap from every self-loop leg of its row,
-// which no claim records.
+// channels, the trunk of the pinned in-vertex e ends on aside
+// (trunkClaim), and it keeps InLaneGap from every self-loop leg of its
+// row, which no claim records.
 func (r *router) free(w wire, i int, x float64, e int) bool {
 	for _, c := range w.channels(i) {
 		for _, cl := range r.claims[c] {
-			if cl.edge != e && math.Abs(cl.x-x) < r.o.InLaneGap {
+			if cl.edge != e && math.Abs(cl.x-x) < r.o.InLaneGap && !r.trunkClaim(e, cl, x) {
 				return false
 			}
 		}
 	}
 	return !r.nearLoop(w.start+i, x)
+}
+
+// trunk reports whether x is the trunk of the pinned in-vertex edge e
+// ends on, which edge f's in-port holds at fx (S8, Ports and Stops): f
+// ends on that vertex too, and fx, x and e's in-port, the vertex's x, are
+// one x within float noise. The wires converge on the vertex there, a
+// shared-vertex bundle (C9.1), so what f holds there holds nothing
+// against e: e's port or side column on that x does not give way from it,
+// and e's stops may move onto it, so that e joins the trunk instead of
+// running beside it within the track gap (C9.2) and stepping onto it
+// (Q2).
+func (r *router) trunk(e, f int, fx, x float64) bool {
+	if f == e || !r.pinnedEnd(e, ports.Tail) || !r.pinnedEnd(f, ports.Tail) || r.end(f, ports.Tail) != r.end(e, ports.Tail) {
+		return false
+	}
+	return math.Abs(fx-x) <= noise && math.Abs(r.port[e][ports.Tail]-x) <= noise
+}
+
+// trunkClaim reports whether claim cl is another wire's in-port on the
+// pinned in-vertex edge e ends on, held at x, that vertex's trunk (trunk).
+func (r *router) trunkClaim(e int, cl claim, x float64) bool {
+	return cl.stop == len(r.g.Chains[cl.edge])-1 && r.trunk(e, cl.edge, cl.x, x)
 }
 
 // nearLoop reports whether x lies within InLaneGap of a self-loop leg in

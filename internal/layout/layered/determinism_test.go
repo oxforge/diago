@@ -413,15 +413,17 @@ func TestArrange_DeterministicLoops(t *testing.T) {
 // of each adversarial graph give byte-identical positioned graphs. On top
 // of TestArrange_Deterministic's tie-breaks, each case aims at one of S8,
 // S10 and S11's: side attachments and the replayed second pass, lane
-// packing with a released cycle, rails into one in-vertex, self-loops on a
-// rect and on a diamond, labels competing for one spot, cardinalities and
-// adornments, crossings, the text adapter with nodes grown for their
-// ports, text labels snapped to whole cells and tested against the cells
-// drawn on an axis the frame turns over, labels sliding along their
-// routes, labelled self-loops nested on a face and on a diamond whose
-// exits hold both side vertices, whose ladders take S10's paths for
-// nested loops (the box around a loop nested inside, each loop's mouth,
-// the slide past shared stretches), and every direction.
+// packing with a released cycle, rails into one in-vertex, wires that
+// join the trunk of a pinned in-vertex, in edge order (a side exit's
+// stops moving onto it, a port and a side column staying on it),
+// self-loops on a rect and on a diamond, labels competing for one spot,
+// cardinalities and adornments, crossings, the text adapter with nodes
+// grown for their ports, text labels snapped to whole cells and tested
+// against the cells drawn on an axis the frame turns over, labels
+// sliding along their routes, labelled self-loops nested on a face and on
+// a diamond whose exits hold both side vertices, whose ladders take S10's
+// paths for nested loops (the box around a loop nested inside, each
+// loop's mouth, the slide past shared stretches), and every direction.
 func TestLayout_Deterministic(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -432,6 +434,11 @@ func TestLayout_Deterministic(t *testing.T) {
 		{"back edges on both kinds of node", []string{"s->d:diamond", "d->a", "d->b", "a->s", "b->d", "top->bot", "bot->top"}, model.Down, false},
 		{"lanes with a released cycle", []string{"a->d", "a->e", "a->f", "b->d", "b->e", "b->f", "c->d", "c->e", "c->f"}, model.Up, false},
 		{"rails and self-loops", []string{"a->m:diamond", "b->m", "c->m", "m->m", "m->x", "x->x"}, model.Right, false},
+		{"a side exit joining a trunk", []string{"n0", "n2:diamond", "n3", "n4:diamond", "n6:diamond", "n7", "n8", "n9",
+			"n0->n4", "n2->n3", "n2->n6", "n3->n9", "n4->n6", "n6->n7", "n6->n8", "n7->n9", "n8->n9"}, model.Down, false},
+		{"a port over a trunk", []string{"n0:diamond", "n1", "n2:diamond", "n3:diamond", "n0->n3", "n1->n3", "n2->n3"}, model.Right, false},
+		{"a side column over a trunk", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4",
+			"n0->n1", "n0->n2", "n1->n2", "n1->n3", "n2->n4", "n2->n3", "n3->n4"}, model.Up, false},
 		{"labels in one spot", []string{"a->b", "a->b", "a->b", "b->c", "a->c"}, model.Left, false},
 		{"text", []string{"start->check:diamond", "check->ok", "check->retry", "retry->start", "ok->ok", "check->check"}, model.Down, true},
 		{"text sideways", []string{"a->b", "a->c", "b->d", "c->d", "d->a", "a->d"}, model.Left, true},

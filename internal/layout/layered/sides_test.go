@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
@@ -356,6 +357,68 @@ func TestLayout_ASideColumnKeepsReachWhileAWireStraightens(t *testing.T) {
 			require.Len(t, got, 3, "%s: an L from n5's side vertex down its column into n6: %v", dir, got)
 			assert.InDelta(t, screen().Reach, math.Abs(got[1].X-got[0].X), 1e-9, "%s: the column Reach out: %v", dir, got)
 		}
+	}
+}
+
+// TestLayout_ASideExitJoinsItsTrunkWithoutAStep pins S8's trunk on the
+// finished layout, on screen, in every direction: the in-ports of the
+// wires that end on a pinned node's in-vertex hold the vertex's x for no
+// other wire that ends there too, so a wire that converges on that trunk
+// joins it, with no wire beside it within the track gap (C9.2) and no
+// step onto it under Q2's floor. Each case is a random flowchart, shrunk
+// while it kept its defect without one part of the rule (a search over
+// small decision graphs): diamond n2's side exit to n6 comes down 4 px
+// beside the trunk n4's exit runs into n6 on, and its stops move onto it
+// (Stops); n1's port, over n3's in-vertex, where the exits of n0 and n2
+// converge, keeps its x instead of giving way from it (Ports); and n1's
+// side column, out over n2's in-vertex, where n0's exit converges, stays
+// there (Ports). The controls: each case without a trunk to converge
+// on (n4's exit led on to n9 past n6, which leaves the layout without the
+// micro-jog n3->n9 takes once n4 has no exit at all; n0's and n2's exits
+// dropped; n0's exit to n2 dropped), and the decision probe's seed 129,
+// whose side exit n1->n8 ran 5 px beside n5->n8's into n8 until S7's
+// bottom clause moved it off.
+func TestLayout_ASideExitJoinsItsTrunkWithoutAStep(t *testing.T) {
+	cases := []struct {
+		name           string
+		specs          []string
+		trunk, control []string // the edges the case's wire converges with, which its control replaces with control
+	}{
+		{"a side exit beside a trunk", []string{"n0", "n2:diamond", "n3", "n4:diamond", "n6:diamond", "n7", "n8", "n9",
+			"n0->n4", "n2->n3", "n2->n6", "n3->n9", "n4->n6", "n6->n7", "n6->n8", "n7->n9", "n8->n9"}, []string{"n4->n6"}, []string{"n4->n9"}},
+		{"a port over a trunk", []string{"n0:diamond", "n1", "n2:diamond", "n3:diamond", "n0->n3", "n1->n3", "n2->n3"},
+			[]string{"n0->n3", "n2->n3"}, nil},
+		{"a side column over a trunk", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4",
+			"n0->n1", "n0->n2", "n1->n2", "n1->n3", "n2->n4", "n2->n3", "n3->n4"}, []string{"n0->n2"}, nil},
+	}
+	raw, err := os.ReadFile("testdata/a-side-exit-kept-off-a-trunk.json")
+	require.NoError(t, err)
+	kept, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	check := func(t *testing.T, g model.Graph, dir model.Direction) {
+		t.Helper()
+		g.Direction = dir
+		pg, err := Layout(context.Background(), g, screen(), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+			assert.NotEqual(t, "C9.2", v.Rule, "%s %s: %s", dir, v.Subject, v.Detail)
+		}
+		if m := metrics.Measure(pg, metrics.ScreenOptions(dir, ids(g))); m.Jogs > 0 {
+			for _, e := range pg.Edges {
+				t.Logf("%s %s %v", dir, e.ID, e.Points)
+			}
+			t.Errorf("%s: %d micro-jogs", dir, m.Jogs)
+		}
+	}
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, c := range cases {
+			g := graph(t, nil, c.specs...)
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) { check(t, g, dir) })
+			specs := slices.DeleteFunc(slices.Clone(c.specs), func(s string) bool { return slices.Contains(c.trunk, s) })
+			g = graph(t, nil, append(specs, c.control...)...)
+			t.Run(c.name+" without a trunk/"+dir.String(), func(t *testing.T) { check(t, g, dir) })
+		}
+		t.Run("the probe's seed 129/"+dir.String(), func(t *testing.T) { check(t, *kept, dir) })
 	}
 }
 
