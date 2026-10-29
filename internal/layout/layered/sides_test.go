@@ -3,6 +3,7 @@ package layered
 import (
 	"context"
 	"math"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -613,6 +615,133 @@ func TestLayout_AParallelogramsTopAndBottomPortsLineUp(t *testing.T) {
 			sort.Float64s(ins)
 			sort.Float64s(outs)
 			assert.InDeltaSlice(t, ins, outs, 1e-6, "the in-ports and the out-ports line up")
+		})
+	}
+}
+
+// TestLayout_TheRailClauseCountsASelfLoopOnTheRail pins S7's rail clause
+// on a side vertex an exit shares with a self-loop (a grouped random
+// graph): diamond n1's two exits take its left and right vertices, so its
+// loop n1->n1 leaves the right one too (S8, Self-loops), a side rail that
+// the router never moves out. n3's port lies 8 px beyond that column on
+// the baseline, which counted alone would have reached it: the exit is
+// forced onto the column, and n1->n3 routes as an L, three points, in
+// every direction, where it jogged below the column (five points). The
+// control: n1->n0, alone on n1's other side vertex, an L either way.
+func TestLayout_TheRailClauseCountsASelfLoopOnTheRail(t *testing.T) {
+	raw, err := os.ReadFile("testdata/exit-beside-a-self-loop.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g.Direction = dir
+			pg := lay(t, *g, screen(), dir)
+			lone := edge(t, pg, "n1->n0#0").Points
+			assert.Len(t, lone, 3, "n1->n0 is an L: %v", lone)
+			railed := edge(t, pg, "n1->n3#0").Points
+			assert.Len(t, railed, 3, "n1->n3 is an L: %v", railed)
+		})
+	}
+}
+
+// TestLayout_BackEdgeRunsStraightFromItsFace pins S7's face links: a
+// decision's "no" branch leads to a node whose back edge returns to the
+// node before the decision (edit->draft; log->parse, beside a self-loop on
+// the "yes" branch's node). The back edge keeps its port on its node's
+// in-face and attaches at its target's side, so its dummy, both of whose
+// hops end at counter-flow ends, has no act 2 link; under DOWN and UP act 1
+// leaves it beside the "no" L, and the wire would leave its port, jog to the
+// dummy's column and turn into its target: three bends. The face link
+// moves the dummy onto the port once act 2 is done (logged as moved), and
+// the back edge runs from the face straight on to its target's row: one
+// bend. Under RIGHT and LEFT act 1 leaves the dummy within Span of the
+// port: the face link moves log->parse's the rest of the way, and holds
+// edit->draft's, the decision beside it in its layer, where the router
+// slides the port onto the dummy's column instead (S8, Stops); one bend
+// either way. In the text profile, under DOWN and UP, the back edge takes
+// one bend too, its dummy within a cell of the port; under RIGHT and LEFT
+// its end on its target stays on a face there, with no side to attach at,
+// so it has no face link.
+func TestLayout_BackEdgeRunsStraightFromItsFace(t *testing.T) {
+	for _, c := range []struct{ file, edge, from string }{
+		{"testdata/back-edge-from-a-branch.json", "edit->draft#0", "edit"},
+		{"testdata/back-edge-from-a-branch-beside-a-loop.json", "log->parse#0", "log"},
+	} {
+		raw, err := os.ReadFile(c.file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		for _, text := range []bool{false, true} {
+			for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+				sideways := dir == model.Right || dir == model.Left
+				if text && sideways {
+					continue // no face link: the end on the target stays on a face
+				}
+				name := strings.TrimSuffix(strings.TrimPrefix(c.file, "testdata/"), ".json") + "_" + dir.String()
+				if text {
+					name += "_text"
+				}
+				t.Run(name, func(t *testing.T) {
+					pg, recs := layLogged(t, *g, dir, text)
+					back := edge(t, pg, c.edge).Points
+					require.Len(t, back, 3, "%s takes one bend: %v", c.edge, back)
+					n := positioned(t, pg, c.from)
+					extent := n.Height
+					if sideways {
+						extent = n.Width
+					}
+					assert.InDelta(t, along(center(n), dir)-extent/2, along(back[0], dir), 1e-6, "%s leaves %s's in-face", c.edge, c.from)
+					_, a0 := flowAxis(back[0], dir)
+					_, a1 := flowAxis(back[1], dir)
+					assert.InDelta(t, a0, a1, 1e-6, "%s runs from its port along the flow: %v", c.edge, back)
+					if sideways || text {
+						return
+					}
+					moved := false
+					for _, r := range recs {
+						if r["decision"] == "face_linked" && r["edge"] == c.edge {
+							moved = r["moved"] == true
+						}
+					}
+					assert.True(t, moved, "the face link moves %s's dummy onto its port", c.edge)
+				})
+			}
+		}
+	}
+}
+
+// TestLayout_ATextFaceLinkMovesNothingUnderOneCell pins S7's face links
+// in the text profile (a random graph): the back edge n1->n3 keeps its
+// port on n1's face and attaches at n3's side. Under RIGHT and LEFT act 2
+// leaves its dummy 0.96 of a cell off the port, a residual the face link
+// leaves alone: the router slides the port onto the dummy's column (S8,
+// Stops), and the back edge is an L, three points, where the dummy moved
+// onto the port would leave the wire a jog of one row (five points). The
+// control: under DOWN and UP the residual is 1.31 cells, the face link
+// moves the dummy, and the back edge is an L too.
+func TestLayout_ATextFaceLinkMovesNothingUnderOneCell(t *testing.T) {
+	raw, err := os.ReadFile("testdata/back-edge-within-a-cell.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			pg, recs := layLogged(t, *g, dir, true)
+			back := edge(t, pg, "n1->n3#0").Points
+			assert.Len(t, back, 3, "n1->n3 is an L: %v", back)
+			var linked []map[string]any
+			for _, r := range recs {
+				if r["decision"] == "face_linked" && r["edge"] == "n1->n3#0" {
+					linked = append(linked, r)
+				}
+			}
+			if dir == model.Right || dir == model.Left {
+				assert.Empty(t, linked, "no face link acts under a cell")
+				return
+			}
+			require.Len(t, linked, 1)
+			assert.Equal(t, true, linked[0]["moved"], "a residual over a cell moves the dummy")
 		})
 	}
 }

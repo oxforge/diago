@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
@@ -27,7 +28,11 @@ import (
 
 // The random-graph probe: a dev tool, not a gate. It lays out random
 // graphs, of shapes no hand-written fixture covers, and counts their
-// contract violations.
+// contract violations. -probe.pinned makes at least half the nodes
+// circles or diamonds, which S7 pins on screen only: in the text profile
+// every shape is a box, so there the mode only reshapes the boxes.
+// -probe.decisions lays out flowcharts of its own, which -probe.pinned
+// leaves as they are.
 //
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -v
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.flat -probe.rule C9.1 -v
@@ -36,6 +41,8 @@ import (
 //	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.seed 145 -probe.dir DOWN -probe.flat -v
 //	go test ./internal/layout/layered/ -run 'TestProbe_Contract|TestProbe_Anchor' -probe -probe.flatedges -v
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.decisions -v
+//	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.pinned -v
+//	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.pinned -probe.seed 66 -probe.dir RIGHT -v
 //	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.congruent -probe.seed 348 -probe.dir RIGHT -probe.spec /tmp/x.json
 var (
 	probe          = flag.Bool("probe", false, "run the random-graph probe")
@@ -44,6 +51,7 @@ var (
 	probeCong      = flag.Bool("probe.congruent", false, "copy a group beside itself, fed by one new node (S12)")
 	probeFlatEdges = flag.Bool("probe.flatedges", false, "mark a random tenth of the edges flat (S9, Flat edges)")
 	probeDecisions = flag.Bool("probe.decisions", false, "lay out random flowcharts of decisions instead (S7, Side-exit forcing)")
+	probePinned    = flag.Bool("probe.pinned", false, "make at least half the nodes circles or diamonds, the nodes S7 pins on screen (in text every shape is a box; ignored with -probe.decisions)")
 	probeRule      = flag.String("probe.rule", "", "print every violation of this rule")
 	probeSeed      = flag.Int64("probe.seed", -1, "TestProbe_Dump: the graph to dump")
 	probeDir       = flag.String("probe.dir", "DOWN", "TestProbe_Dump: the direction")
@@ -136,8 +144,8 @@ func decisionGraph(seed int64) model.Graph {
 	return g
 }
 
-// decisionCounts tallies the decision probe: every diamond exit by its
-// bends, straight (0), an L (1) or more, and S7's records.
+// decisionCounts tallies the decision and pinned probes: every diamond
+// exit by its bends, straight (0), an L (1) or more, and S7's records.
 type decisionCounts struct {
 	layouts, straight, ls, more int
 	records                     map[string]int
@@ -247,9 +255,42 @@ func flatEdgesGraph(g model.Graph, seed int64) model.Graph {
 	return g
 }
 
-// probeGraph is randomGraph(seed) in direction dir, without its groups
-// under -probe.flat, with a group copied beside itself under
-// -probe.congruent, and a tenth of its edges flat under -probe.flatedges.
+// pinnedGraph is g with at least half its nodes circles or diamonds, the
+// shapes S7 pins on screen (C8; in the text profile every shape is a box):
+// with probability 3/4 each node becomes one, a circle or a diamond at
+// even odds; then, while fewer than half the nodes are circles or diamonds
+// (those g has already counted), the next other node in a random order
+// becomes one too. Edges and groups are unchanged.
+func pinnedGraph(g model.Graph, seed int64) model.Graph {
+	rng := rand.New(rand.NewSource(seed + 1<<32)) // apart from randomGraph's and flatEdgesGraph's draws
+	shapes := []model.Shape{model.ShapeCircle, model.ShapeDiamond}
+	g.Nodes = slices.Clone(g.Nodes)
+	pinned := 0
+	for i := range g.Nodes {
+		if rng.Intn(4) != 0 {
+			g.Nodes[i].Shape = shapes[rng.Intn(2)]
+		}
+		if ports.Pinned(g.Nodes[i].Shape, false) {
+			pinned++
+		}
+	}
+	for _, i := range rng.Perm(len(g.Nodes)) {
+		if 2*pinned >= len(g.Nodes) {
+			break
+		}
+		if !ports.Pinned(g.Nodes[i].Shape, false) {
+			g.Nodes[i].Shape = shapes[rng.Intn(2)]
+			pinned++
+		}
+	}
+	return g
+}
+
+// probeGraph is randomGraph(seed) in direction dir, with at least half
+// its nodes pinned under -probe.pinned, without its groups under
+// -probe.flat, with a group copied beside itself under -probe.congruent,
+// and a tenth of its edges flat under -probe.flatedges; under
+// -probe.decisions it is a random flowchart of decisions instead.
 func probeGraph(seed int64, dir model.Direction) model.Graph {
 	if *probeDecisions {
 		g := decisionGraph(seed)
@@ -257,6 +298,9 @@ func probeGraph(seed int64, dir model.Direction) model.Graph {
 		return g
 	}
 	g := randomGraph(seed)
+	if *probePinned {
+		g = pinnedGraph(g, seed)
+	}
 	if *probeFlat {
 		g.Groups = nil
 	}
@@ -381,7 +425,8 @@ func ordinary(g model.Graph) model.Graph {
 // the flat edges (S9, Flat edges), and times each layout against the same
 // graph with every edge ordinary. Under -probe.decisions it lays out
 // random flowcharts of decisions and counts how their diamonds' exits
-// route on screen, with S7's records.
+// route on screen, with S7's records, and so it does under -probe.pinned
+// for the random graphs it pins.
 func TestProbe_Contract(t *testing.T) {
 	if !*probe {
 		t.Skip("the random-graph probe runs with -probe")
@@ -412,14 +457,15 @@ func TestProbe_Contract(t *testing.T) {
 				where := fmt.Sprintf("seed=%d dir=%s text=%v", seed, dir, text)
 				ctx := context.Background()
 				var log *bytes.Buffer
-				if *probeDecisions && !text {
+				tally := (*probeDecisions || *probePinned) && !text
+				if tally {
 					ctx, log = layoutdbgtest.Capture()
 				}
 				start := time.Now()
 				pg, err := Layout(ctx, g, cfg, nil)
 				took := time.Since(start)
 				require.NoError(t, err, where)
-				if *probeDecisions && !text {
+				if tally {
 					decisions.add(g, pg, log.String())
 				}
 				if *probeFlatEdges {
@@ -459,7 +505,7 @@ func TestProbe_Contract(t *testing.T) {
 		t.Logf("%5d  %s  (smallest: %s)", counts[key], key, smallest[key].line)
 	}
 	t.Logf("%d layouts report a congruence", applied)
-	if *probeDecisions {
+	if *probeDecisions || *probePinned {
 		t.Logf("%s", &decisions)
 	}
 	if *probeFlatEdges {
@@ -711,6 +757,7 @@ func TestFlowSpec_ReadsBackAsTheProbeGraph(t *testing.T) {
 			"congruent":  congruentGraph(randomGraph(seed), seed),
 			"flat edges": flatEdgesGraph(randomGraph(seed), seed),
 			"decisions":  decisionGraph(seed),
+			"pinned":     pinnedGraph(randomGraph(seed), seed),
 		} {
 			at := fmt.Sprintf("seed %d, %s", seed, name)
 			g.Direction = model.Right
@@ -742,6 +789,38 @@ func TestFlowSpec_ReadsBackAsTheProbeGraph(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestPinnedGraph_PinsAtLeastHalfTheNodes checks the pinned probe's
+// graphs (-probe.pinned): each is its random graph with at least half the
+// nodes circles or diamonds, the nodes S7 pins, the same from the same
+// seed, with its node ids and labels, edges and groups unchanged, and the
+// graph it reshapes left as it was; over the seeds both pinned shapes
+// appear, and so do nodes of the other shapes.
+func TestPinnedGraph_PinsAtLeastHalfTheNodes(t *testing.T) {
+	shapes := map[model.Shape]int{}
+	for seed := range int64(200) {
+		at := fmt.Sprintf("seed %d", seed)
+		g := randomGraph(seed)
+		p := pinnedGraph(g, seed)
+		assert.Equal(t, randomGraph(seed), g, at)
+		assert.Equal(t, p, pinnedGraph(randomGraph(seed), seed), at)
+		assert.Equal(t, g.Edges, p.Edges, at)
+		assert.Equal(t, g.Groups, p.Groups, at)
+		require.Len(t, p.Nodes, len(g.Nodes), at)
+		pinned := 0
+		for i, n := range p.Nodes {
+			assert.Equal(t, []string{g.Nodes[i].ID, g.Nodes[i].Label}, []string{n.ID, n.Label}, at)
+			if ports.Pinned(n.Shape, false) {
+				pinned++
+			}
+			shapes[n.Shape]++
+		}
+		assert.GreaterOrEqual(t, 2*pinned, len(p.Nodes), at)
+	}
+	assert.Positive(t, shapes[model.ShapeCircle])
+	assert.Positive(t, shapes[model.ShapeDiamond])
+	assert.Greater(t, len(shapes), 2, "only pinned shapes: %v", shapes)
 }
 
 // TestOnFlatRoute pins onFlatRoute on the contract's own violations, so

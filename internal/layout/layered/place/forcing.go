@@ -268,10 +268,11 @@ func (j *exitJudge) judgeDiamond(v int) {
 // in-port offset) has not reached the side column, W/2 + Reach from the
 // center. A port at or beyond the column has reached it, since the router
 // moves a lone column out over it where the row lets it; a side vertex
-// that two or more exits leave from is a side rail, which the router
-// never moves out, so there only a port on the column, within
-// realizedTolerance, has. A secondary alone on its side vertex that has
-// reached its column may still need room (judgeSecondary).
+// that two or more exits leave from, or an exit and a self-loop
+// (loopOn), is a side rail, which the router never moves out, so there
+// only a port on the column, within realizedTolerance, has. A secondary
+// alone on its side vertex, no loop beside it, that has reached its
+// column may still need room (judgeSecondary).
 func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, prim, sec int) {
 	ex := j.exits[v]
 	sign := -1.0
@@ -291,18 +292,52 @@ func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, pr
 	if best < 0 {
 		return
 	}
+	railed := rail > 1 || j.loopOn(v, side, sides)
 	column := j.p.g.Vertices[v].W/2 + j.p.o.Reach
 	beyond := sign * (ex[best].Toward - (j.base[v] + sign*column))
 	reached := beyond >= 0
-	if rail > 1 {
+	if railed {
 		reached = math.Abs(beyond) <= realizedTolerance
 	}
-	if reached && best == sec && rail == 1 {
+	if reached && best == sec && !railed {
 		j.judgeSecondary(v, sign, prim, sec)
 	}
 	if !reached {
 		j.forced = append(j.forced, forcedExit{edge: ex[best].Edge, offset: sign * column, round: j.round})
 	}
+}
+
+// loopOn reports whether a self-loop of pinned vertex v leaves its side
+// vertex side, as the router picks the loops' side vertices once v's
+// exits hold the vertices sides puts them on, and in the second pass its
+// counter-flow ends the replayed ones (S8, Self-loops): each loop the
+// right one, unless an end or a loop before it holds it and the left one
+// is free.
+func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool {
+	if j.loops[v] == 0 {
+		return false
+	}
+	held := j.backSide[v] // a copy
+	for _, s := range sides {
+		switch s {
+		case ports.Left:
+			held[0] = true
+		case ports.Right:
+			held[1] = true
+		}
+	}
+	for range j.loops[v] {
+		at := ports.LoopSide(held[0], held[1])
+		if at == side {
+			return true
+		}
+		k := 0
+		if at == ports.Right {
+			k = 1
+		}
+		held[k] = true
+	}
+	return false
 }
 
 // judgeSecondary judges secondary exit sec of diamond v, whose port has

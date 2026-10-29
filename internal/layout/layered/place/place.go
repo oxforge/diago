@@ -39,9 +39,10 @@ const (
 // residue up to just under that grid (measured as high as 9.96e-10) that
 // is rounding noise, not misalignment, while a genuinely rejected forcing
 // measures orders of magnitude higher (from 0.046 up). A port on a side
-// rail counts as on its column within the same tolerance (judgeSide), and
-// a node of a row as clear of a side column at the node clearance
-// (blocking).
+// rail counts as on its column within the same tolerance (judgeSide), a
+// node of a row as clear of a side column at the node clearance
+// (blocking), and a back edge's dummies as on one x, on their face port and
+// clear of their layers' neighbors (faceLinks).
 const realizedTolerance = 1e-6
 
 // Place returns every vertex's cross-axis center (S7): act 1's reference
@@ -49,9 +50,10 @@ const realizedTolerance = 1e-6
 // rounds of side-exit forcing (sideExits), each rerunning act 2 on the
 // same reference, until a round forces no new vertex and adds no room. A
 // round that denies a diamond its primary or gives one back restarts the
-// rounds from the baseline. Last, the level's parts close up toward its
-// weighted center (pack), and in the text profile every box moves onto
-// the cell grid (cells).
+// rounds from the baseline. Then, in the second pass, every back edge's
+// dummies move onto the face port its node keeps (faceLinks). Last, the
+// level's parts close up toward its weighted center (pack), and in the
+// text profile every box moves onto the cell grid (cells).
 func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	if len(g.Vertices) == 0 {
 		return nil
@@ -127,6 +129,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 			x = align(in)
 		}
 	}
+	p.faceLinks(ctx, x)
 	p.pack(ctx, x, rooms)
 	if o.Text {
 		cells(g, x)

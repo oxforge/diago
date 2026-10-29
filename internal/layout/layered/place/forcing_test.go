@@ -1000,3 +1000,99 @@ func TestPlace_APinnedLoopKeepsItsRoomOnItsSide(t *testing.T) {
 	require.Less(t, x("a"), x("b"), "a left of b")
 	assert.InDelta(t, 80+20+20+8, x("b")-x("a"), 1e-6, "a's column and b's loop, facing")
 }
+
+// TestPlace_AnExitBesideASelfLoopIsForcedOntoItsColumn pins S7's rail
+// clause on a side vertex an exit shares with a self-loop: m's exits take
+// its left and right vertices, so its loop m->m leaves the right one too
+// (S8, Self-loops), a side rail that the router never moves out. z pulls
+// circle n 36 px beyond m's right column (40 + 20 out) on the baseline,
+// which a lone column would move out to meet; the rail cannot, so m->n is
+// forced and n lands exactly under the column. The control: without the
+// loop the column is m->n's alone, n's port has reached it, and nothing
+// is forced. In the second pass the replay's sides put the loop there
+// too, and the control holds there as well.
+func TestPlace_AnExitBesideASelfLoopIsForcedOntoItsColumn(t *testing.T) {
+	widths := map[string]float64{"z": 80, "k": 160}
+	specs := []string{"m:diamond->k", "m->n:circle", "z->n", "m->m"}
+	_, x := placed1(t, screen, widths, specs...)
+	assert.InDelta(t, x("m")+60, x("n"), 1e-9, "n under m's right column")
+	_, got := decisions(t, screen, widths, specs...)
+	assert.Equal(t, []string{"m->n#0"}, forcedEdges(got))
+
+	second := screen
+	second.Side = [][2]ports.Vertex{{ports.Left, ports.Bottom}, {ports.Right, ports.Bottom}, {}, {}}
+	_, x = placed1(t, second, widths, specs...)
+	assert.InDelta(t, x("m")+60, x("n"), 1e-9, "the second pass: n under m's right column")
+
+	_, x = placed1(t, screen, widths, specs[:3]...)
+	assert.Greater(t, x("n")-x("m"), 60+1.0, "without the loop: n beyond m's right column")
+	_, got = decisions(t, screen, widths, specs[:3]...)
+	assert.Empty(t, forcedEdges(got), "without the loop: nothing forced")
+
+	noLoop := second
+	noLoop.Side = second.Side[:3]
+	_, x = placed1(t, noLoop, widths, specs[:3]...)
+	assert.Greater(t, x("n")-x("m"), 60+1.0, "the second pass without the loop: n beyond m's right column")
+	_, got = decisions(t, noLoop, widths, specs[:3]...)
+	assert.Empty(t, forcedEdges(got), "the second pass without the loop: nothing forced")
+}
+
+// TestPlace_TheRailClauseFindsALoopWhereTheRouterPutsIt pins the side
+// vertex S7's rail clause counts a self-loop on (S8, Self-loops): the
+// router picks each loop's once the diamond's exits hold theirs, and in
+// the second pass its counter-flow ends the replayed ones, the right one
+// unless an end or a loop before it holds it and the left one is free.
+func TestPlace_TheRailClauseFindsALoopWhereTheRouterPutsIt(t *testing.T) {
+	L, B, R := ports.Left, ports.Bottom, ports.Right
+	for _, tc := range []struct {
+		name        string
+		loops       int
+		back        [2]bool
+		sides       []ports.Vertex
+		left, right bool
+	}{
+		{"no loop", 0, [2]bool{}, []ports.Vertex{L, R}, false, false},
+		{"exits left and right: the right one", 1, [2]bool{}, []ports.Vertex{L, R}, false, true},
+		{"an exit on the right: the left one", 1, [2]bool{}, []ports.Vertex{B, R}, true, false},
+		{"an exit on the left: the right one", 1, [2]bool{}, []ports.Vertex{L, B}, false, true},
+		{"two loops beside an exit on the right: both", 2, [2]bool{}, []ports.Vertex{B, R}, true, true},
+		{"a back edge on the left, an exit on the right: the right one", 1, [2]bool{true, false}, []ports.Vertex{B, R}, false, true},
+	} {
+		j := &exitJudge{exitFacts: exitFacts{loops: []int{tc.loops}, backSide: [][2]bool{tc.back}}}
+		assert.Equal(t, tc.left, j.loopOn(0, L, tc.sides), "%s: left", tc.name)
+		assert.Equal(t, tc.right, j.loopOn(0, R, tc.sides), "%s: right", tc.name)
+	}
+}
+
+// TestPlace_AnExitOnALoopsRailTakesNoRoom pins the room's reach (S7): m's
+// primary m->a runs straight under m, its secondary m->b's port lies on
+// m's right column, and o, in m's row, comes within the node clearance of
+// a column moved out over it. With one loop, which leaves m's free left
+// vertex, the secondary is alone on its side vertex and gets room. With
+// two, the second loop leaves the right vertex too: a side rail that the
+// router never moves out, which the row cannot block, so no room.
+func TestPlace_AnExitOnALoopsRailTakesNoRoom(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		specs []string
+		rooms int
+	}{
+		{"one loop, on the left", []string{"m:diamond->a", "m->b", "a->n", "o", "m->m"}, 1},
+		{"two loops, the second on the right", []string{"m:diamond->a", "m->b", "a->n", "o", "m->m", "m->m"}, 0},
+	} {
+		lv := lgraphtest.Level(t, tc.specs...)
+		g, err := lgraph.Build(lv, []int{0, 1, 1, 2, 0}, make([]bool, len(lv.Edges)), 8)
+		require.NoError(t, err)
+		m, b, o := vertexOf(t, g, "m"), vertexOf(t, g, "b"), vertexOf(t, g, "o")
+		p := newPlacer(g, screen)
+		base := make([]float64, len(g.Vertices))
+		base[b], base[o] = 60, 105 // b's port on m's right column, 40 + 20 out
+		j := &exitJudge{p: p, base: base, band: max(screen.Clearance, screen.Span), exitFacts: p.readExits(base),
+			roomed: map[int]bool{}, straight: make([]bool, len(g.Vertices))}
+		j.straight[m] = true // a kept forcing holds the primary, realized under m
+		require.Equal(t, []int{o}, j.blocking(m, 1, 60), "%s: o blocks m's column", tc.name)
+		j.judgeSide(m, ports.Right, []ports.Vertex{ports.Bottom, ports.Right}, 0, 1)
+		assert.Empty(t, j.forced, "%s: the port on the column", tc.name)
+		assert.Len(t, j.rooms, tc.rooms, tc.name)
+	}
+}

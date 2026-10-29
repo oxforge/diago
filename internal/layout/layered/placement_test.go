@@ -46,11 +46,11 @@ func lrPipeline(dir model.Direction) model.Graph {
 // pull would put Extract 30 px off Valid?'s axis, and side-exit forcing
 // judged by Error log's center would pack both ends 10 px apart at one end
 // of the face. Under RIGHT and LEFT the two ends sit at a third and two
-// thirds of that face and the back edge runs as an L into Extract; under
-// DOWN and UP "no"'s port gives way from the back edge's dummy column,
-// which S7 leaves where act 1 puts it (both of that chain's hops end at
-// counter-flow ends, so it has no link), and the back edge jogs to that
-// column.
+// thirds of that face. Both of the back edge's hops end at counter-flow
+// ends, so act 2 has no link for its dummy, which act 1 leaves beside
+// "no"'s column under DOWN and UP; its face link moves it onto the back
+// edge's port once act 2 is done, and in every direction the back edge
+// runs as an L into Extract.
 func TestLayout_LRPipelineKeepsItsMainLineStraight(t *testing.T) {
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
@@ -74,12 +74,12 @@ func TestLayout_LRPipelineKeepsItsMainLineStraight(t *testing.T) {
 			assert.InDelta(t, along(model.Point{X: valid.X, Y: valid.Y}), along(no[0]), 1e-6, "no leaves a side vertex")
 			back := edge(t, pg, "errors->extract#0").Points
 			assert.InDelta(t, along(no[len(no)-1]), along(back[0]), 1e-6, "both ends on Error log's in-face")
+			assert.Len(t, back, 3, "the back edge runs as an L: %v", back)
 			if !sideways {
 				return
 			}
 			assert.InDelta(t, lo+size/3, across(no[len(no)-1]), 1e-6, "no enters at a third of Error log's face")
 			assert.InDelta(t, lo+2*size/3, across(back[0]), 1e-6, "the back edge leaves at two thirds")
-			assert.Len(t, back, 3, "the back edge runs as an L: %v", back)
 		})
 	}
 }

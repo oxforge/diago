@@ -1,0 +1,86 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "n0",
+      "shape": "cylinder"
+    },
+    {
+      "id": "n1",
+      "label": "n1",
+      "shape": "diamond"
+    },
+    {
+      "id": "n2",
+      "label": "n2",
+      "shape": "diamond"
+    },
+    {
+      "id": "n3",
+      "label": "n3",
+      "shape": "hexagon"
+    },
+    {
+      "id": "n4",
+      "label": "n4",
+      "shape": "cylinder"
+    }
+  ],
+  "edges": [
+    {
+      "id": "n1->n3#0",
+      "from": "n1",
+      "to": "n3"
+    },
+    {
+      "id": "n1->n1#0",
+      "from": "n1",
+      "to": "n1"
+    },
+    {
+      "id": "n4->n2#0",
+      "from": "n4",
+      "to": "n2"
+    },
+    {
+      "id": "n3->n3#0",
+      "from": "n3",
+      "to": "n3"
+    },
+    {
+      "id": "n1->n0#0",
+      "from": "n1",
+      "to": "n0"
+    },
+    {
+      "id": "n4->n1#0",
+      "from": "n4",
+      "to": "n1"
+    },
+    {
+      "id": "n2->n3#0",
+      "from": "n2",
+      "to": "n3"
+    }
+  ],
+  "groups": [
+    {
+      "id": "g0",
+      "label": "G0",
+      "contains": [
+        "n0",
+        "n1",
+        "g1"
+      ]
+    },
+    {
+      "id": "g1",
+      "label": "g1",
+      "contains": [
+        "n3"
+      ]
+    }
+  ]
+}
