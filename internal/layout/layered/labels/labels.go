@@ -119,26 +119,7 @@ func Place(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edge
 // placeWith is Place, scoring its spots as sc says: what sc turns off
 // places every label as Place does.
 func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options, sc scoring) []Placed {
-	p := &placer{o: o, nodes: nodes, pinned: pinned, edges: edges, exact: sc.exact}
-	for _, e := range edges {
-		if env, ok := p.envelope(e); ok {
-			p.envs = append(p.envs, env)
-		}
-	}
-	p.first = make([]int, len(edges)+1)
-	for i, e := range edges {
-		p.first[i] = len(p.segs)
-		for k := 0; k+1 < len(e.Points); k++ {
-			a, b := e.Points[k], e.Points[k+1]
-			p.segs = append(p.segs, Rect{min(a.X, b.X), min(a.Y, b.Y), math.Abs(b.X - a.X), math.Abs(b.Y - a.Y)})
-		}
-	}
-	p.first[len(edges)] = len(p.segs)
-	p.hollows()
-	if o.Text {
-		p.drawCells(groups)
-	}
-	p.index(!sc.oneCell)
+	p := newPlacer(nodes, pinned, groups, edges, o, sc)
 	out := make([]Placed, len(edges))
 	copied := make([]bool, len(edges))
 	for _, e := range edges {
@@ -175,6 +156,34 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 		}
 	}
 	return out
+}
+
+// newPlacer is the registry placeWith places into, before any label: the
+// adornment envelopes, every edge's segments, the loops' boxes their
+// labels keep out of, in the text profile the cells drawn, and the grids,
+// scoring as sc says.
+func newPlacer(nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options, sc scoring) *placer {
+	p := &placer{o: o, nodes: nodes, pinned: pinned, edges: edges, exact: sc.exact}
+	for _, e := range edges {
+		if env, ok := p.envelope(e); ok {
+			p.envs = append(p.envs, env)
+		}
+	}
+	p.first = make([]int, len(edges)+1)
+	for i, e := range edges {
+		p.first[i] = len(p.segs)
+		for k := 0; k+1 < len(e.Points); k++ {
+			a, b := e.Points[k], e.Points[k+1]
+			p.segs = append(p.segs, Rect{min(a.X, b.X), min(a.Y, b.Y), math.Abs(b.X - a.X), math.Abs(b.Y - a.Y)})
+		}
+	}
+	p.first[len(edges)] = len(p.segs)
+	p.hollows()
+	if o.Text {
+		p.drawCells(groups)
+	}
+	p.index(!sc.oneCell)
+	return p
 }
 
 // hollows finds the self-loops another loop of their node runs inside

@@ -98,13 +98,7 @@ func (p *placer) labelSpots(ei int, e Edge) iter.Seq[spot] {
 		}
 	}
 	if e.Loop {
-		box := p.nodes[e.Source]
-		face, leg := box.X+box.W, pts[0].X
-		for _, q := range pts {
-			leg = math.Max(leg, q.X)
-		}
-		top, bottom := pts[0].Y, pts[len(pts)-1].Y
-		spots = append(spots, spot{Rect: Rect{(face+leg)/2 - w/2, (top+bottom)/2 - h/2, w, h}, ring: 5})
+		spots = append(spots, spot{Rect: p.mouth(ei, e), ring: mouthRing})
 	}
 	return func(yield func(spot) bool) {
 		for _, s := range spots {
@@ -117,6 +111,46 @@ func (p *placer) labelSpots(ei int, e Edge) iter.Seq[spot] {
 		}
 		p.slide(ei, e, false, yield)
 	}
+}
+
+// mouth is self-loop e's mouth, the spot of its ladder in the mouth's ring
+// (S10): its label's box centered at the mid-height of the loop's two
+// ends and, across, midway between its leg (reach) and the node's side
+// there or, where other loops of its node run out on that side less far,
+// the loops S8 nests inside it, the leg of the outermost of them. So each
+// nested loop has a mouth of its own, in a stretch across no other mouth
+// shares, and a loop on a diamond's or a circle's left vertex has one on
+// that side, outside the node's box. Edge e is edges[ei].
+func (p *placer) mouth(ei int, e Edge) Rect {
+	box := p.nodes[e.Source]
+	side, inner, leg := reach(e.Points, box)
+	for k, o := range p.edges {
+		if k == ei || !o.Loop || o.Source != e.Source || len(o.Points) < 2 {
+			continue
+		}
+		if s, _, l := reach(o.Points, box); s == side && (l-inner)*side > noise && (leg-l)*side > noise {
+			inner = l
+		}
+	}
+	w, h := e.Label.W, e.Label.H
+	top, bottom := e.Points[0].Y, e.Points[len(e.Points)-1].Y
+	return Rect{(inner+leg)/2 - w/2, (top+bottom)/2 - h/2, w, h}
+}
+
+// reach is where a self-loop's route pts runs out from its node's box
+// (S8, Self-loops): the side, 1 for the right and -1 for the left, the
+// node's side there, and its leg, the farthest the route runs out on it.
+// A route runs left only when it runs out left of the box and not right
+// of it.
+func reach(pts []model.Point, box Rect) (side, face, leg float64) {
+	lo, hi := pts[0].X, pts[0].X
+	for _, q := range pts[1:] {
+		lo, hi = math.Min(lo, q.X), math.Max(hi, q.X)
+	}
+	if hi <= box.X+box.W+noise && lo < box.X-noise {
+		return -1, box.X, lo
+	}
+	return 1, box.X + box.W, hi
 }
 
 // slide is the end of an edge label's ladder (S10): beside every segment
@@ -231,6 +265,10 @@ func (p *placer) cardBeside(a, b model.Point, o float64, ring int, s Size) []spo
 	return []spot{{Rect{x - s.W/2, p.out(a.Y, n, step, s.H, false, rows), s.W, s.H}, toward, false, ring},
 		{Rect{x - s.W/2, p.out(a.Y, n, step, s.H, true, rows), s.W, s.H}, toward, true, ring}}
 }
+
+// mouthRing is the ring of a self-loop's mouth, between the run spots'
+// four rings and the slide (S10).
+const mouthRing = 5
 
 // slideRing numbers the rings of a ladder's last part, the slide and a
 // cardinality's spots along its route, apart from its first: ring
