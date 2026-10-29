@@ -11,6 +11,7 @@ import (
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layout/metrics"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
@@ -420,6 +421,55 @@ func TestLayout_ASideExitJoinsItsTrunkWithoutAStep(t *testing.T) {
 		}
 		t.Run("the probe's seed 129/"+dir.String(), func(t *testing.T) { check(t, *kept, dir) })
 	}
+}
+
+// TestLayout_TrunkJoinsAndGiveWaysAreLogged pins S8's route records of
+// the trunk and the side columns' give-way: trunk_joined names the wire
+// that joins a trunk and how, by its stops moving onto it, by its port or
+// by its side column staying on it (the three cases of
+// TestLayout_ASideExitJoinsItsTrunkWithoutAStep, DOWN); column_gave_way
+// names a side column that gives way, whether it found a spot or not
+// (testdata/back-edge-within-a-cell.json, where n1->n3#0 finds one and
+// n1->n3#1 none in the first pass).
+func TestLayout_TrunkJoinsAndGiveWaysAreLogged(t *testing.T) {
+	records := func(t *testing.T, g model.Graph) []map[string]any {
+		t.Helper()
+		ctx, buf := layoutdbgtest.Capture()
+		_, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		return layoutdbgtest.Records(t, buf)
+	}
+	has := func(recs []map[string]any, want map[string]any) bool {
+		return slices.ContainsFunc(recs, func(r map[string]any) bool {
+			for k, v := range want {
+				if r[k] != v {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	for _, c := range []struct {
+		specs    []string
+		edge, by string
+	}{
+		{[]string{"n0", "n2:diamond", "n3", "n4:diamond", "n6:diamond", "n7", "n8", "n9",
+			"n0->n4", "n2->n3", "n2->n6", "n3->n9", "n4->n6", "n6->n7", "n6->n8", "n7->n9", "n8->n9"}, "n2->n6#0", "stops"},
+		{[]string{"n0:diamond", "n1", "n2:diamond", "n3:diamond", "n0->n3", "n1->n3", "n2->n3"}, "n1->n3#0", "port"},
+		{[]string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4",
+			"n0->n1", "n0->n2", "n1->n2", "n1->n3", "n2->n4", "n2->n3", "n3->n4"}, "n1->n2#0", "column"},
+	} {
+		recs := records(t, graph(t, nil, c.specs...))
+		assert.True(t, has(recs, map[string]any{"decision": "trunk_joined", "phase": "route", "spec_ref": "S8", "edge": c.edge, "by": c.by}),
+			"%s joins its trunk by its %s", c.edge, c.by)
+	}
+	raw, err := os.ReadFile("testdata/back-edge-within-a-cell.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	recs := records(t, *g)
+	assert.True(t, has(recs, map[string]any{"decision": "column_gave_way", "phase": "route", "spec_ref": "S8", "edge": "n1->n3#0", "found": true}))
+	assert.True(t, has(recs, map[string]any{"decision": "column_gave_way", "phase": "route", "spec_ref": "S8", "edge": "n1->n3#1", "found": false}))
 }
 
 // cascadeOfDecisions is testdata/a-cascade-of-decisions.json's graph, its

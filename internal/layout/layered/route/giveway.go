@@ -36,6 +36,9 @@ func (r *router) deconflict(ctx context.Context) {
 			}
 			c, x0 := w.channels(i)[0], w.stops[i]
 			if r.clear(c, x0, e, v, 0) {
+				if layoutdbg.Armed(ctx) && r.trunkHeld([]int{c}, e, x0) {
+					r.trunkJoined(ctx, e, "port", x0, 0)
+				}
 				continue
 			}
 			x, passes, ok := r.spot(c, e, v, which, x0)
@@ -158,14 +161,14 @@ func (r *router) orderFace(c, v, which int) int {
 // pinned in-vertex e ends on holds nothing (trunkClaim).
 func (r *router) clear(c int, x float64, e, v int, rake float64) bool {
 	for _, cl := range r.claims[c] {
-		if cl.edge == e || r.trunkClaim(e, cl, x) {
+		if cl.edge == e {
 			continue
 		}
 		gap := r.o.InLaneGap
 		if cl.node == v {
 			gap = rake
 		}
-		if math.Abs(cl.x-x) < gap {
+		if math.Abs(cl.x-x) < gap && !r.trunkClaim(e, cl, x) {
 			return false
 		}
 	}
@@ -218,6 +221,30 @@ func (r *router) trunk(e, f int, fx, x float64) bool {
 // pinned in-vertex edge e ends on, held at x, that vertex's trunk (trunk).
 func (r *router) trunkClaim(e int, cl claim, x float64) bool {
 	return cl.stop == len(r.g.Chains[cl.edge])-1 && r.trunk(e, cl.edge, cl.x, x)
+}
+
+// trunkHeld reports whether, in one of channels, a trunk claim that free
+// and clear skip lies within InLaneGap of x: whether edge e's port or
+// stop at x is free there only by the trunk exception (trunkClaim).
+func (r *router) trunkHeld(channels []int, e int, x float64) bool {
+	for _, c := range channels {
+		for _, cl := range r.claims[c] {
+			if cl.edge != e && math.Abs(cl.x-x) < r.o.InLaneGap && r.trunkClaim(e, cl, x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// trunkJoined logs that edge e joined its trunk at x (S8, Ports and
+// Stops): by its port or its side column staying on it, where it would
+// have given way, or by n of its stops moving onto it, where they would
+// have been held off.
+func (r *router) trunkJoined(ctx context.Context, e int, by string, x float64, n int) {
+	layoutdbg.Decision(ctx, "trunk_joined",
+		"phase", "route", "module", "diago", "spec_ref", "S8",
+		"edge", r.g.Level.Edges[e].ID, "by", by, "x", x, "stops", n)
 }
 
 // nearLoop reports whether x lies within InLaneGap of a self-loop leg in

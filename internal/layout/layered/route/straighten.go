@@ -37,10 +37,13 @@ func (r *router) straighten(ctx context.Context) {
 		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", false) || r.straightOn(ctx, e, w, stops[0], "out_port", false)) {
 			continue
 		}
-		if walked := r.walkUp(e, w); walked > 0 {
+		if walked, joined := r.walkUp(ctx, e, w); walked > 0 {
 			layoutdbg.Decision(ctx, "stops_walked",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
 				"edge", r.g.Level.Edges[e].ID, "stops", walked)
+			if joined > 0 {
+				r.trunkJoined(ctx, e, "stops", w.stops[len(w.stops)-1], joined)
+			}
 		}
 	}
 }
@@ -50,11 +53,26 @@ func (r *router) straighten(ctx context.Context) {
 // unify can, far where the stops may spread beyond Span (the column); it
 // logs how each end got there, and reports whether it did.
 func (r *router) straightOn(ctx context.Context, e int, w wire, target float64, on string, far bool) bool {
+	var was []float64
+	if layoutdbg.Armed(ctx) {
+		was = slices.Clone(w.stops)
+	}
 	ends, ok := r.unify(e, w, target, far)
 	if ok {
 		layoutdbg.Decision(ctx, "wire_straightened",
 			"phase", "route", "module", "diago", "spec_ref", "S8",
 			"edge", r.g.Level.Edges[e].ID, "on", on, "x", target, "head", ends[ports.Head], "tail", ends[ports.Tail])
+		if was != nil {
+			n := 0
+			for i, x := range was {
+				if math.Abs(x-target) > r.o.Snap && r.trunkHeld(w.channels(i), e, target) {
+					n++
+				}
+			}
+			if n > 0 {
+				r.trunkJoined(ctx, e, "stops", target, n)
+			}
+		}
 	}
 	return ok
 }
@@ -139,20 +157,24 @@ func (r *router) endMoves(e int, w wire, which, i int, target float64) (moves, o
 // walkUp walks edge e's wire w up from its in-port (straighten): each
 // dummy stop moves onto the stop below it when that lies more than Snap
 // and no more than Span away and the stop is free to move there. It
-// returns how many stops moved.
-func (r *router) walkUp(e int, w wire) int {
-	stops, walked := w.stops, 0
+// returns how many stops moved and, when ctx is armed, how many of them
+// joined the trunk of e's pinned in-vertex (trunkHeld).
+func (r *router) walkUp(ctx context.Context, e int, w wire) (walked, joined int) {
+	stops := w.stops
 	for i := len(stops) - 2; i >= 1; i-- {
 		next := stops[i+1]
 		d := math.Abs(stops[i] - next)
 		if d <= r.o.Snap || d > r.o.Span || !r.free(w, i, next, e) {
 			continue
 		}
+		if layoutdbg.Armed(ctx) && r.trunkHeld(w.channels(i), e, next) {
+			joined++
+		}
 		stops[i] = next
 		r.hold(e, i, next)
 		walked++
 	}
-	return walked
+	return walked, joined
 }
 
 // backColumn is the column reversed edge e runs along beside the pinned
@@ -244,6 +266,9 @@ func (r *router) slideEnds(ctx context.Context) {
 				continue
 			}
 			if r.shifts(w, e, i, which, target) {
+				if layoutdbg.Armed(ctx) && r.trunkHeld(w.channels(i), e, target) {
+					r.trunkJoined(ctx, e, "stops", target, 1)
+				}
 				from := stops[i]
 				stops[i] = target
 				r.hold(e, i, target)
@@ -268,6 +293,17 @@ func (r *router) slideEnds(ctx context.Context) {
 				layoutdbg.Decision(ctx, "run_pulled",
 					"phase", "route", "module", "diago", "spec_ref", "S8",
 					"edge", g.Level.Edges[e].ID, "end", endName(which), "stops", n, "from", from, "to", stops[i], "gave_way", gave)
+				if layoutdbg.Armed(ctx) {
+					joined := 0
+					for m, k := j, 0; k < n; m, k = m+j-i, k+1 {
+						if r.trunkHeld(w.channels(m), e, stops[i]) {
+							joined++
+						}
+					}
+					if joined > 0 {
+						r.trunkJoined(ctx, e, "stops", stops[i], joined)
+					}
+				}
 			}
 		}
 	}

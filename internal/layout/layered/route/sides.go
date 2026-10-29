@@ -37,7 +37,7 @@ func (r *router) columns(ctx context.Context) {
 	for e := range r.attach {
 		for which, a := range r.attach[e] {
 			if a != nil {
-				r.giveWay(e, which)
+				r.giveWay(ctx, e, which)
 			}
 		}
 	}
@@ -128,23 +128,44 @@ func (r *router) indexRails() {
 // enters (S8, Ports): by InLaneGap, up to four times, to the first spot
 // clear of them that keeps its row clear, and nowhere when there is none.
 // A side rail moves as one, clear of them in every channel its ends
-// enter, and not at all when a self-loop rises along it, Reach out.
-func (r *router) giveWay(e, which int) {
+// enter, and not at all when a self-loop rises along it, Reach out. A
+// column that gives way is logged, found or not, and so is one that
+// stays on its trunk where it would have given way (trunkJoined).
+func (r *router) giveWay(ctx context.Context, e, which int) {
 	a := r.attach[e][which]
 	ends, loop := r.onColumn(e, which)
-	if loop || !r.hemmed(ends, a.vx) {
+	if loop {
 		return
 	}
+	if !r.hemmed(ends, a.vx, true) {
+		if layoutdbg.Armed(ctx) && r.hemmed(ends, a.vx, false) {
+			r.trunkJoined(ctx, e, "column", a.vx, 0)
+		}
+		return
+	}
+	from := a.vx
 	for k := 1; k <= 4; k++ {
 		x := a.vx + sign(a.side)*float64(k)*r.o.InLaneGap
-		if r.rowClear(e, which, x) && !r.hemmed(ends, x) {
+		if r.rowClear(e, which, x) && !r.hemmed(ends, x, true) {
 			for _, en := range ends {
 				r.attach[en.edge][en.which].vx = x
 				r.port[en.edge][en.which] = x
 			}
+			r.columnGaveWay(ctx, e, which, from, x, true)
 			return
 		}
 	}
+	r.columnGaveWay(ctx, e, which, from, from, false)
+}
+
+// columnGaveWay logs edge e's side column giving way (giveWay): from its
+// x to the spot it found, or staying where it found none.
+func (r *router) columnGaveWay(ctx context.Context, e, which int, from, to float64, found bool) {
+	a := r.attach[e][which]
+	layoutdbg.Decision(ctx, "column_gave_way",
+		"phase", "route", "module", "diago", "spec_ref", "S8",
+		"edge", r.g.Level.Edges[e].ID, "end", endName(which), "node", r.node(r.end(e, which)).ID, "side", vertexName(a.side),
+		"from", from, "to", to, "found", found)
 }
 
 // hemmed reports whether x lies within InLaneGap of another edge's port or
@@ -154,9 +175,10 @@ func (r *router) giveWay(e, which int) {
 // where the chain ends, unless that end is a side attachment, which holds
 // none, and its dummy's column elsewhere. On a side rail, a stop within
 // Snap of x on the wire of another of ends is the rail's own run, not
-// another edge's; nor does the in-port of a wire that ends on the pinned
-// in-vertex an end's edge ends on hold x, that vertex's trunk (trunk).
-func (r *router) hemmed(ends []endRef, x float64) bool {
+// another edge's; nor, with trunks, does the in-port of a wire that ends
+// on the pinned in-vertex an end's edge ends on hold x, that vertex's
+// trunk (trunk).
+func (r *router) hemmed(ends []endRef, x float64, trunks bool) bool {
 	g := r.g
 	onRail := func(f int) bool {
 		return slices.ContainsFunc(ends, func(en endRef) bool { return en.edge == f })
@@ -191,7 +213,7 @@ func (r *router) hemmed(ends []endRef, x float64) bool {
 				if onRail(f) && math.Abs(stop-x) <= r.o.Snap {
 					continue
 				}
-				if fw == ports.Tail && r.trunk(en.edge, f, stop, x) {
+				if trunks && fw == ports.Tail && r.trunk(en.edge, f, stop, x) {
 					continue
 				}
 				if math.Abs(stop-x) < r.o.InLaneGap {
