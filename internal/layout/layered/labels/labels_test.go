@@ -144,6 +144,30 @@ func TestPlace_ASelfLoopsLabelFallsBackOnAStretchItShares(t *testing.T) {
 	assert.False(t, got[0].LabelUnresolved)
 }
 
+// TestPlace_ALoopsLabelKeepsOutOfTheLoopNestedInsideIt pins S10's
+// self-loop labels: a loop whose route holds another loop of its node
+// inside the box its points span keeps its label out of that box, where
+// it would name the inner loop or take the room S8 keeps there for that
+// loop's label. a's outer loop runs 58 px out, its inner one 20; a node
+// right of the outer leg blocks the spots outside it. The outer label
+// passes the spot inside its leg, clear but for the box (132), and takes
+// the first spot of the slide, above its first stub; the inner label
+// takes the room beside its own leg, right of it. The control: the outer
+// loop alone takes the spot inside its leg, a lone loop's label lying
+// inside it where nothing else runs.
+func TestPlace_ALoopsLabelKeepsOutOfTheLoopNestedInsideIt(t *testing.T) {
+	nodes := []Rect{{0, 0, 100, 56}, {170, 0, 40, 56}}
+	outer := Edge{ID: "a->a#0", Points: []model.Point{{X: 100, Y: 14}, {X: 158, Y: 14}, {X: 158, Y: 42}, {X: 100, Y: 42}}, Label: Size{20, 10}, Source: 0, Loop: true}
+	inner := Edge{ID: "a->a#1", Points: []model.Point{{X: 100, Y: 22}, {X: 120, Y: 22}, {X: 120, Y: 34}, {X: 100, Y: 34}}, Label: Size{20, 10}, Source: 0, Loop: true}
+	got := place(t, nodes, nil, screen, outer, inner)
+	assert.Equal(t, &Rect{129 - 10, 14 - 6 - 10, 20, 10}, got[0].Label, "the outer label, above its first stub")
+	assert.Equal(t, &Rect{120 + 6, 28 - 5, 20, 10}, got[1].Label, "the inner label, in the room beside its leg")
+	assert.False(t, got[0].LabelUnresolved || got[1].LabelUnresolved)
+
+	got = place(t, nodes, nil, screen, outer)
+	assert.Equal(t, &Rect{158 - 6 - 20, 28 - 5, 20, 10}, got[0].Label, "the control: inside a lone loop's leg")
+}
+
 func TestPlace_ALabelLongerThanItsRunsSlidesPastATurn(t *testing.T) {
 	// a label turned for RIGHT (10 wide and 50 tall in the engine's frame,
 	// S10) on a wire that leaves a down 20, jogs right and enters b 40

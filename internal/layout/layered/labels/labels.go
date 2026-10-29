@@ -83,6 +83,7 @@ type placer struct {
 	along  []Rect // the cells of the group frames' sides that run along a label's row, in the text profile
 	cross  []Rect // the cells of the group frames' sides that cross a label's row, in the text profile
 	segs   []Rect // every edge's segments, edge by edge in route order, each a box with a zero extent
+	hollow []Rect // per edge: the box a self-loop's route encloses when another loop of its node runs inside it, which its label and cardinalities keep out of; zero for every other edge
 	first  []int  // per edge, its first segment in segs, and one more entry: the end
 	drawn  []Rect // per segment, the cells it is drawn in, in the text profile
 	// homeless runs a ladder again without the home groups, none of
@@ -133,6 +134,7 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 		}
 	}
 	p.first[len(edges)] = len(p.segs)
+	p.hollows()
 	if o.Text {
 		p.drawCells(groups)
 	}
@@ -173,6 +175,47 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 		}
 	}
 	return out
+}
+
+// hollows finds the self-loops another loop of their node runs inside
+// (S10): a loop's route encloses a box beside its node, its points' bounds,
+// and one that holds another loop's route there, a loop nested inside it
+// (S8, Self-loops), keeps its label and cardinalities out of that box, so
+// that none lies inside it, beside a loop nested there, where it would
+// name that loop, or in the room S8 keeps there for that loop's label.
+func (p *placer) hollows() {
+	p.hollow = make([]Rect, len(p.edges))
+	bounds := make([]Rect, len(p.edges))
+	for i, e := range p.edges {
+		if e.Loop && len(e.Points) >= 2 {
+			bounds[i] = extent(e.Points)
+		}
+	}
+	for i, e := range p.edges {
+		if !e.Loop || len(e.Points) < 2 {
+			continue
+		}
+		for j, o := range p.edges {
+			if j != i && o.Loop && o.Source == e.Source && len(o.Points) >= 2 && within(bounds[j], bounds[i]) {
+				p.hollow[i] = bounds[i]
+				break
+			}
+		}
+	}
+}
+
+// extent is the bounding box of a route's points.
+func extent(pts []model.Point) Rect {
+	x0, y0, x1, y1 := pts[0].X, pts[0].Y, pts[0].X, pts[0].Y
+	for _, q := range pts[1:] {
+		x0, y0, x1, y1 = math.Min(x0, q.X), math.Min(y0, q.Y), math.Max(x1, q.X), math.Max(y1, q.Y)
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+// within reports whether box a lies inside box b, within float noise.
+func within(a, b Rect) bool {
+	return a.X >= b.X-noise && a.Y >= b.Y-noise && a.X+a.W <= b.X+b.W+noise && a.Y+a.H <= b.Y+b.H+noise
 }
 
 // envelope is the box an adornment reserves at edge e's first point: the

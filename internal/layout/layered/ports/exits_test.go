@@ -95,11 +95,30 @@ func TestLoops(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Loops(tt.held, tt.n, 20, 8)
+			got := Loops(tt.held, make([]float64, tt.n), 20, 8)
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.reach, LoopReach(got), "the farthest column on each side")
 		})
 	}
-	assert.Empty(t, Loops([2]bool{}, 0, 20, 8))
+	// a labelled loop with another inside it takes its label's room: the
+	// loop outside it rises the room out instead of InLaneGap; the first
+	// loop on a side has none inside it, room for its label inside it
+	labelled := []struct {
+		name  string
+		held  [2]bool
+		rooms []float64
+		want  []Loop
+	}{
+		{"ends hold both: the middle loop's room", [2]bool{true, true}, []float64{40, 40, 40},
+			[]Loop{side(Right, 20), side(Right, 28), side(Right, 68)}},
+		{"three loops: the first one's label inside it", [2]bool{}, []float64{40, 40, 40},
+			[]Loop{side(Right, 20), side(Left, 20), bottom(Right, 28)}},
+		{"four: the third one's room", [2]bool{}, []float64{40, 40, 40, 0},
+			[]Loop{side(Right, 20), side(Left, 20), bottom(Right, 28), bottom(Right, 68)}},
+	}
+	for _, tt := range labelled {
+		assert.Equal(t, tt.want, Loops(tt.held, tt.rooms, 20, 8), tt.name)
+	}
+	assert.Empty(t, Loops([2]bool{}, nil, 20, 8))
 	assert.Equal(t, [2]float64{}, LoopReach(nil), "no loop, no reach")
 }

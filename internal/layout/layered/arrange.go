@@ -184,15 +184,31 @@ func resolve(ctx context.Context, g model.Graph, cfg Config) (model.Direction, e
 // LaneGaps plus twice the least leg (loopLeg), room for the stubs of its
 // nested loops (S8): the innermost loop's two ports then keep the least
 // leg apart, so no loop's leg, its one interior segment, is a micro-jog
-// (Q2). Each node that grows is logged.
+// (Q2). On top of that, loop j (from 0, in edge order) with a loop outside
+// it and a label is long enough that its leg, h/2 - 2j LaneGaps, is at
+// least its label's least leg (lgraph.LoopRoom.Leg), so that the outer
+// loop's stubs keep their distance from the label beside it. Each node
+// that grows is logged.
 func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 	leg := loopLeg(cfg)
-	for v, n := range lv.SelfLoops() {
+	legs := make([][]float64, len(lv.Nodes))
+	for e, ed := range lv.Edges {
+		if lv.SelfLoop(e) {
+			legs[ed.From] = append(legs[ed.From], ed.Room.Leg)
+		}
+	}
+	for v, ls := range legs {
 		node := &lv.Nodes[v]
+		n := len(ls)
 		if n == 0 || ports.Pinned(node.Shape, cfg.Text) {
 			continue
 		}
 		h := max(node.H, cfg.LoopMinH, float64(4*(n-1))*cfg.LaneGap+2*leg)
+		for j, l := range ls[1:] {
+			if l > 0 {
+				h = max(h, 2*(l+float64(2*(j+1))*cfg.LaneGap))
+			}
+		}
 		if h > node.H {
 			layoutdbg.Decision(ctx, "loop_lengthened",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
@@ -200,6 +216,43 @@ func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 		}
 		node.H = h
 	}
+}
+
+// loopLabelRoom is the room S8 keeps for self-loop e's label (S8,
+// Self-loops), zero for an unlabelled loop and every other edge. The label
+// lies beside the loop's leg, on its outside, between it and the loop
+// nested outside it, at the gap S10's first ring keeps from a leg. Across
+// the flow, that loop runs the label's extent across the flow plus that
+// gap on each side outside the leg (LoopRoom.Across). Along it, the leg is
+// at least as long as the label's extent along the flow less twice
+// LaneGap, by which the outer loop's stubs lie beyond the leg's ends, plus
+// twice the gap they keep from the label (LoopRoom.Leg). The label's
+// extents are S10's, in the engine's frame, swapped under RIGHT and LEFT.
+// On screen both gaps are LabelGap. In the text profile a leg runs on a
+// cell's middle and a label on whole cells: under DOWN and UP, where a leg
+// crosses the label's row, the label keeps a blank cell from each leg,
+// LabelGap and a half cell from its middle, and from each stub, which runs
+// along its row and must lie no nearer than its leg, and the leg takes a
+// row more for the label's row to round to; under RIGHT and LEFT, where a
+// leg runs along the label's row, the label takes the row next to it, half
+// a cell from its middle, and keeps its blank (LabelPad) and a half cell
+// from each stub, which crosses its row.
+func loopLabelRoom(e model.Edge, cfg Config, dir model.Direction) lgraph.LoopRoom {
+	if e.From != e.To || e.Label == "" {
+		return lgraph.LoopRoom{}
+	}
+	across, along := size.Label(e.Label, cfg.Size)
+	if sideways(dir) {
+		across, along = along, across
+	}
+	leg, stub, round := cfg.LabelGap, cfg.LabelGap, 0.0
+	switch {
+	case cfg.Text && sideways(dir):
+		leg, stub = 0.5, cfg.LabelPad+0.5
+	case cfg.Text:
+		leg, stub, round = cfg.LabelGap+0.5, cfg.LabelGap+0.5, 1
+	}
+	return lgraph.LoopRoom{Across: across + 2*leg, Leg: along + 2*(stub-cfg.LaneGap) + round}
 }
 
 // loopLeg is the least leg of a self-loop on a node with faces (S8,
@@ -272,9 +325,10 @@ func anySide(side [][2]ports.Vertex) bool {
 }
 
 // level is g as the engine's single level: its nodes as level nodes
-// (levelNode) and its edges by node index (nodeIndex), an edge whose ends
-// are not both nodes an error.
-func level(g model.Graph, sizes []size.Size, dir model.Direction) (*lgraph.Level, error) {
+// (levelNode) and its edges by node index (nodeIndex), each self-loop with
+// its label's room (loopLabelRoom), an edge whose ends are not both nodes
+// an error.
+func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction) (*lgraph.Level, error) {
 	across := sideways(dir)
 	index := nodeIndex(g)
 	lv := &lgraph.Level{Nodes: make([]lgraph.Node, len(g.Nodes)), Edges: make([]lgraph.Edge, len(g.Edges))}
@@ -287,7 +341,7 @@ func level(g model.Graph, sizes []size.Size, dir model.Direction) (*lgraph.Level
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("layered: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to}
+		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir)}
 	}
 	return lv, nil
 }

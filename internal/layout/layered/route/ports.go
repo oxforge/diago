@@ -401,7 +401,7 @@ func (r *router) loopSides() {
 			continue
 		}
 		held := [2]bool{r.taken[v][0] != 0, r.taken[v][1] != 0}
-		for j, l := range ports.Loops(held, len(es), r.o.Reach, r.o.InLaneGap) {
+		for j, l := range ports.Loops(held, r.rooms[v], r.o.Reach, r.o.InLaneGap) {
 			e := es[j]
 			if l.At != ports.Bottom && r.taken[v][slot(l.At)] == 0 {
 				r.taken[v][slot(l.At)] = e + 1

@@ -135,25 +135,31 @@ type Loop struct {
 	Out      float64
 }
 
-// Loops places the n self-loops of a diamond or circle, in edge order,
-// given the side vertices other ends hold, left and right (S8,
-// Self-loops). Each takes a side vertex, the right one unless an end or a
-// loop before it holds it and the left one is free, and rises beside it
-// reach out; one on a side vertex a loop before it leaves nests outside
-// that loop, inLaneGap farther out, so that no two loops share a column.
-// From the third loop on, unless ends hold both side vertices, a loop
-// leaves the out-vertex instead, so that it shares no stub with another
-// loop either, and rises beside the first loop's side vertex, inLaneGap
-// outside every loop column there.
-func Loops(held [2]bool, n int, reach, inLaneGap float64) []Loop {
+// Loops places the self-loops of a diamond or circle, in edge order, one
+// per entry of rooms, each loop's room for its label across the flow (0
+// for an unlabelled one, lgraph.LoopRoom.Across), given the side vertices
+// other ends hold, left and right (S8, Self-loops). Each takes a side
+// vertex, the right one unless an end or a loop before it holds it and
+// the left one is free, and rises beside it reach out; one on a side
+// vertex a loop before it leaves nests outside that loop, inLaneGap
+// farther out, so that no two loops share a column. From the third loop
+// on, unless ends hold both side vertices, a loop leaves the out-vertex
+// instead, so that it shares no stub with another loop either, and rises
+// beside the first loop's side vertex, inLaneGap outside every loop column
+// there. A loop with another inside it, a column nearer its side vertex,
+// has no room inside it for its label: the loop outside it rises its
+// label's room out instead (LoopStep); one with none inside it has room
+// inside it, above the node beside its column.
+func Loops(held [2]bool, rooms []float64, reach, inLaneGap float64) []Loop {
 	both := held[0] && held[1]
 	first := Right
 	if held[1] && !held[0] {
 		first = Left
 	}
 	h := held
-	var columns [2]int // per side vertex: the loop columns beside it so far
-	out := make([]Loop, n)
+	var columns [2]int               // per side vertex: the loop columns beside it so far
+	next := [2]float64{reach, reach} // per side vertex: how far out the next loop column there rises
+	out := make([]Loop, len(rooms))
 	for j := range out {
 		side := Right
 		if h[1] && !h[0] {
@@ -165,8 +171,13 @@ func Loops(held [2]bool, n int, reach, inLaneGap float64) []Loop {
 			at, side = Bottom, first
 		}
 		k := index(side)
-		out[j] = Loop{At: at, Rise: side, Out: reach + float64(columns[k])*inLaneGap}
+		out[j] = Loop{At: at, Rise: side, Out: next[k]}
+		room := 0.0
+		if columns[k] > 0 {
+			room = rooms[j]
+		}
 		columns[k]++
+		next[k] += LoopStep(inLaneGap, room)
 	}
 	return out
 }

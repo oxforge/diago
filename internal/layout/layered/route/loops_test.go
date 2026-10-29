@@ -147,6 +147,30 @@ func TestRoute_PinnedLoopsNestBesideSideExits(t *testing.T) {
 	assertRoute(t, pts(160, 20, 100, 20, 100, 88), route("m->a#0"))
 }
 
+// TestRoute_ALabelledNestedLoopKeepsRoomForItsLabel pins S8's room for a
+// nested loop's label: the loop outside a labelled one runs its label's
+// room (lgraph.LoopRoom.Across) outside that one's leg or column instead
+// of InLaneGap. a has three loops, the middle one labelled with a room of
+// 38: the innermost still runs Reach out (160), the middle InLaneGap
+// outside it (168) and the outermost 38 outside the middle one (206), the
+// ports as without the label. On m, a diamond whose exits hold both side
+// vertices, the loops nest outward, the first innermost: the middle one's
+// room puts the third's column 38 outside its (268, 306); the first one's
+// takes no room, its label having room inside it.
+func TestRoute_ALabelledNestedLoopKeepsRoomForItsLabel(t *testing.T) {
+	g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H, lv.Edges[1].Room.Across = 88, 38 }, "a->a", "a->a", "a->a", "a->b")
+	_, route := routed(t, g, screen, map[string]float64{"a": 100, "b": 100})
+	assertRoute(t, pts(140, 22, 206, 22, 206, 66, 140, 66), route("a->a#0"))
+	assertRoute(t, pts(140, 30, 168, 30, 168, 58, 140, 58), route("a->a#1"))
+	assertRoute(t, pts(140, 38, 160, 38, 160, 50, 140, 50), route("a->a#2"))
+
+	g = shaped(t, func(lv *lgraph.Level) { lv.Edges[0].Room.Across, lv.Edges[1].Room.Across = 38, 38 }, "m:diamond->m", "m->m", "m->m", "m->a", "m->b")
+	_, route = routed(t, g, screen, map[string]float64{"m": 200, "a": 100, "b": 300})
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	assertRoute(t, pts(240, 20, 268, 20, 268, -32, 200, -32, 200, 0), route("m->m#1"))
+	assertRoute(t, pts(240, 20, 306, 20, 306, -40, 200, -40, 200, 0), route("m->m#2"))
+}
+
 func TestRoute_ABackEdgeTakesTheSideAwayFromASelfLoop(t *testing.T) {
 	g := graph(t, nil, "a->a", "a->b", "b->a")
 	// b sits right of a, but a's right face is its loop's: a one-hop back

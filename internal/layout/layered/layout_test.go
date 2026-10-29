@@ -402,6 +402,155 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 	})
 }
 
+// TestLayout_EveryNestedLoopsLabelIsResolved pins S8's room for a nested
+// self-loop's label and S10's ladder on the finished layout, in every
+// direction, on screen and in the text profile. Downloading's two labelled
+// loops nest on its right face (testdata/two-labelled-self-loops.json):
+// chunk outermost, retry inside it. Every label is resolved, with no
+// label_unresolved record, and the layout meets the contract; retry's lies
+// across the flow outside its leg and inside chunk's, in the room S8 keeps
+// for it there, and chunk's outside chunk's leg or beyond its stubs, never
+// inside the loop it holds. So it does with Downloading and its loops in a
+// group (two-labelled-self-loops-in-a-group.json): the extent and the room
+// stay inside the group's box, the contract checking C6 and C12. And on a
+// pinned node whose exits hold both side vertices
+// (three-labelled-self-loops-beside-side-exits.json, on screen, where m is
+// pinned), m's three loops nest on one side vertex, the first innermost:
+// wait, the middle one, lies outside its column and inside again's. The
+// control: with retry unlabelled beside a labelled chunk, the legs run
+// InLaneGap apart and Downloading is as long as with no label at all.
+func TestLayout_EveryNestedLoopsLabelIsResolved(t *testing.T) {
+	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
+	load := func(t *testing.T, file string, dir model.Direction) model.Graph {
+		t.Helper()
+		raw, err := os.ReadFile("testdata/" + file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		g.Direction = dir
+		return *g
+	}
+	// laid lays g out in a profile, checks the contract and that no label
+	// was left unresolved, and returns the layout.
+	laid := func(t *testing.T, g model.Graph, dir model.Direction, text bool) *model.PositionedGraph {
+		t.Helper()
+		cfg, limits := screen(), contract.ScreenLimits()
+		if text {
+			cfg, limits = TextConfig(dir), contract.TextLimits(dir)
+		}
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, cfg, nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: limits, Direction: dir, EdgeIDs: ids(g), Text: text}) {
+			t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+		}
+		for _, rec := range layoutdbgtest.Records(t, buf) {
+			assert.NotEqual(t, "label_unresolved", rec["decision"], "%v", rec)
+		}
+		for _, e := range pg.Edges {
+			assert.False(t, e.Label != "" && e.LabelUnresolved, "%s's label %q is resolved", e.ID, e.Label)
+		}
+		return pg
+	}
+	node := func(pg *model.PositionedGraph, id string) model.PositionedNode {
+		return pg.Nodes[slices.IndexFunc(pg.Nodes, func(p model.PositionedNode) bool { return p.ID == id })]
+	}
+	// out is how far across the flow from n's center a loop's leg or
+	// column runs, its second point; span how far the near and the far
+	// side of e's label box lie.
+	out := func(n model.PositionedNode, e model.PositionedEdge, dir model.Direction) float64 {
+		_, c := flowAxis(model.Point{X: n.X, Y: n.Y}, dir)
+		_, a := flowAxis(e.Points[1], dir)
+		return math.Abs(a - c)
+	}
+	span := func(n model.PositionedNode, e model.PositionedEdge, dir model.Direction) (near, far float64) {
+		require.NotNil(t, e.LabelPos, "%s's label", e.ID)
+		_, c := flowAxis(model.Point{X: n.X, Y: n.Y}, dir)
+		_, a := flowAxis(*e.LabelPos, dir)
+		half := e.LabelWidth / 2
+		if dir == model.Right || dir == model.Left {
+			half = e.LabelHeight / 2
+		}
+		return math.Abs(a-c) - half, math.Abs(a-c) + half
+	}
+	// along is e's label box along the flow, and the stretch loop's ports span.
+	along := func(e model.PositionedEdge, dir model.Direction) (lo, hi float64) {
+		a, _ := flowAxis(*e.LabelPos, dir)
+		half := e.LabelHeight / 2
+		if dir == model.Right || dir == model.Left {
+			half = e.LabelWidth / 2
+		}
+		return a - half, a + half
+	}
+	ports := func(e model.PositionedEdge, dir model.Direction) (lo, hi float64) {
+		p, _ := flowAxis(e.Points[0], dir)
+		q, _ := flowAxis(e.Points[len(e.Points)-1], dir)
+		return min(p, q), max(p, q)
+	}
+	for _, tc := range []struct{ name, file string }{
+		{"two loops", "two-labelled-self-loops.json"},
+		{"two loops in a group", "two-labelled-self-loops-in-a-group.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dir := range dirs {
+				for _, text := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s text=%v", dir, text), func(t *testing.T) {
+						pg := laid(t, load(t, tc.file, dir), dir, text)
+						d := node(pg, "downloading")
+						chunk, retry := edge(t, pg, "downloading->downloading#0"), edge(t, pg, "downloading->downloading#1")
+						inner, outer := out(d, retry, dir), out(d, chunk, dir)
+						near, far := span(d, retry, dir)
+						assert.Greater(t, near, inner, "retry's label lies outside its leg: %v, leg %v", *retry.LabelPos, inner)
+						assert.Less(t, far, outer, "and inside chunk's: %v, leg %v", *retry.LabelPos, outer)
+						cnear, _ := span(d, chunk, dir)
+						lo, hi := along(chunk, dir)
+						plo, phi := ports(chunk, dir)
+						assert.True(t, cnear > outer || hi < plo || lo > phi,
+							"chunk's label lies outside its leg or beyond its stubs, not inside the loop retry runs in: %v", *chunk.LabelPos)
+						if tc.name == "two loops in a group" {
+							gr := pg.Groups[0]
+							for _, p := range append(slices.Clone(chunk.Points), retry.Points...) {
+								assert.True(t, p.X > gr.X && p.X < gr.X+gr.Width && p.Y > gr.Y && p.Y < gr.Y+gr.Height,
+									"a loop's point %v lies inside %s's box", p, gr.ID)
+							}
+						}
+					})
+				}
+			}
+		})
+	}
+	t.Run("a pinned node's loops beside its side exits", func(t *testing.T) {
+		for _, dir := range dirs {
+			pg := laid(t, load(t, "three-labelled-self-loops-beside-side-exits.json", dir), dir, false)
+			m := node(pg, "m")
+			wait, again := edge(t, pg, "m->m#1"), edge(t, pg, "m->m#2")
+			near, far := span(m, wait, dir)
+			assert.Greater(t, near, out(m, wait, dir), "%s: wait's label lies outside its column: %v", dir, wait.Points)
+			assert.Less(t, far, out(m, again, dir), "%s: and inside again's: %v", dir, again.Points)
+		}
+	})
+	t.Run("an unlabelled inner loop, the control", func(t *testing.T) {
+		for _, dir := range dirs {
+			for _, text := range []bool{false, true} {
+				g := load(t, "two-labelled-self-loops.json", dir)
+				g.Edges[4].Label = ""
+				pg := laid(t, g, dir, text)
+				d := node(pg, "downloading")
+				gap := out(d, edge(t, pg, "downloading->downloading#0"), dir) - out(d, edge(t, pg, "downloading->downloading#1"), dir)
+				want := 8.0 // InLaneGap; in the text profile two columns or a row, 16 px
+				if text {
+					want = 16
+				}
+				assert.InDelta(t, want, gap, 1e-6, "%s text=%v: the legs run InLaneGap apart", dir, text)
+				bare := load(t, "two-labelled-self-loops.json", dir)
+				bare.Edges[3].Label, bare.Edges[4].Label = "", ""
+				b := node(laid(t, bare, dir, text), "downloading")
+				assert.Equal(t, [2]float64{b.Width, b.Height}, [2]float64{d.Width, d.Height}, "%s text=%v: Downloading as long as without labels", dir, text)
+			}
+		}
+	})
+}
+
 func TestLayout_Auto(t *testing.T) {
 	g := graph(t, nil, "a->b", "c", "d") // four nodes, one edge: RIGHT (S11)
 	g.Direction = model.Auto

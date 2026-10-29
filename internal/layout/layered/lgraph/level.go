@@ -21,7 +21,16 @@ type Edge struct {
 	ID       string
 	From, To int
 	Anchor   [2]Anchor // at the From end and the To end
+	Room     LoopRoom  // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
 }
+
+// LoopRoom is the room S8 keeps for a self-loop's label beside its leg, or
+// beside its column on a pinned node, between it and the loop nested
+// outside it (S8, Self-loops): Across, how far outside the leg or column
+// that loop's leg or column runs, and Leg, the least length of the leg on
+// a node with faces, so that the outer loop's stubs keep their distance
+// from the label too.
+type LoopRoom struct{ Across, Leg float64 }
 
 // Anchor fixes an edge end's port on a group's face (S9): At is the
 // cross-axis offset from the group's center of the terminal that carries
@@ -50,6 +59,19 @@ func (lv *Level) SelfLoops() []int {
 	for e, ed := range lv.Edges {
 		if lv.SelfLoop(e) {
 			out[ed.From]++
+		}
+	}
+	return out
+}
+
+// LoopRooms lists each node's self-loops' rooms across the flow
+// (LoopRoom.Across), per node in node order and each node's in edge
+// order: one entry per loop, 0 for an unlabelled one.
+func (lv *Level) LoopRooms() [][]float64 {
+	out := make([][]float64, len(lv.Nodes))
+	for e, ed := range lv.Edges {
+		if lv.SelfLoop(e) {
+			out[ed.From] = append(out[ed.From], ed.Room.Across)
 		}
 	}
 	return out

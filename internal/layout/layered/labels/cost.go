@@ -27,7 +27,8 @@ func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound 
 }
 
 // cost is how much spot s of edge e overlaps: the area it shares with node
-// boxes, envelopes, placed labels and its own wire grown by the gap, plus
+// boxes, envelopes, the box a self-loop encloses with a loop nested inside
+// it (hollows), placed labels and its own wire grown by the gap, plus
 // the length of other edges' wires inside it, plus how much nearer than
 // its own wire another edge's lies to it, beyond the slack. Zero is clear.
 // Every term is non-negative, so once base, what the spot has cost so far,
@@ -43,6 +44,7 @@ func (p *placer) cost(s Rect, e int, base, bound float64) float64 {
 	for _, v := range p.envs {
 		c += area(s, v)
 	}
+	c += area(s, p.hollow[e])
 	for _, i := range p.placedGrid.nearBox(s) {
 		c += area(s, p.placed[i])
 	}

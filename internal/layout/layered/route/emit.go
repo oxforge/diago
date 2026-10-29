@@ -87,11 +87,13 @@ func (r *router) sidePoint(v int, side ports.Vertex) model.Point {
 // returns 3h/4 - j LaneGap down, so its ports lie between the outer loops'
 // ones, in the middle half of the face; loopRoom made the node long
 // enough that the innermost loop's ports keep the least leg apart, Q2's
-// floor on screen and LaneGap in the text profile.
+// floor on screen and LaneGap in the text profile, and that a labelled
+// loop's leg holds its label beside it. A loop outside a labelled one runs
+// that one's room for its label outside it (ports.LoopStep).
 func (r *router) faceLoop(v, j int) []model.Point {
 	left, top, w, h := r.box(v)
 	right := left + w
-	leg := right + ports.LoopOut(r.o.Reach, r.o.InLaneGap, j, len(r.loops[v]), r.o.Text)
+	leg := right + ports.LoopOut(r.o.Reach, r.o.InLaneGap, j, r.rooms[v], r.o.Text)
 	in := float64(j) * r.o.LaneGap // how far inward of a lone loop's ports
 	y1, y2 := top+h/4+in, top+3*h/4-in
 	return []model.Point{

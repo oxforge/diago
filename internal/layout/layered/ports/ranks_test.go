@@ -117,10 +117,19 @@ func TestLoopOut(t *testing.T) {
 	// before it; in the text profile every one runs half a cell farther
 	// out, on a cell's middle, as a side column (S8, Self-loops)
 	for j, want := range []float64{36, 28, 20} {
-		assert.Equal(t, want, LoopOut(20, 8, j, 3, false), "screen, loop %d", j)
+		assert.Equal(t, want, LoopOut(20, 8, j, make([]float64, 3), false), "screen, loop %d", j)
 	}
 	for j, want := range []float64{7.5, 5.5, 3.5} {
-		assert.Equal(t, want, LoopOut(3, 2, j, 3, true), "text, loop %d", j)
+		assert.Equal(t, want, LoopOut(3, 2, j, make([]float64, 3), true), "text, loop %d", j)
 	}
-	assert.Equal(t, Reach(2, true), LoopOut(2, 1, 0, 1, true), "a lone loop runs where a side column does")
+	assert.Equal(t, Reach(2, true), LoopOut(2, 1, 0, make([]float64, 1), true), "a lone loop runs where a side column does")
+	// a labelled loop's room for its label: the loop outside it runs the
+	// room outside it instead of InLaneGap, never less; the outermost
+	// loop's room moves no loop
+	for j, want := range []float64{20 + 8 + 38, 20 + 8, 20} {
+		assert.Equal(t, want, LoopOut(20, 8, j, []float64{38, 38, 0}, false), "the middle loop labelled, loop %d", j)
+	}
+	assert.Equal(t, 20+8.0, LoopOut(20, 8, 0, []float64{0, 5}, false), "a room under InLaneGap keeps InLaneGap")
+	assert.Equal(t, 8.0, LoopStep(8, 0), "an unlabelled loop's step")
+	assert.Equal(t, 38.0, LoopStep(8, 38), "a labelled one's")
 }

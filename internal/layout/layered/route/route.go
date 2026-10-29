@@ -22,7 +22,7 @@ type Options struct {
 	Reach     float64           // a side column's and the innermost self-loop's distance outside its node
 	BaseGap   float64           // a channel's height without lanes
 	LaneGap   float64           // between two lanes of one channel
-	InLaneGap float64           // between two jogs that share a lane, and between nested self-loops
+	InLaneGap float64           // between two jogs that share a lane, and between nested self-loops but beside a labelled one (ports.LoopStep)
 	Snap      float64           // stops this close count as one x
 	Dir       model.Direction   // the output direction, for the face spans and the drawn outlines
 	Text      bool              // the text profile, where every shape is a box
@@ -59,7 +59,8 @@ type router struct {
 	x         []float64
 	o         Options
 	ranks     [][2]ports.Rank
-	loops     [][]int // per node: its self-loops, in edge order
+	loops     [][]int     // per node: its self-loops, in edge order
+	rooms     [][]float64 // per node: each self-loop's room for its label across the flow, in edge order (lgraph.Level.LoopRooms)
 	port      [][2]float64
 	attach    [][2]*attachment
 	taken     [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free
@@ -148,6 +149,7 @@ func (r *router) init() {
 			r.loops[v] = append(r.loops[v], e)
 		}
 	}
+	r.rooms = g.Level.LoopRooms()
 	r.port = make([][2]float64, n)
 	r.attach = make([][2]*attachment, n)
 	r.taken = make([][2]int, len(g.Level.Nodes))

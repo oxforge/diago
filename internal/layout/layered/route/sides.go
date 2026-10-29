@@ -292,11 +292,12 @@ func (r *router) column(v int, side ports.Vertex, aim float64) float64 {
 // reaches as far out as its outermost loop leg: a node with faces that
 // far right of its right face (ports.LoopOut), a pinned node as far
 // beyond each side vertex as its loops' columns rise there (S8,
-// ports.Loops): Reach beside a side vertex a loop leaves, InLaneGap
-// farther for each loop that leaves its out-vertex. At a pinned node,
-// whose side attachments always happen, and for a dummy's own column
-// (dummyRoom), a dummy of the row is a wire: the stub and the column keep
-// InLaneGap from its column, not the node clearance from its box.
+// ports.Loops): Reach beside a side vertex a loop leaves, farther for
+// each loop nested outside another or leaving its out-vertex. At a pinned
+// node, whose side attachments always happen, and for a dummy's own
+// column (dummyRoom), a dummy of the row is a wire: the stub and the
+// column keep InLaneGap from its column, not the node clearance from its
+// box.
 func (r *router) blocked(v int, vx, vertex, slack float64) bool {
 	g := r.g
 	lo, hi := math.Min(vx, vertex), math.Max(vx, vertex)
@@ -314,7 +315,7 @@ func (r *router) blocked(v int, vx, vertex, slack float64) bool {
 			right += r.loopReach[o][slot(ports.Right)]
 			left -= r.loopReach[o][slot(ports.Left)]
 		case !g.Dummy(o) && len(r.loops[o]) > 0:
-			right += ports.LoopOut(r.o.Reach, r.o.InLaneGap, 0, len(r.loops[o]), r.o.Text)
+			right += ports.LoopOut(r.o.Reach, r.o.InLaneGap, 0, r.rooms[o], r.o.Text)
 		}
 		if lo < right-slack && hi > left+slack {
 			return true

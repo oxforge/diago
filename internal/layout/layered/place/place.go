@@ -19,7 +19,7 @@ type Options struct {
 	Span        float64           // the straighten span
 	Reach       float64           // how far a side column sits outside a vertex
 	Clearance   float64           // the node clearance; with Span, the band an exit heading must leave
-	InLaneGap   float64           // the step between nested self-loop legs (S8), and between two facing side columns or loop legs
+	InLaneGap   float64           // the step between nested self-loop legs (S8) but beside a labelled one (ports.LoopStep), and between two facing side columns or loop legs
 	Dir         model.Direction   // the resolved output direction, for the face spans
 	Text        bool              // the text profile, where no shape is pinned
 	Side        [][2]ports.Vertex // per edge and chain end, the side the router attached it at (S8), a side face or a pinned node's side vertex, ports.Bottom for none; nil for none
@@ -307,11 +307,12 @@ func (p *placer) exempt() {
 // its farthest side column or self-loop leg runs (S8), 0 for none: in the
 // second pass each side column the router attached it at, the column Reach
 // out on that side; a node with faces nests its self-loops on its right,
-// the outermost leg farthest out; and a pinned node's loops run their
+// the outermost leg farthest out (ports.LoopOut); and a pinned node's loops run their
 // columns beside its side vertices as the router picks them from the side
-// vertices the attachments hold (ports.Loops): Reach out, InLaneGap
-// farther for each loop nested outside another or rising from the
-// out-vertex beside that side vertex.
+// vertices the attachments hold (ports.Loops): Reach out, and farther for
+// each loop nested outside another or rising from the out-vertex beside
+// that side vertex, by InLaneGap or the room of a labelled loop inside it
+// (ports.LoopStep).
 func (p *placer) reaches() [][2]float64 {
 	g, o := p.g, p.o
 	out := make([][2]float64, len(g.Vertices))
@@ -334,17 +335,17 @@ func (p *placer) reaches() [][2]float64 {
 			held[v][k] = true
 		}
 	}
-	for v, n := range g.Level.SelfLoops() {
-		if n == 0 {
+	for v, rooms := range g.Level.LoopRooms() {
+		if len(rooms) == 0 {
 			continue
 		}
 		if !ports.Pinned(g.Level.Nodes[v].Shape, o.Text) {
-			out[v][1] = ports.LoopOut(o.Reach, o.InLaneGap, 0, n, o.Text)
+			out[v][1] = ports.LoopOut(o.Reach, o.InLaneGap, 0, rooms, o.Text)
 			continue
 		}
 		// each loop's column rises beside a side vertex as the router picks
 		// it, from the sides the attachments hold
-		loops := ports.LoopReach(ports.Loops(held[v], n, o.Reach, o.InLaneGap))
+		loops := ports.LoopReach(ports.Loops(held[v], rooms, o.Reach, o.InLaneGap))
 		for k := range loops {
 			out[v][k] = max(out[v][k], loops[k])
 		}

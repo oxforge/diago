@@ -462,6 +462,68 @@ func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 	}
 }
 
+// TestLoopLabelRoom pins the room S8 keeps for a self-loop's label
+// (Self-loops): across the flow, its extent there plus the gap S10's first
+// ring keeps from a leg on each side; along it, the least leg, the label's
+// extent there plus twice the gap the outer loop's stubs keep from it,
+// less twice LaneGap. On screen both gaps are LabelGap (6): "retry",
+// 26.70 x 15.6 px, takes 38.70 across and a 11.6 px leg under DOWN, its
+// extents swapped under RIGHT. In text, under DOWN a blank cell from each
+// leg and from each stub, one and a half cells from their middles, and a
+// row more for the label's row to round to: 5 + 3 columns across, a leg of
+// 1 + 2 rows; under RIGHT the next row beside each leg and a blank column
+// and a half cell from each stub: 1 + 1 rows across, a leg of 5 - 1
+// columns. An unlabelled loop and an edge that is not a loop take none.
+func TestLoopLabelRoom(t *testing.T) {
+	loop := model.Edge{From: "a", To: "a", Label: "retry"}
+	for _, tt := range []struct {
+		name string
+		e    model.Edge
+		cfg  Config
+		dir  model.Direction
+		want lgraph.LoopRoom
+	}{
+		{"screen, DOWN", loop, screen(), model.Down, lgraph.LoopRoom{Across: 26.703125 + 12, Leg: 15.6 - 4}},
+		{"screen, RIGHT", loop, screen(), model.Right, lgraph.LoopRoom{Across: 15.6 + 12, Leg: 26.703125 - 4}},
+		{"text, DOWN", loop, TextConfig(model.Down), model.Down, lgraph.LoopRoom{Across: 8, Leg: 3}},
+		{"text, two lines, UP", model.Edge{From: "a", To: "a", Label: "retry\nlater"}, TextConfig(model.Up), model.Up, lgraph.LoopRoom{Across: 8, Leg: 4}},
+		{"text, RIGHT", loop, TextConfig(model.Right), model.Right, lgraph.LoopRoom{Across: 2, Leg: 4}},
+		{"an unlabelled loop", model.Edge{From: "a", To: "a"}, screen(), model.Down, lgraph.LoopRoom{}},
+		{"not a loop", model.Edge{From: "a", To: "b", Label: "retry"}, screen(), model.Down, lgraph.LoopRoom{}},
+	} {
+		got := loopLabelRoom(tt.e, tt.cfg, tt.dir)
+		assert.InDelta(t, tt.want.Across, got.Across, 1e-9, "%s: across", tt.name)
+		assert.InDelta(t, tt.want.Leg, got.Leg, 1e-9, "%s: leg", tt.name)
+	}
+}
+
+// TestArrange_ALabelledNestedLoopLengthensItsNode pins S8's room for a
+// nested loop's label along the flow: a node with faces is long enough
+// that a labelled loop with another outside it has a leg at least its
+// label's least leg (lgraph.LoopRoom.Leg), on top of the least extent. On
+// screen under DOWN a one-line label beside the inner of two loops needs
+// no more than the 56 px two loops take (11.6 px of the 12 px leg), a
+// two-line one 2 (27.2 + 2 LaneGaps); in the text profile under DOWN a
+// one-line label needs a leg of 3 rows, so 2 (3 + 2) rows, where two loops
+// take 6. The outermost loop's label and an unlabelled inner loop add
+// nothing (the controls).
+func TestArrange_ALabelledNestedLoopLengthensItsNode(t *testing.T) {
+	length := func(cfg Config, dir model.Direction, labels ...string) float64 {
+		g := graph(t, nil, "a->a", "a->a", "a->b")
+		g.Direction = dir
+		for i, l := range labels {
+			g.Edges[i].Label = l
+		}
+		a, _ := arrange(t, g, cfg)
+		return a.Level.Nodes[node(t, a, "a")].H
+	}
+	assert.Equal(t, 56.0, length(screen(), model.Down, "", "retry"), "a one-line label beside the least leg")
+	assert.InDelta(t, 2*(31.2-4+16), length(screen(), model.Down, "", "retry\nlater"), 1e-9, "a two-line label")
+	assert.Equal(t, 10.0, length(TextConfig(model.Down), model.Down, "", "retry"), "text: a leg of 3 rows")
+	assert.Equal(t, 6.0, length(TextConfig(model.Down), model.Down, "chunk", ""), "text: the outermost loop's label")
+	assert.Equal(t, 6.0, length(TextConfig(model.Down), model.Down), "text: no label")
+}
+
 // TestArrange_LogsALengthenedNode pins loop_lengthened (S8, Self-loops),
 // as face_widened logs a widened face: the node the loop room grows, its
 // self-loops, and its length on the flow axis before and after. In text

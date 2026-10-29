@@ -111,13 +111,14 @@ func (p *placer) sideExits(base []float64, kept []forcedExit, keptRooms []room, 
 // on which sides, left and right, the replay attached one (Options.Side,
 // second pass only); whether a forward chain leaves it; on a pinned node,
 // its forward exits, each heading for the port its first hop ends on; and
-// its node's self-loops.
+// its node's self-loops, each's room for its label across the flow
+// (lgraph.Level.LoopRooms).
 type exitFacts struct {
 	counter  []bool
 	backSide [][2]bool
 	leads    []bool
 	exits    [][]ports.Exit
-	loops    []int
+	loops    [][]float64
 }
 
 // readExits reads the exit facts of every vertex against the layout base.
@@ -128,9 +129,9 @@ func (p *placer) readExits(base []float64) exitFacts {
 		backSide: make([][2]bool, len(g.Vertices)),
 		leads:    make([]bool, len(g.Vertices)),
 		exits:    make([][]ports.Exit, len(g.Vertices)),
-		loops:    make([]int, len(g.Vertices)),
+		loops:    make([][]float64, len(g.Vertices)),
 	}
-	loops := g.Level.SelfLoops()
+	loops := g.Level.LoopRooms()
 	for v, vx := range g.Vertices {
 		if vx.Node >= 0 {
 			f.loops[v] = loops[vx.Node]
@@ -317,7 +318,7 @@ func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, pr
 // holds it and the left one is free, and every further one the
 // out-vertex.
 func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool {
-	if j.loops[v] == 0 {
+	if len(j.loops[v]) == 0 {
 		return false
 	}
 	held := j.backSide[v] // a copy
@@ -448,15 +449,15 @@ func (j *exitJudge) blocking(v int, sign, x float64) []int {
 // side vertices the router picks for them (S8, Self-loops; ports.Loops)
 // once the node's exits hold the vertices the exit rule gives them on base
 // (S8, Diamond and circle exits), each loop column Reach beyond its side
-// vertex and InLaneGap farther for each one nested outside another or
-// rising from the out-vertex there, and each side vertex
+// vertex and farther for each one nested outside another or rising from
+// the out-vertex there (ports.LoopStep), and each side vertex
 // an exit holds counts the exit's column, Reach out, as the separations
 // count a replayed one. A pinned node with a counter-flow end keeps the
 // separations' count: which side vertex its back edge takes, which the
 // router picks before the loops', only the replay tells.
 func (j *exitJudge) reach(o int) [2]float64 {
 	p := j.p
-	if p.o.Side != nil || j.loops[o] == 0 || j.counter[o] || !p.pinned(o) {
+	if p.o.Side != nil || len(j.loops[o]) == 0 || j.counter[o] || !p.pinned(o) {
 		return p.space.out[o]
 	}
 	var held [2]bool
