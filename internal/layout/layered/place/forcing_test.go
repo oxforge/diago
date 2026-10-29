@@ -548,6 +548,41 @@ func TestPlace_TheRowTestCountsALoopLegWhereTheRouterPutsIt(t *testing.T) {
 	assert.Equal(t, [2]float64{20, 20}, j.reach(o), "o->q's column replayed on o's right, the loop on its left")
 }
 
+// TestPlace_ARoomTakesItsBlockersReachOnTheSideFacingThePort pins which
+// side's reach a room keeps (S7): m's primary m->a runs straight under m,
+// its secondary m->b's port lies beyond m's column, and o, in m's row,
+// blocks the column's way out over it. o's self-loop runs Reach out on its
+// right, nothing on its left. With o right of the port, the room counts
+// o's left side, 0; mirrored, with o left of it, its right side, the
+// loop's 20.
+func TestPlace_ARoomTakesItsBlockersReachOnTheSideFacingThePort(t *testing.T) {
+	lv := lgraphtest.Level(t, "m:diamond->a", "m->b", "a->n", "o->o")
+	g, err := lgraph.Build(lv, []int{0, 1, 1, 2, 0}, make([]bool, len(lv.Edges)), 8)
+	require.NoError(t, err)
+	m, b, o := vertexOf(t, g, "m"), vertexOf(t, g, "b"), vertexOf(t, g, "o")
+	for _, tc := range []struct {
+		name  string
+		sign  float64
+		reach float64
+	}{
+		{"o right of the port: its left side", 1, 0},
+		{"o left of the port: its right side, the loop's", -1, 20},
+	} {
+		p := newPlacer(g, screen)
+		require.Equal(t, [2]float64{0, 20}, p.space.out[o], "o's loop on its right")
+		base := make([]float64, len(g.Vertices))
+		base[b], base[o] = tc.sign*150, tc.sign*195
+		j := &exitJudge{p: p, base: base, exitFacts: p.readExits(base), roomed: map[int]bool{},
+			straight: make([]bool, len(g.Vertices))}
+		j.straight[m] = true // a kept forcing holds the primary, realized under m
+		require.Equal(t, []int{o}, j.blocking(m, tc.sign, tc.sign*150), "%s: o blocks m's column", tc.name)
+		j.judgeSecondary(m, tc.sign, 0, 1)
+		require.Len(t, j.rooms, 1, tc.name)
+		assert.Equal(t, o, j.rooms[0].other, tc.name)
+		assert.InDelta(t, tc.reach, j.rooms[0].reach, 1e-9, tc.name)
+	}
+}
+
 // TestPlace_ARoomKeepsTheClearanceFromItsBlockersSide pins a room's
 // separation (S7): the blocking node keeps the node clearance beyond the
 // port, counted from its box plus its own farthest side column or loop leg
