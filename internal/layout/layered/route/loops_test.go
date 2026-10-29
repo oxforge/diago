@@ -75,24 +75,26 @@ func TestRoute_SelfLoopsNestOnTheRightFace(t *testing.T) {
 // TestRoute_NestedLoopsStayOnTheUsableSpan pins S8's self-loops: nested
 // loops step inward, between the outer loop's ports, so every port stays
 // in the middle half of the right face, on its drawn outline and inside
-// its usable span. c is a cylinder 48 long with two loops: under DOWN the
-// right face is a side line, whose caps take 0.18 of the length at each
-// end; under RIGHT it is the lower cap's arc.
+// its usable span. c is a cylinder with two loops, 56 long, the least
+// flow extent S8 gives a node with two (4 LaneGaps and two node
+// clearances): under DOWN the right face is a side line, whose caps take
+// 0.18 of the length at each end; under RIGHT it is the lower cap's arc.
 func TestRoute_NestedLoopsStayOnTheUsableSpan(t *testing.T) {
+	const h = 56.0
 	for _, dir := range []model.Direction{model.Down, model.Right} {
-		g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = 48 }, "c:cylinder->c", "c->c", "c->b")
+		g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = h }, "c:cylinder->c", "c->c", "c->b")
 		o := screen
 		o.Dir = dir
 		_, route := routed(t, g, o, map[string]float64{"c": 100, "b": 100})
 		outer, inner := route("c->c#0"), route("c->c#1")
 		for _, loop := range [][]model.Point{outer, inner} {
 			for _, p := range []model.Point{loop[0], loop[len(loop)-1]} {
-				off := p.Y - 24
-				assert.LessOrEqual(t, math.Abs(off), 12.0, "%s: in the middle half: %v", dir, loop)
+				off := p.Y - h/2
+				assert.LessOrEqual(t, math.Abs(off), h/4, "%s: in the middle half: %v", dir, loop)
 				if dir == model.Down {
-					assert.LessOrEqual(t, math.Abs(off), 24-ports.CapRatio*48, "on the side line, off the caps: %v", loop)
+					assert.LessOrEqual(t, math.Abs(off), h/2-ports.CapRatio*h, "on the side line, off the caps: %v", loop)
 				}
-				assert.InDelta(t, 140-ports.Inset(model.ShapeCylinder, 80, 48, dir, false, ports.FaceRight, off), p.X, 1e-9, "%s: on the outline: %v", dir, loop)
+				assert.InDelta(t, 140-ports.Inset(model.ShapeCylinder, 80, h, dir, false, ports.FaceRight, off), p.X, 1e-9, "%s: on the outline: %v", dir, loop)
 			}
 		}
 		assert.Greater(t, inner[0].Y, outer[0].Y, "%s: the inner loop leaves below the outer one: %v %v", dir, outer, inner)

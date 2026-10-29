@@ -1,6 +1,7 @@
 package labels
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +89,26 @@ func TestLabelSpots_EachNestedLoopHasAMouthOfItsOwn(t *testing.T) {
 		}, got)
 		noTwoOverlap(t, got)
 	})
+	t.Run("under RIGHT, two on a face", func(t *testing.T) {
+		// the engine's frame, where a label's extents swap under RIGHT and
+		// LEFT: a one-line label 16 tall and 26 or 34 wide is 16 across
+		// the flow and 26 or 34 along it. a, 80 long, holds two loops on
+		// its right face (S8): the inner leaves 28 down and returns 52
+		// down, its leg Reach (20) outside the face, and the outer, 20 and
+		// 60 down, runs the inner label's room (16 plus a gap of 6 on each
+		// side) outside it
+		nodes := []Rect{{0, 0, 40, 80}}
+		o := screen
+		o.Dir = model.Right
+		got := mouths(t, nodes, nil, o,
+			loop("a->a#0", 16, 34, model.Point{X: 40, Y: 20}, model.Point{X: 88, Y: 20}, model.Point{X: 88, Y: 60}, model.Point{X: 40, Y: 60}),
+			loop("a->a#1", 16, 26, model.Point{X: 40, Y: 28}, model.Point{X: 60, Y: 28}, model.Point{X: 60, Y: 52}, model.Point{X: 40, Y: 52}))
+		assert.Equal(t, []Rect{
+			{(60+88)/2 - 8, 40 - 17, 16, 34}, // between the inner loop's leg and its own
+			{(40+60)/2 - 8, 40 - 13, 16, 26}, // the control: between the face and its leg
+		}, got)
+		noTwoOverlap(t, got)
+	})
 	t.Run("pinned, two on the right vertex and a third from the out-vertex", func(t *testing.T) {
 		// a diamond whose left vertex an end holds (S8): the first loop
 		// rises 20 outside the right vertex, the second nests 8 outside it,
@@ -136,17 +157,20 @@ func TestLabelSpots_APinnedLoopsMouthLiesOnItsOwnSide(t *testing.T) {
 		assert.Equal(t, []Rect{{-10 - 3, 15 - 5, 6, 10}}, got)
 		outside(t, circle[0], got)
 	})
-	t.Run("nested on the left vertex, a third from the out-vertex", func(t *testing.T) {
-		// an end holds the right vertex: the loops rise 20 and 28 outside
-		// the left one, and the third 36 out, from the bottom vertex
+	t.Run("an end holds the right vertex, a third from the out-vertex beside the left one", func(t *testing.T) {
+		// as ports.Loops places them where an end holds the right vertex
+		// (S8): the first loop rises 20 outside the left vertex, the second
+		// 20 outside the right one, on the end's rail, and the third leaves
+		// the bottom vertex and rises 28 outside the left one, past the
+		// first, whose leg bounds its mouth
 		got := mouths(t, diamond, []bool{true}, screen,
 			loop("a->a#0", 6, 10, model.Point{X: 0, Y: 30}, model.Point{X: -20, Y: 30}, model.Point{X: -20, Y: -24}, model.Point{X: 40, Y: -24}, model.Point{X: 40, Y: 0}),
-			loop("a->a#1", 6, 10, model.Point{X: 0, Y: 30}, model.Point{X: -28, Y: 30}, model.Point{X: -28, Y: -32}, model.Point{X: 40, Y: -32}, model.Point{X: 40, Y: 0}),
-			loop("a->a#2", 6, 10, model.Point{X: 40, Y: 60}, model.Point{X: 40, Y: 84}, model.Point{X: -36, Y: 84}, model.Point{X: -36, Y: -40}, model.Point{X: 40, Y: -40}, model.Point{X: 40, Y: 0}))
+			loop("a->a#1", 6, 10, model.Point{X: 80, Y: 30}, model.Point{X: 100, Y: 30}, model.Point{X: 100, Y: -32}, model.Point{X: 40, Y: -32}, model.Point{X: 40, Y: 0}),
+			loop("a->a#2", 6, 10, model.Point{X: 40, Y: 60}, model.Point{X: 40, Y: 84}, model.Point{X: -28, Y: 84}, model.Point{X: -28, Y: -40}, model.Point{X: 40, Y: -40}, model.Point{X: 40, Y: 0}))
 		assert.Equal(t, []Rect{
 			{-10 - 3, 15 - 5, 6, 10},
-			{-24 - 3, 15 - 5, 6, 10},
-			{-32 - 3, 30 - 5, 6, 10},
+			{90 - 3, 15 - 5, 6, 10},
+			{-24 - 3, 30 - 5, 6, 10},
 		}, got)
 		outside(t, diamond[0], got)
 		noTwoOverlap(t, got)
@@ -156,5 +180,60 @@ func TestLabelSpots_APinnedLoopsMouthLiesOnItsOwnSide(t *testing.T) {
 			loop("a->a#0", 6, 10, model.Point{X: 80, Y: 30}, model.Point{X: 100, Y: 30}, model.Point{X: 100, Y: -24}, model.Point{X: 40, Y: -24}, model.Point{X: 40, Y: 0}))
 		assert.Equal(t, []Rect{{90 - 3, 15 - 5, 6, 10}}, got)
 		outside(t, diamond[0], got)
+	})
+}
+
+// TestLabelSpots_AMouthWiderThanItsStretchIsNeverClear pins S10's mouth
+// where its label is wider than the stretch across it holds: the mouth
+// crosses a leg, and an outer loop's lies in the box its route spans
+// around the loop nested inside it, which its label keeps out of, so
+// neither spot is clear and it counts only toward the least overlap. The
+// control: a narrow label in a lone loop's mouth, which is clear.
+func TestLabelSpots_AMouthWiderThanItsStretchIsNeverClear(t *testing.T) {
+	// cost is each labelled edge's mouth spot, in edge order, the overlap
+	// each has there before any label is placed, and the placer
+	cost := func(t *testing.T, nodes []Rect, edges ...Edge) ([]Rect, []float64, *placer) {
+		t.Helper()
+		got := mouths(t, nodes, nil, screen, edges...)
+		p := newPlacer(nodes, make([]bool, len(nodes)), nil, edges, screen, scoring{})
+		var costs []float64
+		k := 0
+		for i, e := range edges {
+			if e.Label.W <= 0 {
+				continue
+			}
+			costs = append(costs, p.spotCost(spot{Rect: got[k], ring: mouthRing}, i, []int{i}, func(e Edge) Size { return e.Label }, math.Inf(1)))
+			k++
+		}
+		return got, costs, p
+	}
+	// a, 88 tall, with one loop out 22 and back 66 down, its leg Reach
+	// (20) outside the face
+	nodes := []Rect{{0, 0, 100, 88}}
+	lone := func(w float64) Edge {
+		return loop("a->a#0", w, 10, model.Point{X: 100, Y: 22}, model.Point{X: 120, Y: 22}, model.Point{X: 120, Y: 66}, model.Point{X: 100, Y: 66})
+	}
+	t.Run("the control: a label narrower than the loop's inside", func(t *testing.T) {
+		got, costs, _ := cost(t, nodes, lone(6))
+		assert.Equal(t, []Rect{{110 - 3, 44 - 5, 6, 10}}, got)
+		assert.Equal(t, []float64{0}, costs, "the mouth is clear")
+	})
+	t.Run("a label wider than the loop's inside crosses its leg", func(t *testing.T) {
+		got, costs, _ := cost(t, nodes, lone(24))
+		require.Equal(t, []Rect{{110 - 12, 44 - 5, 24, 10}}, got)
+		assert.Less(t, got[0].X, 120.0, "the mouth reaches past the leg: %v", got[0])
+		assert.Greater(t, got[0].X+got[0].W, 120.0, "the mouth reaches past the leg: %v", got[0])
+		assert.Positive(t, costs[0], "the mouth is never clear")
+	})
+	t.Run("an outer loop's mouth lies around the loop nested inside it", func(t *testing.T) {
+		// the outer loop runs InLaneGap (8) outside the inner one, whose
+		// legs leave a stretch 8 across for the outer label, 12 wide
+		got, costs, p := cost(t, nodes,
+			loop("a->a#0", 12, 10, model.Point{X: 100, Y: 22}, model.Point{X: 128, Y: 22}, model.Point{X: 128, Y: 66}, model.Point{X: 100, Y: 66}),
+			loop("a->a#1", 6, 10, model.Point{X: 100, Y: 30}, model.Point{X: 120, Y: 30}, model.Point{X: 120, Y: 58}, model.Point{X: 100, Y: 58}))
+		require.Equal(t, []Rect{{124 - 6, 44 - 5, 12, 10}, {110 - 3, 44 - 5, 6, 10}}, got)
+		assert.Less(t, got[0].X, 120.0, "the outer mouth reaches past the inner loop's leg: %v", got[0])
+		assert.Positive(t, area(got[0], p.hollow[0]), "the outer mouth lies in the box the outer loop spans around the inner one")
+		assert.Positive(t, costs[0], "the outer mouth is never clear")
 	})
 }

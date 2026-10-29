@@ -105,16 +105,25 @@ func TestLayout_NestedSelfLoopsMeetTheContract(t *testing.T) {
 // each loop runs on a lane of its own, at least InLaneGap inside the one
 // before it in edge order, its ports between that one's. a is S1's least
 // box: under DOWN and UP its height is shorter than two loops need, and
-// under RIGHT and LEFT its width than three. In the text profile a leg is
-// a row, or two columns, which the art draws 16 px long. One loop, whose
-// leg is half the node's length, is the control.
+// under RIGHT and LEFT its width than three. So it is as a cylinder and
+// as a hexagon, whose loops' ports lie on a face's usable span (S8, Shape
+// ports: a cylinder's side line between its caps under DOWN and UP, a
+// hexagon's flat face under RIGHT and LEFT), on the drawn outline (C2.2,
+// which lay checks). In the text profile a
+// leg is a row, or two columns, which the art draws 16 px long. One loop,
+// whose leg is half the node's length, is the control.
 func TestLayout_NestedSelfLoopsLegsAreAtLeast12px(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		loops int
-	}{{"one loop, the control", 1}, {"two loops", 2}, {"three loops", 3}, {"four loops", 4}} {
+		shape string // a's, after a colon, or empty for a rect
+	}{
+		{"one loop, the control", 1, ""}, {"two loops", 2, ""}, {"three loops", 3, ""}, {"four loops", 4, ""},
+		{"two loops on a cylinder", 2, ":cylinder"}, {"three loops on a cylinder", 3, ":cylinder"},
+		{"two loops on a hexagon", 2, ":hexagon"}, {"three loops on a hexagon", 3, ":hexagon"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			specs := []string{"a->b"}
+			specs := []string{"a" + tc.shape + "->b"}
 			for range tc.loops {
 				specs = append(specs, "a->a")
 			}
@@ -165,18 +174,20 @@ func TestLayout_NestedSelfLoopsLegsAreAtLeast12px(t *testing.T) {
 // (C9.1). The first two loops leave the side vertices and the third the
 // out-vertex, beside m's exit, rising on a column of its own. So do they
 // where m lies in the last layer, the third loop's lower run stacking
-// below its row, and where a back edge holds a side vertex of m, the third
-// rising beside the other. Where m's exits hold both side vertices
+// below its row, also inside a group, every point of every loop inside
+// the group's box, and where a back edge holds a side vertex of m, the
+// third rising beside the other. Where m's exits hold both side vertices
 // (three-self-loops-beside-side-exits.json) the loops nest on one side
 // vertex instead, each a lane outside the one before it: no crossing, and
 // none of them shares a column, only the stub at their vertex. With
 // labels (three-labelled-self-loops.json) every loop label is resolved,
 // and none lies beside a stretch of its loop another edge's wire runs
-// along (S10). The controls: m with two loops and one exit, on its side
-// vertices; a back edge that holds a side vertex of m keeps it beside
-// three loops, as beside one, the second loop joining its rail; and in
-// the text profile, where every shape is a box, the three loops nest on
-// m's right face, each on a column of its own.
+// along (S10), measured by the label's box: the stretch it reaches along
+// each segment nearest it (sharedBeside). The controls: m with two loops
+// and one exit, on its side vertices; a back edge that holds a side
+// vertex of m keeps it beside three loops, as beside one, the second loop
+// joining its rail; and in the text profile, where every shape is a box,
+// the three loops nest on m's right face, each on a column of its own.
 func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
 	load := func(t *testing.T, file string, dir model.Direction) model.Graph {
@@ -291,6 +302,11 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 		{"a diamond in the last layer", func(t *testing.T, dir model.Direction) model.Graph {
 			return specs(dir, "a->m:diamond", "m->m", "m->m", "m->m")
 		}},
+		{"a diamond in the last layer of a group", func(t *testing.T, dir model.Direction) model.Graph {
+			g := specs(dir, "a->m:diamond", "m->m", "m->m", "m->m")
+			g.Groups = []model.Group{{ID: "g", Label: "Decide", Contains: []string{"a", "m"}, Depth: 1}}
+			return g
+		}},
 		{"a diamond beside a back edge", func(t *testing.T, dir model.Direction) model.Graph {
 			return specs(dir, "m:diamond->m", "m->m", "m->m", "m->a", "a->b", "b->m")
 		}},
@@ -299,9 +315,19 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 			for _, dir := range dirs {
 				t.Run(dir.String(), func(t *testing.T) {
 					g := tc.graph(t, dir)
-					from := loops(t, lay(t, g, screen(), dir), dir, 3, false)
+					pg := lay(t, g, screen(), dir)
+					from := loops(t, pg, dir, 3, false)
 					assert.ElementsMatch(t, []int{2, 3, out}, from, "the side vertices, then the out-vertex")
 					assert.Equal(t, out, from[2], "the third loop leaves the out-vertex")
+					require.Len(t, pg.Groups, len(g.Groups), "the groups are laid out")
+					for _, gr := range pg.Groups {
+						for j := range 3 {
+							for _, p := range edge(t, pg, fmt.Sprintf("m->m#%d", j)).Points {
+								assert.True(t, p.X > gr.X && p.X < gr.X+gr.Width && p.Y > gr.Y && p.Y < gr.Y+gr.Height,
+									"loop %d's point %v lies inside %s's box %v", j, p, gr.ID, gr)
+							}
+						}
+					}
 				})
 			}
 		})
@@ -331,29 +357,7 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 				e := edge(t, pg, fmt.Sprintf("m->m#%d", j))
 				require.NotNil(t, e.LabelPos, "%s: %s's label", dir, e.ID)
 				assert.False(t, e.LabelUnresolved, "%s: %s's label is resolved", dir, e.ID)
-				// the point of its own route nearest the label's center
-				c := *e.LabelPos
-				best, bs := math.Inf(1), -1
-				var bp model.Point
-				for s := 0; s+1 < len(e.Points); s++ {
-					a, b := e.Points[s], e.Points[s+1]
-					p := model.Point{X: max(min(a.X, b.X), min(max(a.X, b.X), c.X)), Y: max(min(a.Y, b.Y), min(max(a.Y, b.Y), c.Y))}
-					if d := math.Hypot(p.X-c.X, p.Y-c.Y); d < best-1e-9 {
-						best, bs, bp = d, s, p
-					}
-				}
-				a, b := e.Points[bs], e.Points[bs+1]
-				for _, o := range pg.Edges {
-					for u := 0; o.ID != e.ID && u+1 < len(o.Points); u++ {
-						lo, hi := shared(a, b, o.Points[u], o.Points[u+1])
-						along := bp.Y
-						if math.Abs(a.Y-b.Y) < 1e-9 {
-							along = bp.X
-						}
-						assert.False(t, hi-lo > 1e-6 && along >= lo-1e-6 && along <= hi+1e-6,
-							"%s: %s's label %q lies beside a stretch %s runs along too: %v", dir, e.ID, e.Label, o.ID, e.Points)
-					}
-				}
+				assert.Empty(t, sharedBeside(pg, e), "%s: %s's label %q lies beside a stretch these run along too: %v", dir, e.ID, e.Label, e.Points)
 			}
 		}
 	})
@@ -595,6 +599,64 @@ func TestLayout_EveryNestedLoopsLabelIsResolved(t *testing.T) {
 			}
 		}
 	})
+}
+
+// sharedBeside returns the edges whose wires run along a stretch of e's
+// route that e's label lies beside (S10): of the segments of the route
+// nearest the label's box, within float noise, the stretch of each that
+// the box reaches along it, where that is more than a point. So a label
+// that overhangs a shared run's end, past a turn, lies beside it too.
+func sharedBeside(pg *model.PositionedGraph, e model.PositionedEdge) []string {
+	b := [4]float64{e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2, e.LabelPos.X + e.LabelWidth/2, e.LabelPos.Y + e.LabelHeight/2}
+	// gap is the distance between the box and segment pq.
+	gap := func(p, q model.Point) float64 {
+		dx := math.Max(0, math.Max(math.Min(p.X, q.X)-b[2], b[0]-math.Max(p.X, q.X)))
+		dy := math.Max(0, math.Max(math.Min(p.Y, q.Y)-b[3], b[1]-math.Max(p.Y, q.Y)))
+		return math.Hypot(dx, dy)
+	}
+	// track is segment pq's line, x for a vertical one and y for a
+	// horizontal one, and its span along it, lo to hi; ok is false for a
+	// segment that is neither.
+	track := func(p, q model.Point) (vertical bool, at, lo, hi float64, ok bool) {
+		switch {
+		case math.Abs(p.X-q.X) < 1e-9:
+			return true, p.X, math.Min(p.Y, q.Y), math.Max(p.Y, q.Y), true
+		case math.Abs(p.Y-q.Y) < 1e-9:
+			return false, p.Y, math.Min(p.X, q.X), math.Max(p.X, q.X), true
+		}
+		return false, 0, 0, 0, false
+	}
+	least := math.Inf(1)
+	for i := 0; i+1 < len(e.Points); i++ {
+		least = math.Min(least, gap(e.Points[i], e.Points[i+1]))
+	}
+	var out []string
+	for i := 0; i+1 < len(e.Points); i++ {
+		if gap(e.Points[i], e.Points[i+1]) > least+1e-6 {
+			continue
+		}
+		vertical, at, lo, hi, ok := track(e.Points[i], e.Points[i+1])
+		if !ok {
+			continue
+		}
+		if vertical {
+			lo, hi = math.Max(lo, b[1]), math.Min(hi, b[3])
+		} else {
+			lo, hi = math.Max(lo, b[0]), math.Min(hi, b[2])
+		}
+		if hi-lo <= 1e-6 {
+			continue
+		}
+		for _, o := range pg.Edges {
+			for j := 0; o.ID != e.ID && j+1 < len(o.Points); j++ {
+				ov, oat, olo, ohi, ok := track(o.Points[j], o.Points[j+1])
+				if ok && ov == vertical && math.Abs(oat-at) < 1e-6 && math.Min(hi, ohi)-math.Max(lo, olo) > 1e-6 && !slices.Contains(out, o.ID) {
+					out = append(out, o.ID)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func TestLayout_Auto(t *testing.T) {

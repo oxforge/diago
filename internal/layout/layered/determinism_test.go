@@ -418,7 +418,10 @@ func TestArrange_DeterministicLoops(t *testing.T) {
 // adornments, crossings, the text adapter with nodes grown for their
 // ports, text labels snapped to whole cells and tested against the cells
 // drawn on an axis the frame turns over, labels sliding along their
-// routes, and every direction.
+// routes, labelled self-loops nested on a face and on a diamond whose
+// exits hold both side vertices, whose ladders take S10's paths for
+// nested loops (the box around a loop nested inside, each loop's mouth,
+// the slide past shared stretches), and every direction.
 func TestLayout_Deterministic(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -436,6 +439,10 @@ func TestLayout_Deterministic(t *testing.T) {
 		{"text labels on turned cells", []string{"a->b", "a->c", "a->d", "b->e", "c->e", "d->e", "a->e"}, model.Up, true},
 		{"labels sliding past their turns", []string{"gw->users", "gw->orders", "gw->billing", "gw->search"}, model.Right, false},
 		{"text labels sliding past their turns", []string{"gw->users", "gw->orders", "gw->billing", "gw->search"}, model.Left, true},
+		{"labelled self-loops nested on a face", []string{"a->a", "a->a", "a->a", "a->b"}, model.Right, false},
+		{"labelled self-loops nested on a face in text", []string{"a->a", "a->a", "a->a", "a->b"}, model.Down, true},
+		{"labelled self-loops nested on a diamond", []string{"m:diamond->m", "m->m", "m->m", "m->a", "m->b", "a->c", "b->c"}, model.Down, false},
+		{"labelled self-loops nested on a diamond in text", []string{"m:diamond->m", "m->m", "m->m", "m->a", "m->b", "a->c", "b->c"}, model.Left, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
