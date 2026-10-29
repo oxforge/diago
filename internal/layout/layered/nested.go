@@ -76,10 +76,7 @@ func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Co
 	if err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
 	}
-	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: make(map[string]int, len(g.Nodes)), prev: prev}
-	for i, nd := range g.Nodes {
-		n.index[nd.ID] = i
-	}
+	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: nodeIndex(g), prev: prev}
 	n.prevR = n.readPrevious(ctx)
 	if len(g.Groups) > 0 {
 		if n.flat, err = n.seed(ctx); err != nil {
@@ -124,10 +121,12 @@ func (n *nesting) postorder(c int, out []int) []int {
 }
 
 // build makes container c's level and orients its edges (S2, S9): its
-// direct children in declaration order, its home edges between their
-// representatives, and for every edge that crosses c's border a terminal
-// on the first or the last row, the side its wire leaves the edge's home
-// representative by. Every container above c is built first.
+// direct children in declaration order, a node as level makes it
+// (levelNode), its home edges between their representatives, and for
+// every edge that crosses c's border a terminal on the first or the last
+// row, the side its wire leaves the edge's home representative by. Every
+// container above c is built first; nest.Build has checked every edge's
+// ends, as level does.
 func (n *nesting) build(ctx context.Context, c int) {
 	t := n.tree
 	across := sideways(n.dir)
@@ -135,12 +134,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 	for _, ch := range t.Containers[c].Children {
 		v := len(l.lv.Nodes)
 		if ch.Node >= 0 {
-			nd := n.g.Nodes[ch.Node]
-			w, h := n.sizes[ch.Node].W, n.sizes[ch.Node].H
-			if across {
-				w, h = h, w
-			}
-			l.lv.Nodes = append(l.lv.Nodes, lgraph.Node{ID: nd.ID, Shape: nd.Shape, Record: nd.Members != nil, W: w, H: h})
+			l.lv.Nodes = append(l.lv.Nodes, levelNode(n.g.Nodes[ch.Node], n.sizes[ch.Node], across))
 			l.nodeAt[ch.Node] = v
 		} else {
 			l.lv.Nodes = append(l.lv.Nodes, lgraph.Node{ID: n.g.Groups[t.Containers[ch.Container].Group].ID, Shape: model.ShapeRect, Group: true})

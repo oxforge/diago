@@ -222,16 +222,11 @@ func (r *router) exitVertices(v int, exits []ports.Exit, counter []counterEnd) [
 	return exitsAmong(cx, band, exits, freed == ports.Left, freed == ports.Right)
 }
 
-// aim is where exit e's descent wants to run: the in-port of its next
-// node when its first hop ends on one, else the next dummy's column.
+// aim is where exit e's descent wants to run (ports.Toward): the in-port
+// of its next node when its first hop ends on one, else the next dummy's
+// column.
 func (r *router) aim(e int) float64 {
-	chain := r.g.Chains[e]
-	next := chain[1]
-	if len(chain) != 2 || r.pinned(next) {
-		return r.x[next]
-	}
-	in, _ := r.faces(next)
-	return r.x[next] + r.ranks[e][ports.Tail].Offset(in)
+	return ports.Toward(r.g, r.ranks, r.x, e, r.o.Dir, r.o.Text)
 }
 
 // columnAim is the x that the side column at edge e's end which runs
@@ -338,7 +333,7 @@ func (r *router) attachRects() {
 // attaches where the row blocks its column (columnFor).
 func (r *router) attachRect(e, which int) {
 	v := r.end(e, which)
-	if r.fixedEnd(e, which) || r.node(v).Group || r.node(v).Terminal {
+	if r.fixedEnd(e, which) || r.g.IsGroupOrTerminal(v) {
 		return
 	}
 	forced := r.sideFace(e, which)

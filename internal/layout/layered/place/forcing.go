@@ -9,11 +9,18 @@ import (
 )
 
 // realized reports whether forced exit f's first hop lands where its
-// forcing puts it on x, within realizedTolerance.
+// forcing puts it on x: its next vertex its forced link's delta (delta)
+// from the node, within realizedTolerance.
 func (p *placer) realized(x []float64, f forcedExit) bool {
 	c := p.g.Chains[f.edge]
-	delta := f.offset - p.offset(c[1], f.edge, ports.Tail)
-	return math.Abs(x[c[0]]+delta-x[c[1]]) <= realizedTolerance
+	return math.Abs(x[c[0]]+p.delta(f)-x[c[1]]) <= realizedTolerance
+}
+
+// delta is the delta of forced exit f's forced link (withForced): how far
+// from the node's center its first hop's next vertex centers, so that the
+// port the hop ends on lies under the forced column.
+func (p *placer) delta(f forcedExit) float64 {
+	return f.offset - p.offset(p.g.Chains[f.edge][1], f.edge, ports.Tail)
 }
 
 // primaryClause is where a diamond stands with S7's primary clause: held,
@@ -144,11 +151,8 @@ func (p *placer) readExits(base []float64) exitFacts {
 		}
 		f.leads[chain[0]] = true
 		if p.pinned(chain[0]) {
-			next := chain[1]
-			// the port its first hop ends on (S8, Shape ports), its group's
-			// anchor on a group (S9)
-			port := base[next] + p.offset(next, e, ports.Tail)
-			f.exits[chain[0]] = append(f.exits[chain[0]], ports.Exit{Edge: e, Toward: port})
+			toward := ports.Toward(g, p.ranks, base, e, p.o.Dir, p.o.Text)
+			f.exits[chain[0]] = append(f.exits[chain[0]], ports.Exit{Edge: e, Toward: toward})
 		}
 	}
 	return f
@@ -421,7 +425,7 @@ func (p *placer) withForced(forced []forcedExit) []link {
 		c := p.g.Chains[f.edge]
 		out = append(out, link{
 			edge: f.edge, upper: c[0], lower: c[1],
-			delta:  f.offset - p.offset(c[1], f.edge, ports.Tail),
+			delta:  p.delta(f),
 			forced: true,
 		})
 	}

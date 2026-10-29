@@ -13,10 +13,9 @@ import (
 
 // keys gives every vertex of lg its carrier key (C18): a node's or a
 // child group's id, and a dummy's or a terminal's slot of its edge
-// (slotEdges) on layer at[l], l its own layer; "" when at[l] is negative,
-// a layer with none.
-func keys(lg *lgraph.Graph, at []int) []string {
-	edges := slotEdges(lg)
+// (edges, from slotEdges) on layer at[l], l its own layer; "" when at[l]
+// is negative, a layer with none.
+func keys(lg *lgraph.Graph, edges, at []int) []string {
 	out := make([]string, len(lg.Vertices))
 	for v, vx := range lg.Vertices {
 		switch e := edges[v]; {
@@ -163,10 +162,10 @@ func (p *prevScope) rows(lg *lgraph.Graph, kept []bool) []int {
 		at[l] = -1
 		terminals := len(layer) > 0
 		for _, v := range layer {
-			nd := lg.Vertices[v].Node
-			if nd < 0 || !lv.Nodes[nd].Terminal {
+			if !lg.IsTerminal(v) {
 				terminals = false
 			}
+			nd := lg.Vertices[v].Node
 			if nd >= 0 && kept != nil && kept[nd] {
 				at[l] = p.sh.Layers[lv.Nodes[nd].ID]
 			}
@@ -199,7 +198,7 @@ func (p *prevScope) seed(ctx context.Context, lg *lgraph.Graph, kept []bool) int
 	var known, moved, fresh, rejected []string
 	edges := slotEdges(lg)
 	held := map[string]bool{} // the edges with a vertex on a row that maps to no previous layer
-	for v, key := range keys(lg, p.rows(lg, kept)) {
+	for v, key := range keys(lg, edges, p.rows(lg, kept)) {
 		prev[v] = -1
 		if key == "" {
 			if e := edges[v]; e >= 0 {
@@ -216,7 +215,7 @@ func (p *prevScope) seed(ctx context.Context, lg *lgraph.Graph, kept []bool) int
 		case inOrder:
 			rejected = append(rejected, key)
 		}
-		if vx := lg.Vertices[v]; vx.Node < 0 || lv.Nodes[vx.Node].Terminal {
+		if lg.Dummy(v) || lg.IsTerminal(v) {
 			continue
 		}
 		switch {
@@ -281,11 +280,11 @@ func (n *nesting) carrier() *model.LayoutHints {
 	for c, l := range n.levels {
 		s := h.Scope(n.name(c))
 		lg := l.out.Graph
-		key := keys(lg, identity(lg))
+		key := keys(lg, slotEdges(lg), identity(lg))
 		for li, layer := range lg.Layers {
 			for i, v := range layer {
 				s.Order[key[v]] = i
-				if nd := lg.Vertices[v].Node; nd >= 0 && !lg.Level.Nodes[nd].Terminal {
+				if !lg.Dummy(v) && !lg.IsTerminal(v) {
 					s.Layers[key[v]] = li
 				}
 			}

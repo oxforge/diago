@@ -156,11 +156,11 @@ func seedOrder(lg *lgraph.Graph, sd *seeding) {
 		prev := -1
 		for _, v := range layer {
 			lg.Bands[v] = -1
-			n := lg.Vertices[v].Node
-			if n < 0 || !lg.Level.Nodes[n].Terminal {
+			if !lg.IsTerminal(v) {
 				prev = -1
 				continue
 			}
+			n := lg.Vertices[v].Node
 			if prev < 0 || key[prev] != key[v] || sd.hard[n] || sd.hard[lg.Vertices[prev].Node] {
 				band++
 			}
@@ -256,20 +256,15 @@ func anySide(side [][2]ports.Vertex) bool {
 	return false
 }
 
-// level is g as the engine's single level: node extents in the frame (the
-// measured extents, swapped under RIGHT and LEFT, where the cross axis is
-// vertical) and edges by node index.
+// level is g as the engine's single level: its nodes as level nodes
+// (levelNode) and its edges by node index (nodeIndex), an edge whose ends
+// are not both nodes an error.
 func level(g model.Graph, sizes []size.Size, dir model.Direction) (*lgraph.Level, error) {
 	across := sideways(dir)
-	index := make(map[string]int, len(g.Nodes))
+	index := nodeIndex(g)
 	lv := &lgraph.Level{Nodes: make([]lgraph.Node, len(g.Nodes)), Edges: make([]lgraph.Edge, len(g.Edges))}
 	for i, n := range g.Nodes {
-		index[n.ID] = i
-		w, h := sizes[i].W, sizes[i].H
-		if across {
-			w, h = h, w
-		}
-		lv.Nodes[i] = lgraph.Node{ID: n.ID, Shape: n.Shape, Record: n.Members != nil, W: w, H: h}
+		lv.Nodes[i] = levelNode(n, sizes[i], across)
 	}
 	for i, e := range g.Edges {
 		from, okFrom := index[e.From]
@@ -280,4 +275,24 @@ func level(g model.Graph, sizes []size.Size, dir model.Direction) (*lgraph.Level
 		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to}
 	}
 	return lv, nil
+}
+
+// levelNode is node nd as a level node: its measured extents sz in the
+// engine's frame, swapped when across (under RIGHT and LEFT, where the
+// cross axis is vertical).
+func levelNode(nd model.Node, sz size.Size, across bool) lgraph.Node {
+	w, h := sz.W, sz.H
+	if across {
+		w, h = h, w
+	}
+	return lgraph.Node{ID: nd.ID, Shape: nd.Shape, Record: nd.Members != nil, W: w, H: h}
+}
+
+// nodeIndex maps each node id of g to the node's index.
+func nodeIndex(g model.Graph) map[string]int {
+	index := make(map[string]int, len(g.Nodes))
+	for i, n := range g.Nodes {
+		index[n.ID] = i
+	}
+	return index
 }

@@ -110,3 +110,53 @@ func TestCounterFlow(t *testing.T) {
 	assert.True(t, g.CounterFlow(6, at[1]), "a->t's end on a")
 	assert.False(t, g.CounterFlow(2, 1), "b is no end of c->a")
 }
+
+// TestGraph_TerminalAndGroupChecks pins the vertex checks S9's ends rest
+// on: a terminal, and a child group or a terminal, whose ends stay on its
+// faces; a plain node and a dummy are neither.
+func TestGraph_TerminalAndGroupChecks(t *testing.T) {
+	lv := lgraphtest.Level(t, "t->a", "g->b", "a->c", "b->c", "t->c")
+	lv.Nodes[0].Terminal, lv.Nodes[2].Group = true, true // t, g
+	g, err := lgraph.Build(lv, []int{0, 1, 0, 1, 2}, nil, 8)
+	require.NoError(t, err)
+	dummy := g.Chains[4][1]
+	require.True(t, g.Dummy(dummy), "t->c runs through a dummy")
+	for _, tc := range []struct {
+		name            string
+		v               int
+		terminal, faced bool
+	}{
+		{"a terminal", 0, true, true},
+		{"a child group", 2, false, true},
+		{"a node", 1, false, false},
+		{"a dummy", dummy, false, false},
+	} {
+		assert.Equal(t, tc.terminal, g.IsTerminal(tc.v), "%s: IsTerminal", tc.name)
+		assert.Equal(t, tc.faced, g.IsGroupOrTerminal(tc.v), "%s: IsGroupOrTerminal", tc.name)
+	}
+}
+
+func TestLayerCount(t *testing.T) {
+	assert.Equal(t, 0, lgraph.LayerCount(nil))
+	assert.Equal(t, 1, lgraph.LayerCount([]int{0, 0}))
+	assert.Equal(t, 4, lgraph.LayerCount([]int{1, 3, 0}), "one more than the deepest layer")
+}
+
+// TestGaps pins the hop positions S6 counts crossings by: per layer, the
+// hops to the layer below in Hops' order, each end at its vertex's index
+// plus its shift.
+func TestGaps(t *testing.T) {
+	lv := lgraphtest.Level(t, "g", "x", "y", "g->x", "g->y", "x->y")
+	lv.Nodes[0].Group, lv.Nodes[0].W = true, 200
+	lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: 50} // g->x leaves right
+	g, err := lgraph.Build(lv, []int{0, 1, 2}, nil, 8)
+	require.NoError(t, err)
+	require.Equal(t, 1, g.Index()[g.Chains[1][1]], "g->y's dummy sits after x")
+	assert.Equal(t, [][]lgraph.PlacedHop{
+		{{Edge: 0, Ends: [2]float64{0.25, 0}}, {Edge: 1, Ends: [2]float64{0, 1}}},
+		{{Edge: 1, Ends: [2]float64{1, 0}}, {Edge: 2, Ends: [2]float64{0, 0}}},
+		nil,
+	}, g.Gaps())
+	assert.True(t, lgraph.Crosses(g.Gaps()[0][0].Ends, g.Gaps()[0][1].Ends), "g->x leaves right of g->y and lands left of it")
+	assert.Equal(t, 1, g.Crossings())
+}

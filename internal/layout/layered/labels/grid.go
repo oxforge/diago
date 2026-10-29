@@ -44,9 +44,9 @@ func newGrid(bounds Rect, side float64) *grid {
 	return g
 }
 
-// index is the cell along one axis that coordinate v falls in, clamped
-// to the grid: it never decreases as v grows.
-func index(v, v0, s float64, n int) int {
+// axisCell is the cell along one axis that coordinate v falls in,
+// clamped to the grid: it never decreases as v grows.
+func axisCell(v, v0, s float64, n int) int {
 	if s == 0 {
 		return 0
 	}
@@ -62,7 +62,7 @@ func index(v, v0, s float64, n int) int {
 
 // span is the range of cells the closed box x0..x1, y0..y1 touches.
 func (g *grid) span(x0, y0, x1, y1 float64) (i0, i1, j0, j1 int) {
-	return index(x0, g.x0, g.sx, g.nx), index(x1, g.x0, g.sx, g.nx), index(y0, g.y0, g.sy, g.ny), index(y1, g.y0, g.sy, g.ny)
+	return axisCell(x0, g.x0, g.sx, g.nx), axisCell(x1, g.x0, g.sx, g.nx), axisCell(y0, g.y0, g.sy, g.ny), axisCell(y1, g.y0, g.sy, g.ny)
 }
 
 // add files box r under id, which must exceed every id added before.

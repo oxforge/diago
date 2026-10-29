@@ -62,7 +62,7 @@ type spacing struct {
 // whatever their widths: every terminal is a dummy column, DummyWidth
 // wide (nested.go).
 func (s spacing) sep(g *lgraph.Graph, a, b int) float64 {
-	if terminal(g, a) && terminal(g, b) {
+	if g.IsTerminal(a) && g.IsTerminal(b) {
 		return s.terminal
 	}
 	half := (g.Vertices[a].W + g.Vertices[b].W) / 2
@@ -87,10 +87,4 @@ func (s spacing) cells(room float64) float64 {
 		return math.Ceil(room)
 	}
 	return room
-}
-
-// terminal reports whether vertex v is a terminal (S9).
-func terminal(g *lgraph.Graph, v int) bool {
-	n := g.Vertices[v].Node
-	return n >= 0 && g.Level.Nodes[n].Terminal
 }

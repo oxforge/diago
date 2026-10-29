@@ -205,7 +205,7 @@ func (r *router) rows() {
 // terminals reports whether layer l holds terminals only (S9).
 func (r *router) terminals(l int) bool {
 	for _, v := range r.g.Layers[l] {
-		if n := r.g.Vertices[v].Node; n < 0 || !r.g.Level.Nodes[n].Terminal {
+		if !r.g.IsTerminal(v) {
 			return false
 		}
 	}

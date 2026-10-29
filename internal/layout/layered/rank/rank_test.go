@@ -346,7 +346,7 @@ func TestAdopt_ExtremeLayersDoNotWrap(t *testing.T) {
 // room is the screen profile's node gap and dummy width (S14).
 var room = Room{Gap: 40, Dummy: 8}
 
-// isolated runs Assign and then Isolated over a fixture level, heights
+// isolated runs Assign and then placeIsolated over a fixture level, heights
 // overriding node heights by id; kept marks the nodes that adopted a
 // previous layer, by id.
 func isolated(t *testing.T, heights map[string]float64, kept []string, specs ...string) (*lgraph.Level, []int, []int) {
@@ -367,14 +367,14 @@ func isolated(t *testing.T, heights map[string]float64, kept []string, specs ...
 			adopted[i] = slices.Contains(kept, n.ID)
 		}
 	}
-	return lv, layers, Isolated(ctx, lv, reversed, layers, adopted, room)
+	return lv, layers, placeIsolated(ctx, lv, reversed, layers, adopted, room)
 }
 
-// TestIsolated pins S3's isolated nodes: an edgeless node moves to the
+// TestPlaceIsolated pins S3's isolated nodes: an edgeless node moves to the
 // row with the most room where it fits, the earliest of equal rooms, and
 // otherwise keeps its layer; every node is 80 x 40, so a row of two
 // nodes is 200 wide and a node needs 120 of room.
-func TestIsolated(t *testing.T) {
+func TestPlaceIsolated(t *testing.T) {
 	t.Run("an edgeless node joins the row with the most room", func(t *testing.T) {
 		lv, _, out := isolated(t, nil, nil, "a->b", "b->c", "d->e", "f->g", "iso")
 		assert.Equal(t, at(t, lv, out, "c"), at(t, lv, out, "iso"), "rows [a d f] and [b e g] are 320 wide, c's has 240 of room")
@@ -419,7 +419,7 @@ func TestIsolated(t *testing.T) {
 			adopted[i] = slices.Contains(kept, n.ID)
 		}
 		ctx := context.Background()
-		return lv, Isolated(ctx, lv, cycle.Break(ctx, lv, nil), in, adopted, room)
+		return lv, placeIsolated(ctx, lv, cycle.Break(ctx, lv, nil), in, adopted, room)
 	}
 	t.Run("the layer an isolated node leaves closes", func(t *testing.T) {
 		// iso leaves layer 0 for c's row, which has room: the layers renumber
@@ -457,19 +457,19 @@ func TestIsolated(t *testing.T) {
 		ctx := context.Background()
 		reversed := cycle.Break(ctx, lv, nil)
 		layers := Assign(ctx, lv, reversed, nil)
-		out := Isolated(ctx, lv, reversed, layers, nil, room)
+		out := placeIsolated(ctx, lv, reversed, layers, nil, room)
 		assert.Equal(t, layers, out, "rows [a] and [b] have no room, and the terminal rows are none")
 		assert.Equal(t, at(t, lv, out, "a"), at(t, lv, out, "iso"))
 	})
 }
 
-// TestIsolated_LogsEachPlacement pins S3's debug record: one
+// TestPlaceIsolated_LogsEachPlacement pins S3's debug record: one
 // isolated_placed per isolated node that adopted no layer.
-func TestIsolated_LogsEachPlacement(t *testing.T) {
+func TestPlaceIsolated_LogsEachPlacement(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
 	lv := lgraphtest.Level(t, "a->c", "b->c", "iso1", "iso2")
 	reversed := cycle.Break(ctx, lv, nil)
-	Isolated(ctx, lv, reversed, Assign(context.Background(), lv, reversed, nil), nil, room)
+	placeIsolated(ctx, lv, reversed, Assign(context.Background(), lv, reversed, nil), nil, room)
 	var got []map[string]any
 	for _, entry := range layoutdbgtest.Records(t, buf) {
 		if entry["decision"] == "isolated_placed" {

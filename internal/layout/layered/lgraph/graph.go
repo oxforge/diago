@@ -32,14 +32,12 @@ func Build(lv *Level, layers []int, reversed []bool, dummyW float64) (*Graph, er
 	if len(layers) != len(lv.Nodes) {
 		return nil, fmt.Errorf("lgraph: %d layers for %d nodes", len(layers), len(lv.Nodes))
 	}
-	count := 0
 	for i, l := range layers {
 		if l < 0 {
 			return nil, fmt.Errorf("lgraph: node %s on layer %d", lv.Nodes[i].ID, l)
 		}
-		count = max(count, l+1)
 	}
-	g := &Graph{Level: lv, Reversed: reversed, Layers: make([][]int, count), Chains: make([][]int, len(lv.Edges))}
+	g := &Graph{Level: lv, Reversed: reversed, Layers: make([][]int, LayerCount(layers)), Chains: make([][]int, len(lv.Edges))}
 	for i, n := range lv.Nodes {
 		g.add(Vertex{ID: n.ID, Node: i, Edge: -1, Layer: layers[i], W: n.W})
 	}
@@ -62,6 +60,16 @@ func Build(lv *Level, layers []int, reversed []bool, dummyW float64) (*Graph, er
 	return g, nil
 }
 
+// LayerCount is how many layers a layering (S3) takes: one more than its
+// deepest layer, 0 for none.
+func LayerCount(layers []int) int {
+	count := 0
+	for _, l := range layers {
+		count = max(count, l+1)
+	}
+	return count
+}
+
 func (g *Graph) add(v Vertex) int {
 	i := len(g.Vertices)
 	g.Vertices = append(g.Vertices, v)
@@ -71,6 +79,19 @@ func (g *Graph) add(v Vertex) int {
 
 // Dummy reports whether vertex v is a dummy.
 func (g *Graph) Dummy(v int) bool { return g.Vertices[v].Node < 0 }
+
+// IsTerminal reports whether vertex v is a terminal (S9).
+func (g *Graph) IsTerminal(v int) bool {
+	n := g.Vertices[v].Node
+	return n >= 0 && g.Level.Nodes[n].Terminal
+}
+
+// IsGroupOrTerminal reports whether vertex v is a child group or a
+// terminal, whose ends stay on its faces (S9).
+func (g *Graph) IsGroupOrTerminal(v int) bool {
+	n := g.Vertices[v].Node
+	return n >= 0 && (g.Level.Nodes[n].Group || g.Level.Nodes[n].Terminal)
+}
 
 // Index returns each vertex's position within its layer.
 func (g *Graph) Index() []int {
@@ -130,38 +151,62 @@ func (g *Graph) CounterFlow(e, v int) bool {
 	if g.Reversed == nil || !g.Reversed[e] || len(chain) < 2 || (v != chain[0] && v != chain[len(chain)-1]) {
 		return false
 	}
-	n := g.Vertices[v].Node
-	return n >= 0 && !g.Level.Nodes[n].Group && !g.Level.Nodes[n].Terminal
+	return !g.Dummy(v) && !g.IsGroupOrTerminal(v)
 }
 
 // Crossings counts the pairs of hops that cross between adjacent layers in
-// the current order, a hop's ends placed by their vertices' indices and
-// their shifts.
+// the current order, a hop's ends placed as Gaps places them.
 func (g *Graph) Crossings() int {
-	idx := g.Index()
-	spans := make([][][2]float64, len(g.Layers))
-	for _, h := range g.Hops() {
-		l := g.Vertices[h.Upper].Layer
-		spans[l] = append(spans[l], [2]float64{
-			float64(idx[h.Upper]) + g.Shift(h.Edge, h.Upper),
-			float64(idx[h.Lower]) + g.Shift(h.Edge, h.Lower),
-		})
-	}
 	total := 0
-	for _, s := range spans {
-		total += Inversions(s)
+	for _, hops := range g.Gaps() {
+		for i, a := range hops {
+			for _, b := range hops[i+1:] {
+				if Crosses(a.Ends, b.Ends) {
+					total++
+				}
+			}
+		}
 	}
 	return total
 }
 
-// Inversions counts the crossing pairs among hops between two layers, each
+// PlacedHop is a hop of edge Edge with its ends placed, above and below
+// (Gaps).
+type PlacedHop struct {
+	Edge int
+	Ends [2]float64
+}
+
+// Gaps returns, per layer, the hops from it to the layer below, in Hops'
+// order, each end placed at its vertex's index in the current order plus
+// its shift (Shift): the positions S6 counts crossings by.
+func (g *Graph) Gaps() [][]PlacedHop {
+	idx := g.Index()
+	gaps := make([][]PlacedHop, len(g.Layers))
+	for _, h := range g.Hops() {
+		l := g.Vertices[h.Upper].Layer
+		gaps[l] = append(gaps[l], PlacedHop{Edge: h.Edge, Ends: [2]float64{
+			float64(idx[h.Upper]) + g.Shift(h.Edge, h.Upper),
+			float64(idx[h.Lower]) + g.Shift(h.Edge, h.Lower),
+		}})
+	}
+	return gaps
+}
+
+// Crosses reports whether two hops between the same two layers cross, each
 // given as (position above, position below). Hops that share an end never
 // cross.
+func Crosses[T int | float64](a, b [2]T) bool {
+	return (a[0] < b[0] && a[1] > b[1]) || (a[0] > b[0] && a[1] < b[1])
+}
+
+// Inversions counts the crossing pairs among hops between two layers, each
+// given as (position above, position below) (Crosses).
 func Inversions[T int | float64](spans [][2]T) int {
 	n := 0
 	for i, a := range spans {
 		for _, b := range spans[i+1:] {
-			if (a[0] < b[0] && a[1] > b[1]) || (a[0] > b[0] && a[1] < b[1]) {
+			if Crosses(a, b) {
 				n++
 			}
 		}

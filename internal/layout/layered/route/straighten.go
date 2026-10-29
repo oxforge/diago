@@ -203,7 +203,7 @@ func (r *router) shifts(w wire, e, i, which int, x float64) bool {
 // wire, S9) never slide, nor does a side column.
 func (r *router) slides(w wire, e, i, which int, x float64) bool {
 	v := r.end(e, which)
-	if r.fixedEnd(e, which) || r.node(v).Terminal {
+	if r.fixedEnd(e, which) || r.g.IsTerminal(v) {
 		return false
 	}
 	lo, hi := r.span(v, which).Inside()

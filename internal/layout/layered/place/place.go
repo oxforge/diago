@@ -255,20 +255,13 @@ func (p *placer) pinned(v int) bool {
 // edge's end on a node, which the router attaches at a side (S8). A group
 // or a terminal keeps it on its face (S9).
 func (p *placer) counterFlow(e, v int) bool {
-	return p.g.Reversed != nil && p.g.Reversed[e] && !p.g.Dummy(v) && !p.faced(v)
-}
-
-// faced reports whether vertex v is a group or a terminal, whose ends stay
-// on its faces (S9).
-func (p *placer) faced(v int) bool {
-	n := p.g.Vertices[v].Node
-	return n >= 0 && (p.g.Level.Nodes[n].Group || p.g.Level.Nodes[n].Terminal)
+	return p.g.Reversed != nil && p.g.Reversed[e] && !p.g.Dummy(v) && !p.g.IsGroupOrTerminal(v)
 }
 
 // slack reports whether vertex v is a dummy or a terminal: a point a wire
 // passes, which place pulls as a dummy (S7, S9).
 func (p *placer) slack(v int) bool {
-	return p.g.Dummy(v) || terminal(p.g, v)
+	return p.g.Dummy(v) || p.g.IsTerminal(v)
 }
 
 // exempt marks the links that are never a deliberate detour (S7): a
