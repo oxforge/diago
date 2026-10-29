@@ -22,33 +22,42 @@ import (
 // node adopts it, aligned with the level, where the level still allows it
 // (Adopt) and then never moves.
 func Assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []int) []int {
-	layers, _ := AssignKept(ctx, lv, reversed, previous)
+	layers, _, _ := assign(ctx, lv, reversed, previous)
 	return layers
 }
 
-// AssignKept is Assign, and which nodes kept their previous layer: those
-// that adopted it (Adopt); nil when previous is nil.
-func AssignKept(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []int) ([]int, []bool) {
+// Layer runs S3 over lv: Assign's layers, then the isolated nodes placed
+// (placeIsolated). It returns the layers and which nodes kept their previous
+// layer: those that adopted it (Adopt); nil when previous is nil. Its
+// layers_assigned record, the last of the stage, logs the final
+// numbering: the layer count and the total edge span (Span) once the
+// layer an isolated node left has closed, beside the longest-path
+// layering's span.
+func Layer(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []int, room Room) ([]int, []bool) {
+	layers, kept, longest := assign(ctx, lv, reversed, previous)
+	layers = placeIsolated(ctx, lv, reversed, layers, kept, room)
+	layoutdbg.Decision(ctx, "layers_assigned",
+		"phase", "rank", "module", "diago", "spec_ref", "S3",
+		"layers", lgraph.LayerCount(layers),
+		"span_longest_path", Span(lv, reversed, longest),
+		"span", Span(lv, reversed, layers))
+	return layers, kept
+}
+
+// assign is Assign, and which nodes kept their previous layer (nil when
+// previous is nil) and the longest-path layering it started from.
+func assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []int) (layers []int, kept []bool, longest []int) {
 	inner, keep := withoutTerminals(lv)
-	longest := LongestPath(inner, reversed)
-	start, adopted := longest, []bool(nil)
+	longest = LongestPath(inner, reversed)
+	start := longest
 	if previous != nil {
-		start, adopted = Adopt(ctx, inner, reversed, longest, previous)
+		start, kept = Adopt(ctx, inner, reversed, longest, previous)
 	}
-	layers := Tighten(inner, reversed, start, adopted)
+	layers = Tighten(inner, reversed, start, kept)
 	if inner != lv {
 		layers = withTerminals(lv, reversed, keep, layers)
 	}
-	count := 0
-	for _, l := range layers {
-		count = max(count, l+1)
-	}
-	layoutdbg.Decision(ctx, "layers_assigned",
-		"phase", "rank", "module", "diago", "spec_ref", "S3",
-		"layers", count,
-		"span_longest_path", Span(lv, reversed, longest),
-		"span", Span(lv, reversed, layers))
-	return layers, adopted
+	return layers, kept, longest
 }
 
 // Adopt returns layers, the longest-path layering, with the previous
@@ -117,8 +126,9 @@ func Adopt(ctx context.Context, lv *lgraph.Level, reversed []bool, layers, previ
 
 // adoptAt visits the nodes of visit in order and adopts each one's
 // previous layer plus shift where the level allows it (Adopt), recording
-// each adoption and rejection when record is true. It returns layers with
-// the adopted layers, and which nodes adopted theirs.
+// each adoption and rejection when record is true, with the node's layer
+// in layers, the longest-path layering, as longest. It returns layers
+// with the adopted layers, and which nodes adopted theirs.
 func adoptAt(ctx context.Context, lv *lgraph.Level, adj adjacency, layers, previous, visit []int, shift int, record bool) ([]int, []bool) {
 	out := slices.Clone(layers)
 	adopted := make([]bool, len(out))
@@ -161,7 +171,7 @@ func adoptAt(ctx context.Context, lv *lgraph.Level, adj adjacency, layers, previ
 			if record {
 				layoutdbg.Decision(ctx, "layer_rejected",
 					"phase", "anchoring", "module", "diago", "spec_ref", "S13",
-					"node", lv.Nodes[v].ID, "previous", want, "fresh", layers[v], "reason", reason)
+					"node", lv.Nodes[v].ID, "previous", want, "longest", layers[v], "reason", reason)
 			}
 			continue
 		}
@@ -169,7 +179,7 @@ func adoptAt(ctx context.Context, lv *lgraph.Level, adj adjacency, layers, previ
 		if record {
 			layoutdbg.Decision(ctx, "layer_adopted",
 				"phase", "anchoring", "module", "diago", "spec_ref", "S13",
-				"node", lv.Nodes[v].ID, "layer", want, "fresh", layers[v])
+				"node", lv.Nodes[v].ID, "layer", want, "longest", layers[v])
 		}
 	}
 	return out, adopted
@@ -426,14 +436,15 @@ type Room struct {
 // eps absorbs float error in the room comparisons.
 const eps = 1e-9
 
-// Isolated moves the isolated nodes of lv, those no edge touches, not
+// placeIsolated moves the isolated nodes of lv, those no edge touches, not
 // even a self-loop, in declaration order, each to the row with the most
 // room where it fits by S3's estimate (S3, Isolated nodes), and returns
 // the layers renumbered to a contiguous range from 0. layers is the
-// level's layering (AssignKept), and is not modified; kept marks the
-// nodes that adopted a previous layer (S13), which keep it; nil marks
-// none.
-func Isolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []int, kept []bool, room Room) []int {
+// level's layering (Assign), and is not modified; kept marks the nodes
+// that adopted a previous layer (S13), which keep it; nil marks none.
+// Each node's isolated_placed record logs its layer in the renumbered
+// layers.
+func placeIsolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []int, kept []bool, room Room) []int {
 	touched := make([]bool, len(lv.Nodes))
 	for _, ed := range lv.Edges {
 		touched[ed.From], touched[ed.To] = true, true
@@ -442,10 +453,7 @@ func Isolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []i
 		return layers
 	}
 	out := slices.Clone(layers)
-	count := 0
-	for _, l := range out {
-		count = max(count, l+1)
-	}
+	count := lgraph.LayerCount(out)
 	r := rows{extent: make([]float64, count), vertices: make([]int, count), tallest: make([]float64, count), row: make([]bool, count), gap: room.Gap}
 	placed := func(v int) bool { return touched[v] || (kept != nil && kept[v]) }
 	for v, nd := range lv.Nodes {
@@ -462,6 +470,12 @@ func Isolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []i
 			r.add(l, room.Dummy, 0, false)
 		}
 	}
+	type placement struct {
+		v    int
+		fits bool
+		room float64
+	}
+	var placements []placement
 	for v, nd := range lv.Nodes {
 		if placed(v) {
 			continue
@@ -477,9 +491,7 @@ func Isolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []i
 			out[v] = best
 		}
 		r.add(out[v], nd.W, nd.H, true)
-		layoutdbg.Decision(ctx, "isolated_placed",
-			"phase", "rank", "module", "diago", "spec_ref", "S3",
-			"node", nd.ID, "layer", out[v], "fits", best >= 0, "room", most)
+		placements = append(placements, placement{v: v, fits: best >= 0, room: most})
 	}
 	used := slices.Clone(out)
 	slices.Sort(used)
@@ -487,10 +499,15 @@ func Isolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []i
 	for v := range out {
 		out[v], _ = slices.BinarySearch(used, out[v])
 	}
+	for _, pl := range placements {
+		layoutdbg.Decision(ctx, "isolated_placed",
+			"phase", "rank", "module", "diago", "spec_ref", "S3",
+			"node", lv.Nodes[pl.v].ID, "layer", out[pl.v], "fits", pl.fits, "room", pl.room)
+	}
 	return out
 }
 
-// rows tracks each layer's extent for Isolated: its vertices' cross-axis
+// rows tracks each layer's extent for placeIsolated: its vertices' cross-axis
 // extents with the gap between each two, its tallest node, whether it is a
 // row, and the widest row's extent.
 type rows struct {

@@ -672,3 +672,34 @@ func TestSides_StopsWhenTheContextIsDone(t *testing.T) {
 	assert.Equal(t, 1, c)
 	assert.Zero(t, ran)
 }
+
+// TestSides_SkipsAMoveThatLeavesTheOrderUnchanged pins that a side move
+// whose ordering is the one sides starts from runs no sweep: that ordering
+// seeded the run settle tried before the side moves. e->b's dummies sit at
+// the left ends of their layers already, crossing d->a once, which a run
+// from this order keeps; its left move runs nothing, and its right move
+// crosses nothing, so its run sweeps nothing either.
+func TestSides_SkipsAMoveThatLeavesTheOrderUnchanged(t *testing.T) {
+	g := graph(t, "a->b", "b->c", "c->d", "d->e", "d->a", "e->b")
+	setLayers(t, g, [][]string{
+		{"a"},
+		{"d->a#0@1", "b"},
+		{"e->b#0@2", "d->a#0@2", "c"},
+		{"e->b#0@3", "d"},
+		{"e"},
+	})
+	require.Equal(t, 1, g.Crossings())
+	_, c, _ := run(context.Background(), g, anchoredSweeps)
+	require.Equal(t, 1, c, "a run from the order keeps its crossing, as settle's run before sides does")
+	e := slices.IndexFunc(g.Level.Edges, func(ed lgraph.Edge) bool { return ed.ID == "e->b#0" })
+	require.Equal(t, g.Layers, moveChain(g, e, false), "e->b's dummies are at the left ends")
+	work := *g
+	work.Layers = moveChain(g, e, true)
+	want, wantC, wantRan := run(context.Background(), &work, anchoredSweeps)
+	require.Zero(t, wantC, "the right ends take the crossing away")
+	require.Zero(t, wantRan, "with no crossing to take away, their run sweeps nothing")
+	got, c, ran := sides(context.Background(), g, 1)
+	assert.Equal(t, want, got)
+	assert.Zero(t, c)
+	assert.Zero(t, ran, "the left move runs no sweep")
+}

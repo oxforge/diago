@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -25,6 +26,23 @@ const (
 type Exit struct {
 	Edge   int
 	Toward float64
+}
+
+// Toward is where the exit of edge e from its chain's head heads (S8,
+// Diamond and circle exits), on the cross axis: the port its first hop
+// ends on, its slot (ranks) on the next node's in-face or its anchor on a
+// group's face (S9); the next vertex's center when that is a dummy or a
+// pinned node. x gives every vertex's center; dir and text the faces'
+// spans (Faces). Edge e's chain must have at least one hop.
+func Toward(g *lgraph.Graph, ranks [][2]Rank, x []float64, e int, dir model.Direction, text bool) float64 {
+	next := g.Chains[e][1]
+	n := g.Vertices[next].Node
+	if n < 0 || Pinned(g.Level.Nodes[n].Shape, text) {
+		return x[next]
+	}
+	nd := g.Level.Nodes[n]
+	in, _ := Faces(nd.Shape, nd.W, nd.H, dir, text)
+	return x[next] + ranks[e][Tail].Offset(in)
 }
 
 // Merged reports whether a pinned node of shape s sends its forward

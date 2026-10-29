@@ -20,13 +20,9 @@ import (
 // are shared with lv; the nodes are copied.
 func Apply(ctx context.Context, lv *lgraph.Level, layers []int, slant float64) *lgraph.Level {
 	out := &lgraph.Level{Nodes: slices.Clone(lv.Nodes), Edges: lv.Edges}
-	count := 0
-	for _, l := range layers {
-		count = max(count, l+1)
-	}
 	// Nodes and groups stretch apart: a row's nodes take its tallest node's
 	// extent, its groups its tallest group's (S4, S9).
-	rows := make([][]int, 2*count)
+	rows := make([][]int, 2*lgraph.LayerCount(layers))
 	for v, n := range out.Nodes {
 		if stretchable(n) {
 			l := 2 * layers[v]

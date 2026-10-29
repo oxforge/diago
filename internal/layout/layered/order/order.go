@@ -102,9 +102,13 @@ func settle(ctx context.Context, g *lgraph.Graph, anchored bool, most int) [][]i
 // sides tries S6's counter-flow side moves on g's order: each chain that
 // movers names, in turn, has its dummies moved to the left ends of their
 // layers, then to the right ends, and each ordering seeds a run of
-// anchoredSweeps. It returns the first run's best with fewer crossings
-// than crossings, with its crossings and the sweeps run, or g's order
-// when none has, or when ctx is done before the next move.
+// anchoredSweeps. A move that leaves g's order as it is runs nothing: g's
+// order seeded the run settle tried before it. A chain whose moves failed
+// on an earlier ordering moves again: settle's ordering is then one no
+// side move improves, as the one a level seeded from it keeps (S13). It
+// returns the first run's best with fewer crossings than crossings, with
+// its crossings and the sweeps run, or g's order when none has, or when
+// ctx is done before the next move.
 func sides(ctx context.Context, g *lgraph.Graph, crossings int) ([][]int, int, int) {
 	ran := 0
 	for _, e := range movers(g) {
@@ -112,8 +116,12 @@ func sides(ctx context.Context, g *lgraph.Graph, crossings int) ([][]int, int, i
 			if ctx.Err() != nil {
 				return g.Layers, crossings, ran
 			}
+			layers := moveChain(g, e, right)
+			if slices.EqualFunc(layers, g.Layers, slices.Equal[[]int]) {
+				continue
+			}
 			work := *g
-			work.Layers = moveChain(g, e, right)
+			work.Layers = layers
 			next, c, r := run(ctx, &work, anchoredSweeps)
 			ran += r
 			if c < crossings {
@@ -173,22 +181,9 @@ const (
 
 // crossedBy returns, per edge of g, the one other edge whose hops cross
 // its hops in g's order, a hop's ends placed as lgraph.Graph.Crossings
-// places them: crossedByNone when no hop crosses them, crossedBySeveral
-// when the hops of more than one edge do.
+// places them (lgraph.Graph.Gaps): crossedByNone when no hop crosses them,
+// crossedBySeveral when the hops of more than one edge do.
 func crossedBy(g *lgraph.Graph) []int {
-	type hop struct {
-		edge int
-		ends [2]float64
-	}
-	idx := g.Index()
-	gaps := make([][]hop, len(g.Layers))
-	for _, h := range g.Hops() {
-		l := g.Vertices[h.Upper].Layer
-		gaps[l] = append(gaps[l], hop{h.Edge, [2]float64{
-			float64(idx[h.Upper]) + g.Shift(h.Edge, h.Upper),
-			float64(idx[h.Lower]) + g.Shift(h.Edge, h.Lower),
-		}})
-	}
 	partner := make([]int, len(g.Chains))
 	for e := range partner {
 		partner[e] = crossedByNone
@@ -202,12 +197,12 @@ func crossedBy(g *lgraph.Graph) []int {
 			partner[e] = crossedBySeveral
 		}
 	}
-	for _, hops := range gaps {
+	for _, hops := range g.Gaps() {
 		for i, a := range hops {
 			for _, b := range hops[i+1:] {
-				if lgraph.Inversions([][2]float64{a.ends, b.ends}) > 0 {
-					note(a.edge, b.edge)
-					note(b.edge, a.edge)
+				if lgraph.Crosses(a.Ends, b.Ends) {
+					note(a.Edge, b.Edge)
+					note(b.Edge, a.Edge)
 				}
 			}
 		}

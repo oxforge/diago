@@ -19,20 +19,21 @@ func (p *placer) sep(a, b int) float64 {
 type room struct {
 	edge, diamond, next, other int
 	sign, port                 float64
+	reach                      float64 // how far the other node's farthest side column or loop leg runs outside its side facing the port, as blocking counts it
 }
 
 // roomSep is room r as a separation: the vertex it keeps on the left, the
 // one on the right, and the least distance between their centers. The
 // other node keeps the node clearance beyond the next vertex's port,
 // counted from its box plus its own farthest side column or loop leg on
-// its side facing the port (S7).
+// its side facing the port, as the row test counted it (S7).
 func (s spacing) roomSep(g *lgraph.Graph, r room) (left, right int, gap float64) {
 	o := r.other
 	half := g.Vertices[o].W / 2
 	if r.sign > 0 {
-		return r.next, o, r.port + half + s.out[o][0] + s.clearance
+		return r.next, o, r.port + half + r.reach + s.clearance
 	}
-	return o, r.next, -r.port + half + s.out[o][1] + s.clearance
+	return o, r.next, -r.port + half + r.reach + s.clearance
 }
 
 // sep is the minimum distance between the centers of neighbors a and b,
@@ -62,7 +63,7 @@ type spacing struct {
 // whatever their widths: every terminal is a dummy column, DummyWidth
 // wide (nested.go).
 func (s spacing) sep(g *lgraph.Graph, a, b int) float64 {
-	if terminal(g, a) && terminal(g, b) {
+	if g.IsTerminal(a) && g.IsTerminal(b) {
 		return s.terminal
 	}
 	half := (g.Vertices[a].W + g.Vertices[b].W) / 2
@@ -87,10 +88,4 @@ func (s spacing) cells(room float64) float64 {
 		return math.Ceil(room)
 	}
 	return room
-}
-
-// terminal reports whether vertex v is a terminal (S9).
-func terminal(g *lgraph.Graph, v int) bool {
-	n := g.Vertices[v].Node
-	return n >= 0 && g.Level.Nodes[n].Terminal
 }

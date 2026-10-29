@@ -460,6 +460,47 @@ func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 	}
 }
 
+// TestArrange_LogsALengthenedNode pins loop_lengthened (S8, Self-loops),
+// as face_widened logs a widened face: the node the loop room grows, its
+// self-loops, and its length on the flow axis before and after. In text
+// a's one loop grows it from S1's three rows to LoopMinH, five rows; on
+// screen three loops grow it to ten lane gaps. The controls: on screen one
+// loop leaves S1's height, over LoopMinH, and a diamond's loops leave it
+// as S1 sized it.
+func TestArrange_LogsALengthenedNode(t *testing.T) {
+	lengthened := func(cfg Config, specs ...string) []map[string]any {
+		ctx, buf := layoutdbgtest.Capture()
+		_, err := Arrange(ctx, graph(t, nil, append(specs, "a->b")...), cfg)
+		require.NoError(t, err)
+		var got []map[string]any
+		for _, rec := range layoutdbgtest.Records(t, buf) {
+			if rec["decision"] == "loop_lengthened" {
+				delete(rec, "time")
+				delete(rec, "level")
+				delete(rec, "msg")
+				got = append(got, rec)
+			}
+		}
+		return got
+	}
+	sized := func(cfg Config) float64 {
+		a, _ := arrange(t, graph(t, nil, "a->b"), cfg)
+		return a.Sizes[node(t, a, "a")].H
+	}
+	want := func(loops int, from, to float64) []map[string]any {
+		return []map[string]any{{
+			"decision": "loop_lengthened", "phase": "route", "module": "diago", "spec_ref": "S8",
+			"node": "a", "loops": float64(loops), "from": from, "to": to,
+		}}
+	}
+	text := TextConfig(model.Down)
+	assert.Equal(t, 3.0, sized(text), "S1's three rows")
+	assert.Equal(t, want(1, 3, 5), lengthened(text, "a->a"), "text, one loop: LoopMinH")
+	assert.Equal(t, want(3, sized(screen()), 80), lengthened(screen(), "a->a", "a->a", "a->a"), "three loops: ten lane gaps")
+	assert.Empty(t, lengthened(screen(), "a->a"), "the control: one loop, S1's size over LoopMinH")
+	assert.Empty(t, lengthened(screen(), "a:diamond->a", "a->a", "a->a"), "the control: a diamond")
+}
+
 func TestArrange_Properties(t *testing.T) {
 	rng := rand.New(rand.NewPCG(19, 23))
 	shapes := []model.Shape{model.ShapeRect, model.ShapeRounded, model.ShapeDiamond, model.ShapeCircle,

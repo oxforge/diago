@@ -1,7 +1,11 @@
 package route
 
 import (
+	"context"
 	"testing"
+
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,7 +42,7 @@ func TestPack_SideBySideVerticalsTakeTheOtherOrder(t *testing.T) {
 		{edge: 0, from: 40, to: -20, toRail: -1, fromRail: -1, head: -1},  // leaves its lane down at -20
 		{edge: 1, from: -20, to: 100, toRail: -1, fromRail: -1, head: -1}, // reaches its lane from above at -20
 	}
-	assert.Equal(t, 2, r.pack(0, jogs, nil))
+	assert.Equal(t, 2, r.pack(context.Background(), 0, jogs, nil))
 	assert.Equal(t, 0, r.lanes[[2]int{1, 0}], "edge 1 above, though edge 0's column then crosses its run")
 	assert.Equal(t, 1, r.lanes[[2]int{0, 0}])
 }
@@ -47,9 +51,10 @@ func TestPack_SideBySideVerticalsTakeTheOtherOrder(t *testing.T) {
 // lanes: four jogs of one text channel (probe seed 388, DOWN, inside G1)
 // whose constraints form a cycle. Three keep two verticals from running
 // side by side (d above b, c above d, a above c) and one only avoids a
-// crossing (b above c). The cycle releases b, held by no side-by-side
-// constraint: b crosses c, and no two verticals share a column. Releasing
-// the unit with the fewest constraints, b first in edge order, would put b
+// crossing (b above c). The cycle releases c, held by no side-by-side
+// constraint once a sits above it (b, which d must sit above, is held by
+// one): b crosses c, and no two verticals share a column. Releasing the
+// unit with the fewest constraints, b first in edge order, would put b
 // above d, d's terminal column on b's port column (C9.1).
 func TestPack_ACycleReleasesACrossingBeforeSideBySideVerticals(t *testing.T) {
 	r := &router{o: text, lanes: laneMap{}}
@@ -59,7 +64,7 @@ func TestPack_ACycleReleasesACrossingBeforeSideBySideVerticals(t *testing.T) {
 		{edge: 2, from: 39.5, to: 34.5, toRail: -1, fromRail: -1, head: -1}, // c
 		{edge: 3, from: 32.5, to: 39.5, toRail: -1, fromRail: -1, head: -1}, // d, reaches its lane from above at 32.5
 	}
-	assert.Equal(t, 4, r.pack(0, jogs, nil))
+	assert.Equal(t, 4, r.pack(context.Background(), 0, jogs, nil))
 	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}], r.lanes[[2]int{3, 0}]}
 	assert.Equal(t, []int{0, 3, 1, 2}, lanes, "a, c, d, b from the top: b crosses c")
 }
@@ -79,7 +84,7 @@ func TestPack_ACycleReleasesACrossingBeforeTwoVerticalsSideBySide(t *testing.T) 
 		{edge: 1, from: 11, to: 3, toRail: -1, fromRail: -1, head: -1}, // b
 		{edge: 2, from: 4, to: 7, toRail: -1, fromRail: -1, head: -1},  // c
 	}
-	assert.Equal(t, 3, r.pack(0, jogs, nil))
+	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs, nil))
 	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}]}
 	assert.Equal(t, []int{2, 1, 0}, lanes, "c, b, a from the top")
 }
@@ -97,7 +102,7 @@ func TestPack_BothOrdersSideBySideRuleOutTheOneOnOneColumn(t *testing.T) {
 		{edge: 0, from: 1.5, to: -4.5, toRail: -1, fromRail: -1, head: -1},
 		{edge: 1, from: -4.5, to: 0.5, toRail: -1, fromRail: -1, head: -1},
 	}
-	assert.Equal(t, 2, r.pack(0, jogs, nil))
+	assert.Equal(t, 2, r.pack(context.Background(), 0, jogs, nil))
 	assert.Equal(t, 0, r.lanes[[2]int{1, 0}], "edge 1 above")
 	assert.Equal(t, 1, r.lanes[[2]int{0, 0}])
 }
@@ -117,9 +122,60 @@ func TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn(t *testing.T) {
 		{edge: 1, from: 0, to: 10, toRail: -1, fromRail: -1, head: -1},  // q
 		{edge: 2, from: 11, to: 20, toRail: -1, fromRail: -1, head: -1}, // r
 	}
-	assert.Equal(t, 3, r.pack(0, jogs, nil))
+	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs, nil))
 	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}]}
 	assert.Equal(t, []int{1, 0, 2}, lanes, "q, p, r from the top")
+}
+
+// TestPack_LogsTheUnitACycleReleases pins S8's lane_cycle_released
+// record: the channel, the edges of the unit a cycle of constraints
+// releases (released), the edges of the units it was still to sit below
+// (unmet), and what its order accepts. In the cycle of
+// TestPack_ACycleReleasesACrossingBeforeSideBySideVerticals, c, held by
+// no side-by-side constraint once a sits above it, is released above b,
+// which crosses it; in that of
+// TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn, q, held by no
+// one-column constraint, above r, two verticals a column apart; in a
+// cycle of one-column constraints alone (r's column from above on q's
+// column down, q's on p's, p's on r's), p, first in edge order, above q,
+// two verticals on one column. The control: one constraint, no cycle.
+func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
+	jog3 := func(spans ...[2]float64) []jog {
+		var out []jog
+		for e, sp := range spans {
+			out = append(out, jog{edge: e, from: sp[0], to: sp[1], toRail: -1, fromRail: -1, head: -1})
+		}
+		return out
+	}
+	releaseRec := func(edge, unmet, accepts string) map[string]any {
+		return rec("lane_cycle_released", map[string]any{"channel": 0.0, "released": []any{edge}, "unmet": []any{unmet}, "accepts": accepts})
+	}
+	for _, tc := range []struct {
+		name string
+		o    Options
+		jogs []jog
+		want []map[string]any
+	}{
+		{"a crossing", text, jog3([2]float64{35.5, 46.5}, [2]float64{37.5, 32.5}, [2]float64{39.5, 34.5}, [2]float64{32.5, 39.5}), []map[string]any{releaseRec("c", "b", "crossing")}},
+		{"two verticals side by side", text, jog3([2]float64{21, 0}, [2]float64{0, 10}, [2]float64{11, 20}), []map[string]any{releaseRec("q", "r", "side_by_side")}},
+		{"two verticals on one column", text, jog3([2]float64{20, 0}, [2]float64{0, 10}, [2]float64{10, 20}), []map[string]any{releaseRec("p", "q", "one_column")}},
+		{"the control", screen, jog3([2]float64{40, -20}, [2]float64{-20, 100}), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ids := []string{"a", "b", "c", "d"}
+			if len(tc.jogs) == 3 {
+				ids = []string{"p", "q", "r"}
+			}
+			lv := &lgraph.Level{}
+			for _, id := range ids {
+				lv.Edges = append(lv.Edges, lgraph.Edge{ID: id})
+			}
+			r := &router{g: &lgraph.Graph{Level: lv}, o: tc.o, lanes: laneMap{}}
+			ctx, buf := layoutdbgtest.Capture()
+			r.pack(ctx, 0, tc.jogs, nil)
+			assert.Equal(t, tc.want, named(t, buf, "lane_cycle_released"))
+		})
+	}
 }
 
 // TestPack_AFanPairThatCannotAgreeIsReleased pins S8's fan pairing (S12,
@@ -138,12 +194,12 @@ func TestPack_AFanPairThatCannotAgreeIsReleased(t *testing.T) {
 	o.InLaneGap = 30
 	wires := []wire{{stops: []float64{100, 90}}, {stops: []float64{105, 200}}}
 	alone := &router{o: o, wires: wires, lanes: laneMap{}}
-	want := alone.pack(0, jogs(), nil)
+	want := alone.pack(context.Background(), 0, jogs(), nil)
 	require.Equal(t, 2, want, "unpaired, edge 1 above edge 0")
 
 	o.Fans = [][]int{{0, 1}}
 	r := &router{o: o, wires: wires, lanes: laneMap{}}
-	assert.Equal(t, want, r.pack(0, jogs(), nil), "as many lanes as unpaired")
+	assert.Equal(t, want, r.pack(context.Background(), 0, jogs(), nil), "as many lanes as unpaired")
 	used := make([]bool, want)
 	for _, e := range []int{0, 1} {
 		lane := r.lanes[[2]int{e, 0}]
@@ -184,13 +240,13 @@ func TestPack_AFanPairsItsSecondRankToo(t *testing.T) {
 		return out
 	}
 	alone := &router{o: screen, wires: wires, lanes: laneMap{}}
-	require.Equal(t, 3, alone.pack(0, jogs(), nil))
+	require.Equal(t, 3, alone.pack(context.Background(), 0, jogs(), nil))
 	require.Equal(t, []int{0, 2, 1, 0, 1}, lanes(alone), "unpaired, the second rank on two lanes")
 
 	o := screen
 	o.Fans = [][]int{{0, 1, 2, 3}}
 	r := &router{o: o, wires: wires, lanes: laneMap{}}
-	assert.Equal(t, 3, r.pack(0, jogs(), nil), "as many lanes")
+	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs(), nil), "as many lanes")
 	assert.Equal(t, []int{0, 2, 2, 0, 1}, lanes(r), "each rank on one lane")
 }
 

@@ -80,14 +80,13 @@ type plan struct {
 // nodes held, and when it seeds any vertex an anchored order (S6: the
 // anchored sweep budget and no loop transposition).
 func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, pv *prevScope) (*plan, error) {
-	loopRoom(lv, cfg)
+	loopRoom(ctx, lv, cfg)
 	faceRoom(ctx, lv, reversed, cfg, dir)
 	var previous []int
 	if pv != nil {
 		previous = pv.layers(lv)
 	}
-	layers, kept := rank.AssignKept(ctx, lv, reversed, previous)
-	layers = rank.Isolated(ctx, lv, reversed, layers, kept, rank.Room{Gap: cfg.NodeGap, Dummy: cfg.DummyWidth})
+	layers, kept := rank.Layer(ctx, lv, reversed, previous, rank.Room{Gap: cfg.NodeGap, Dummy: cfg.DummyWidth})
 	// A stretched parallelogram widens by its slant's gain at each end, so
 	// the stretch its top and bottom edges share, its faces' usable span
 	// (S8), keeps its width.
@@ -157,11 +156,11 @@ func seedOrder(lg *lgraph.Graph, sd *seeding) {
 		prev := -1
 		for _, v := range layer {
 			lg.Bands[v] = -1
-			n := lg.Vertices[v].Node
-			if n < 0 || !lg.Level.Nodes[n].Terminal {
+			if !lg.IsTerminal(v) {
 				prev = -1
 				continue
 			}
+			n := lg.Vertices[v].Node
 			if prev < 0 || key[prev] != key[v] || sd.hard[n] || sd.hard[lg.Vertices[prev].Node] {
 				band++
 			}
@@ -183,14 +182,21 @@ func resolve(ctx context.Context, g model.Graph, cfg Config) (model.Direction, e
 // loopRoom gives every node with self-loops that is not pinned at least
 // cfg.LoopMinH on the flow axis, and with n loops at least (4n - 2)
 // LaneGaps, room for the stubs of its nested loops (S8): the innermost
-// loop's two ports then keep LaneGap apart.
-func loopRoom(lv *lgraph.Level, cfg Config) {
+// loop's two ports then keep LaneGap apart. Each node that grows is
+// logged.
+func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 	for v, n := range lv.SelfLoops() {
 		node := &lv.Nodes[v]
 		if n == 0 || ports.Pinned(node.Shape, cfg.Text) {
 			continue
 		}
-		node.H = max(node.H, cfg.LoopMinH, float64(4*n-2)*cfg.LaneGap)
+		h := max(node.H, cfg.LoopMinH, float64(4*n-2)*cfg.LaneGap)
+		if h > node.H {
+			layoutdbg.Decision(ctx, "loop_lengthened",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"node", node.ID, "loops", n, "from", node.H, "to", h)
+		}
+		node.H = h
 	}
 }
 
@@ -250,20 +256,15 @@ func anySide(side [][2]ports.Vertex) bool {
 	return false
 }
 
-// level is g as the engine's single level: node extents in the frame (the
-// measured extents, swapped under RIGHT and LEFT, where the cross axis is
-// vertical) and edges by node index.
+// level is g as the engine's single level: its nodes as level nodes
+// (levelNode) and its edges by node index (nodeIndex), an edge whose ends
+// are not both nodes an error.
 func level(g model.Graph, sizes []size.Size, dir model.Direction) (*lgraph.Level, error) {
 	across := sideways(dir)
-	index := make(map[string]int, len(g.Nodes))
+	index := nodeIndex(g)
 	lv := &lgraph.Level{Nodes: make([]lgraph.Node, len(g.Nodes)), Edges: make([]lgraph.Edge, len(g.Edges))}
 	for i, n := range g.Nodes {
-		index[n.ID] = i
-		w, h := sizes[i].W, sizes[i].H
-		if across {
-			w, h = h, w
-		}
-		lv.Nodes[i] = lgraph.Node{ID: n.ID, Shape: n.Shape, Record: n.Members != nil, W: w, H: h}
+		lv.Nodes[i] = levelNode(n, sizes[i], across)
 	}
 	for i, e := range g.Edges {
 		from, okFrom := index[e.From]
@@ -274,4 +275,24 @@ func level(g model.Graph, sizes []size.Size, dir model.Direction) (*lgraph.Level
 		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to}
 	}
 	return lv, nil
+}
+
+// levelNode is node nd as a level node: its measured extents sz in the
+// engine's frame, swapped when across (under RIGHT and LEFT, where the
+// cross axis is vertical).
+func levelNode(nd model.Node, sz size.Size, across bool) lgraph.Node {
+	w, h := sz.W, sz.H
+	if across {
+		w, h = h, w
+	}
+	return lgraph.Node{ID: nd.ID, Shape: nd.Shape, Record: nd.Members != nil, W: w, H: h}
+}
+
+// nodeIndex maps each node id of g to the node's index.
+func nodeIndex(g model.Graph) map[string]int {
+	index := make(map[string]int, len(g.Nodes))
+	for i, n := range g.Nodes {
+		index[n.ID] = i
+	}
+	return index
 }

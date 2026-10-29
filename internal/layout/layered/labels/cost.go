@@ -11,8 +11,11 @@ import (
 // area each two of the boxes share, the first grown by the blank a text
 // label keeps along its row (slack), since they must clear each other
 // too. A box's cost stops adding terms once the sum reaches bound, where
-// the spot cannot win (cost).
+// the spot cannot win (cost), unless the placer is exact (scoring).
 func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound float64) float64 {
+	if p.exact {
+		bound = math.Inf(1)
+	}
 	c := 0.0
 	for j, k := range all {
 		c += p.cost(p.boxAt(s, e, k, size), k, c, bound)
@@ -114,7 +117,8 @@ func (p *placer) out(v float64, ring int, step, ext float64, high, rows bool) fl
 // a segment of the wire. Only another edge's wire nearer to s than its
 // own, by more than the slack, counts: misread measures only the segments
 // within the own wire's distance of s, and that grown by a negative slack
-// (grid), and skips one farther along an axis than the nearest found.
+// (grid), and skips one farther along an axis than the nearest found,
+// unless the placer is exact (scoring).
 func (p *placer) misread(s Rect, e int) float64 {
 	lo, hi := p.first[e], p.first[e+1]
 	own, other := math.Inf(1), math.Inf(1)
@@ -128,7 +132,7 @@ func (p *placer) misread(s Rect, e int) float64 {
 		}
 		// a segment lies at least as far as it lies along each axis
 		g := p.segs[i]
-		if dx, dy := max(s.X-(g.X+g.W), g.X-(s.X+s.W)), max(s.Y-(g.Y+g.H), g.Y-(s.Y+s.H)); dx < other && dy < other {
+		if dx, dy := max(s.X-(g.X+g.W), g.X-(s.X+s.W)), max(s.Y-(g.Y+g.H), g.Y-(s.Y+s.H)); p.exact || (dx < other && dy < other) {
 			other = min(other, apart(s, g))
 		}
 	}

@@ -1,6 +1,7 @@
 package route
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -30,9 +31,8 @@ func graph(t *testing.T, widths map[string]float64, specs ...string) *lgraph.Gra
 	}, specs...)
 }
 
-// routed places every vertex of g at xs[its id] and routes g; it returns
-// the result and an accessor of an edge's route by id.
-func routed(t *testing.T, g *lgraph.Graph, o Options, xs map[string]float64) (*Result, func(id string) []model.Point) {
+// positions is every vertex of g's x, xs[its id].
+func positions(t *testing.T, g *lgraph.Graph, xs map[string]float64) []float64 {
 	t.Helper()
 	x := make([]float64, len(g.Vertices))
 	for v, vx := range g.Vertices {
@@ -40,7 +40,14 @@ func routed(t *testing.T, g *lgraph.Graph, o Options, xs map[string]float64) (*R
 		require.True(t, ok, "no x for %s", vx.ID)
 		x[v] = p
 	}
-	r := Route(context.Background(), g, x, o)
+	return x
+}
+
+// routed places every vertex of g at xs[its id] and routes g; it returns
+// the result and an accessor of an edge's route by id.
+func routed(t *testing.T, g *lgraph.Graph, o Options, xs map[string]float64) (*Result, func(id string) []model.Point) {
+	t.Helper()
+	r := Route(context.Background(), g, positions(t, g, xs), o)
 	return r, func(id string) []model.Point {
 		for e, ed := range g.Level.Edges {
 			if ed.ID == id {
@@ -50,6 +57,42 @@ func routed(t *testing.T, g *lgraph.Graph, o Options, xs map[string]float64) (*R
 		require.Failf(t, "no edge", "%s", id)
 		return nil
 	}
+}
+
+// logged routes g with its vertices at xs[their ids], its decision records
+// captured, and returns the records named decision (named).
+func logged(t *testing.T, g *lgraph.Graph, o Options, xs map[string]float64, decision string) []map[string]any {
+	t.Helper()
+	ctx, buf := layoutdbgtest.Capture()
+	Route(ctx, g, positions(t, g, xs), o)
+	return named(t, buf, decision)
+}
+
+// named returns the decision records in log named decision, in the order
+// they were logged, without the fields every record carries alike (time,
+// level, msg).
+func named(t *testing.T, log *bytes.Buffer, decision string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, rec := range layoutdbgtest.Records(t, log) {
+		if rec["decision"] == decision {
+			delete(rec, "time")
+			delete(rec, "level")
+			delete(rec, "msg")
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// rec is a route record as named returns it: decision, under S8's phase,
+// with fields.
+func rec(decision string, fields map[string]any) map[string]any {
+	out := map[string]any{"decision": decision, "phase": "route", "module": "diago", "spec_ref": "S8"}
+	for k, v := range fields {
+		out[k] = v
+	}
+	return out
 }
 
 // twice routes g, then replays its side attachments, as Arrange's second
@@ -108,6 +151,11 @@ func TestRoute_PortsLandOnTheDrawnOutline(t *testing.T) {
 	assert.Greater(t, end.Y, top, "on the cap's arc, below the box's top")
 }
 
+// TestRoute_LogsItsDecisions pins S8's records on a diamond's exit and a
+// back edge: the vertex m->a leaves m from; m->a run straight on it, a's
+// in-port sliding over from the slot it shares with a->m's end; then each
+// end of a->m attached at a side, its end named, its chain's head on m
+// (S2 reverses a->m).
 func TestRoute_LogsItsDecisions(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
 	g := graph(t, nil, "m:diamond->a", "a->m")
@@ -118,7 +166,11 @@ func TestRoute_LogsItsDecisions(t *testing.T) {
 		assert.Equal(t, "S8", rec["spec_ref"])
 		decisions = append(decisions, rec["decision"].(string))
 	}
-	assert.Equal(t, []string{"side_attached", "side_attached", "routed"}, decisions)
+	assert.Equal(t, []string{"exit_assigned", "wire_straightened", "side_attached", "side_attached", "routed"}, decisions)
+	assert.Equal(t, []map[string]any{
+		rec("side_attached", map[string]any{"edge": "a->m#0", "end": "head", "side": "right", "face": false}),
+		rec("side_attached", map[string]any{"edge": "a->m#0", "end": "tail", "side": "right", "face": true}),
+	}, named(t, buf, "side_attached"), "the ends as head and tail")
 }
 
 // TestRoute_LogsAMergedFanOut pins S8's debug record of a circle's merged

@@ -61,7 +61,9 @@ const (
 // splits and counts within it of each other tie.
 const noise = 1e-6
 
-// Measure sizes every node, in order (S1).
+// Measure sizes every node, in order (S1). Each node's node_sized record
+// logs its box and its lines: a label's, or a record box's header,
+// attributes and methods.
 func Measure(ctx context.Context, nodes []model.Node, o Options) []Size {
 	out := make([]Size, len(nodes))
 	for i, n := range nodes {
@@ -73,10 +75,14 @@ func Measure(ctx context.Context, nodes []model.Node, o Options) []Size {
 		default:
 			out[i] = screenBox(ctx, n, o)
 		}
+		lines := max(1, len(out[i].Lines))
+		if m := out[i].Members; m != nil {
+			lines = len(m.Header) + len(m.Attributes) + len(m.Methods)
+		}
 		layoutdbg.Decision(ctx, "node_sized",
 			"phase", "size", "module", "diago", "spec_ref", "S1",
 			"node", n.ID, "width", out[i].W, "height", out[i].H,
-			"lines", max(1, len(out[i].Lines)), "record", n.Members != nil)
+			"lines", lines, "record", n.Members != nil)
 	}
 	return out
 }

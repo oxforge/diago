@@ -27,12 +27,12 @@ func (r *router) deconflict(ctx context.Context) {
 		}
 		w := r.wires[e]
 		for _, which := range [2]int{ports.Head, ports.Tail} {
-			i, v := 0, chain[0]
-			if which == ports.Tail {
-				i, v = len(w.stops)-1, chain[len(chain)-1]
-			}
-			if r.pinned(v) || r.attach[e][which] != nil || r.ranks[e][which].Anchored {
+			if r.fixedEnd(e, which) {
 				continue
+			}
+			i, v := 0, r.end(e, which)
+			if which == ports.Tail {
+				i = len(w.stops) - 1
 			}
 			c, x0 := w.channels(i)[0], w.stops[i]
 			if r.clear(c, x0, e, v, 0) {
@@ -50,7 +50,7 @@ func (r *router) deconflict(ctx context.Context) {
 			followed := which == ports.Tail && r.follow(c, e)
 			layoutdbg.Decision(ctx, "port_gave_way",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
-				"edge", r.g.Level.Edges[e].ID, "end", which, "from", x0, "to", x, "passes", passes, "reordered", reordered,
+				"edge", r.g.Level.Edges[e].ID, "end", endName(which), "from", x0, "to", x, "passes", passes, "reordered", reordered,
 				"column_followed", followed)
 		}
 	}
@@ -130,7 +130,7 @@ func (r *router) orderFace(c, v, which int) int {
 	}
 	var ends []end
 	for _, cl := range r.claims[c] {
-		if cl.node == v && r.attach[cl.edge][which] == nil && !r.ranks[cl.edge][which].Anchored {
+		if cl.node == v && !r.fixedEnd(cl.edge, which) {
 			ends = append(ends, end{cl.edge, cl.stop, cl.x})
 		}
 	}

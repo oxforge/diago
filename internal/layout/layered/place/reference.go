@@ -59,8 +59,8 @@ func (p *placer) project(x []float64, l int, nbrs [][]pull) {
 	if len(layer) == 0 {
 		return
 	}
-	var z, w []float64
-	var fitted []int // the indices in layer of the vertices the fit places
+	z, w := make([]float64, 0, len(layer)), make([]float64, 0, len(layer))
+	fitted := make([]int, 0, len(layer)) // the indices in layer of the vertices the fit places
 	off := make([]float64, len(layer))
 	for i, v := range layer {
 		if i > 0 {

@@ -71,8 +71,9 @@ func Measure(pg *model.PositionedGraph, o Options) Metrics {
 			m.Straight++
 		}
 		for i := 0; i+1 < len(pts); i++ {
-			m.Wire += math.Hypot(pts[i+1].X-pts[i].X, pts[i+1].Y-pts[i].Y)
-			if i > 0 && i+2 < len(pts) && length(pts[i], pts[i+1]) < o.JogMin-jogTol {
+			seg := length(pts[i], pts[i+1])
+			m.Wire += seg
+			if i > 0 && i+2 < len(pts) && seg < o.JogMin-jogTol {
 				m.Jogs++
 			}
 			if i > 0 && turns(pts[i-1], pts[i], pts[i+1]) {

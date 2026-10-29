@@ -9,11 +9,18 @@ import (
 )
 
 // realized reports whether forced exit f's first hop lands where its
-// forcing puts it on x, within realizedTolerance.
+// forcing puts it on x: its next vertex its forced link's delta (delta)
+// from the node, within realizedTolerance.
 func (p *placer) realized(x []float64, f forcedExit) bool {
 	c := p.g.Chains[f.edge]
-	delta := f.offset - p.offset(c[1], f.edge, ports.Tail)
-	return math.Abs(x[c[0]]+delta-x[c[1]]) <= realizedTolerance
+	return math.Abs(x[c[0]]+p.delta(f)-x[c[1]]) <= realizedTolerance
+}
+
+// delta is the delta of forced exit f's forced link (withForced): how far
+// from the node's center its first hop's next vertex centers, so that the
+// port the hop ends on lies under the forced column.
+func (p *placer) delta(f forcedExit) float64 {
+	return f.offset - p.offset(p.g.Chains[f.edge][1], f.edge, ports.Tail)
 }
 
 // primaryClause is where a diamond stands with S7's primary clause: held,
@@ -101,14 +108,15 @@ func (p *placer) sideExits(base []float64, kept []forcedExit, keptRooms []room, 
 // exitFacts is what a round of side-exit forcing reads off the chains
 // (S7), per vertex: whether a counter-flow end lies on it, a pinned node;
 // on which sides, left and right, the replay attached one (Options.Side,
-// second pass only); whether a forward chain leaves it; and, on a pinned
-// node, its forward exits, each heading for the port its first hop ends
-// on.
+// second pass only); whether a forward chain leaves it; on a pinned node,
+// its forward exits, each heading for the port its first hop ends on; and
+// its node's self-loops.
 type exitFacts struct {
 	counter  []bool
 	backSide [][2]bool
 	leads    []bool
 	exits    [][]ports.Exit
+	loops    []int
 }
 
 // readExits reads the exit facts of every vertex against the layout base.
@@ -119,6 +127,13 @@ func (p *placer) readExits(base []float64) exitFacts {
 		backSide: make([][2]bool, len(g.Vertices)),
 		leads:    make([]bool, len(g.Vertices)),
 		exits:    make([][]ports.Exit, len(g.Vertices)),
+		loops:    make([]int, len(g.Vertices)),
+	}
+	loops := g.Level.SelfLoops()
+	for v, vx := range g.Vertices {
+		if vx.Node >= 0 {
+			f.loops[v] = loops[vx.Node]
+		}
 	}
 	for e, chain := range g.Chains {
 		if len(chain) < 2 {
@@ -144,11 +159,8 @@ func (p *placer) readExits(base []float64) exitFacts {
 		}
 		f.leads[chain[0]] = true
 		if p.pinned(chain[0]) {
-			next := chain[1]
-			// the port its first hop ends on (S8, Shape ports), its group's
-			// anchor on a group (S9)
-			port := base[next] + p.offset(next, e, ports.Tail)
-			f.exits[chain[0]] = append(f.exits[chain[0]], ports.Exit{Edge: e, Toward: port})
+			toward := ports.Toward(g, p.ranks, base, e, p.o.Dir, p.o.Text)
+			f.exits[chain[0]] = append(f.exits[chain[0]], ports.Exit{Edge: e, Toward: toward})
 		}
 	}
 	return f
@@ -299,17 +311,19 @@ func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, pr
 // gets a room, or costs its diamond the primary, only while a forcing
 // holds primary prim and the diamond has not given it back (clauseHeld).
 // With prim realized, every blocking node keeps the node clearance beyond
-// the port, which act 2 holds from the next rerun on, among the rooms the
-// round returns, once per secondary. In the first pass, a secondary still
-// blocked so with its room kept (the room gave way, or another node now
-// blocks), or one whose primary's forcing dropped, denies its diamond the
-// primary; and a denied diamond (prim -1) whose exit that was the
-// secondary still leaves a side the row blocks the same way gets it back
-// once the rounds settle with no denial and no new room (sideExits). The
-// second pass gives room too, but denies and gives back nothing.
+// the port, counted from its box plus its reach on its side facing the
+// port as blocking counts it, which act 2 holds from the next rerun on,
+// among the rooms the round returns, once per secondary. In the first
+// pass, a secondary still blocked so with its room kept (the room gave
+// way, or another node now blocks), or one whose primary's forcing
+// dropped, denies its diamond the primary; and a denied diamond (prim -1)
+// whose exit that was the secondary still leaves a side the row blocks the
+// same way gets it back once the rounds settle with no denial and no new
+// room (sideExits). The second pass gives room too, but denies and gives
+// back nothing.
 func (j *exitJudge) judgeSecondary(v int, sign float64, prim, sec int) {
 	p, ex := j.p, j.exits[v]
-	blocking := p.blocking(j.base, v, sign, ex[sec].Toward)
+	blocking := j.blocking(v, sign, ex[sec].Toward)
 	if len(blocking) == 0 {
 		return
 	}
@@ -321,8 +335,12 @@ func (j *exitJudge) judgeSecondary(v int, sign float64, prim, sec int) {
 	switch {
 	case realized && !j.roomed[e]:
 		next := p.g.Chains[e][1]
+		facing := 0 // the blocking node's side facing the port: its left one when it lies right of it
+		if sign < 0 {
+			facing = 1
+		}
 		for _, o := range blocking {
-			j.rooms = append(j.rooms, room{edge: e, diamond: v, next: next, other: o, sign: sign, port: p.offset(next, e, ports.Tail)})
+			j.rooms = append(j.rooms, room{edge: e, diamond: v, next: next, other: o, sign: sign, port: p.offset(next, e, ports.Tail), reach: j.reach(o)[facing]})
 		}
 	case p.o.Side != nil: // the second pass denies nothing
 	case clauseHeld:
@@ -353,13 +371,10 @@ func lone(sides []ports.Vertex, at ports.Vertex) int {
 // to, out over x (S8, Side attachments): the column at x, or its stub from
 // v's side vertex, would come within the node clearance of the node's box
 // by more than realizedTolerance, its own farthest side column or loop leg
-// included as reaches predicts it. In the first pass a pinned node's loops
-// run on its right there, though the router puts a loop on the left when
-// another end holds the right and the left is free (S8, Self-loops). A
-// dummy does not block: a port gives way from its wire and takes the
-// column along (S8, Ports).
-func (p *placer) blocking(base []float64, v int, sign, x float64) []int {
-	g := p.g
+// included (reach). A dummy does not block: a port gives way from its wire
+// and takes the column along (S8, Ports).
+func (j *exitJudge) blocking(v int, sign, x float64) []int {
+	p, g, base := j.p, j.p.g, j.base
 	vertex := base[v] + sign*g.Vertices[v].W/2
 	lo, hi := math.Min(x, vertex), math.Max(x, vertex)
 	var out []int
@@ -367,12 +382,55 @@ func (p *placer) blocking(base []float64, v int, sign, x float64) []int {
 		if o == v || g.Dummy(o) {
 			continue
 		}
-		half := g.Vertices[o].W / 2
-		left := base[o] - half - p.space.out[o][0] - p.o.Clearance
-		right := base[o] + half + p.space.out[o][1] + p.o.Clearance
+		half, reach := g.Vertices[o].W/2, j.reach(o)
+		left := base[o] - half - reach[0] - p.o.Clearance
+		right := base[o] + half + reach[1] + p.o.Clearance
 		if lo < right-realizedTolerance && hi > left+realizedTolerance {
 			out = append(out, o)
 		}
+	}
+	return out
+}
+
+// reach is how far outside its left and right side vertex o's farthest
+// side column or loop leg runs, as blocking and a room count it (S7): as
+// its minimum separations count it (reaches), except a pinned node's
+// self-loops in the first pass, which there leave the side vertices the
+// router picks for them (S8, Self-loops) once the node's exits hold the
+// vertices the exit rule gives them on base (S8, Diamond and circle
+// exits), each loop leg Reach beyond its side vertex, and each side vertex
+// an exit holds counts the exit's column, Reach out, as the separations
+// count a replayed one. A pinned node with a counter-flow end keeps the
+// separations' count: which side vertex its back edge takes, which the
+// router picks before the loops', only the replay tells.
+func (j *exitJudge) reach(o int) [2]float64 {
+	p := j.p
+	if p.o.Side != nil || j.loops[o] == 0 || j.counter[o] || !p.pinned(o) {
+		return p.space.out[o]
+	}
+	var held [2]bool
+	if ex := j.exits[o]; len(ex) >= 2 && !ports.Merged(p.g.Level.Nodes[p.g.Vertices[o].Node].Shape) {
+		for _, side := range ports.Exits(j.base[o], j.band, ex) {
+			switch side {
+			case ports.Left:
+				held[0] = true
+			case ports.Right:
+				held[1] = true
+			}
+		}
+	}
+	var out [2]float64
+	for k := range held {
+		if held[k] {
+			out[k] = ports.Reach(p.o.Reach, p.o.Text) // the exit's column, at least Reach out (S8)
+		}
+	}
+	for range j.loops[o] {
+		k := 0
+		if ports.LoopSide(held[0], held[1]) == ports.Right {
+			k = 1
+		}
+		out[k], held[k] = max(out[k], p.o.Reach), true
 	}
 	return out
 }
@@ -421,7 +479,7 @@ func (p *placer) withForced(forced []forcedExit) []link {
 		c := p.g.Chains[f.edge]
 		out = append(out, link{
 			edge: f.edge, upper: c[0], lower: c[1],
-			delta:  f.offset - p.offset(c[1], f.edge, ports.Tail),
+			delta:  p.delta(f),
 			forced: true,
 		})
 	}

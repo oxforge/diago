@@ -127,10 +127,12 @@ func crowd(seed int64, n, m int, text bool) (nodes []Rect, groups []Rect, edges 
 	return nodes, groups, edges
 }
 
-func TestPlace_TheGridsChangeNoPlacement(t *testing.T) {
-	// the grids only spare a spot's cost the boxes far from it: the same
-	// crowds placed with grids of one cell each, a full scan of every box,
-	// take the same spots, resolved or not (S10)
+// crowdsPlaceAlike places the crowds of seeds 1 to 4 in the screen and
+// the text profile, each along and across the flow, scored as want and
+// as got, and fails unless both take the same spots, resolved or not; the
+// crowds leave labels unresolved, which score their whole ladders (S10).
+func crowdsPlaceAlike(t *testing.T, want, got scoring) {
+	t.Helper()
 	screen := Options{Gap: 6, CardStep: 10, EnvDepth: 14, EnvHalf: 7, OwnSlack: 2}
 	text := Options{Gap: 1, CardStep: 1, EnvDepth: 1, EnvHalf: 1, Pad: 1, Text: true}
 	for _, tc := range []struct {
@@ -145,10 +147,10 @@ func TestPlace_TheGridsChangeNoPlacement(t *testing.T) {
 			for seed := int64(1); seed <= 4; seed++ {
 				nodes, groups, edges := crowd(seed, 16, 60, o.Text)
 				pinned := make([]bool, len(nodes))
-				want := placeWith(context.Background(), nodes, pinned, groups, edges, o, false)
-				got := placeWith(context.Background(), nodes, pinned, groups, edges, o, true)
-				require.Equal(t, want, got, "seed %d", seed)
-				for _, p := range got {
+				w := placeWith(context.Background(), nodes, pinned, groups, edges, o, want)
+				g := placeWith(context.Background(), nodes, pinned, groups, edges, o, got)
+				require.Equal(t, w, g, "seed %d", seed)
+				for _, p := range g {
 					if p.LabelUnresolved {
 						unresolved++
 					}
@@ -157,4 +159,20 @@ func TestPlace_TheGridsChangeNoPlacement(t *testing.T) {
 			assert.Positive(t, unresolved, "the crowds leave labels scoring their whole ladders")
 		})
 	}
+}
+
+func TestPlace_TheGridsChangeNoPlacement(t *testing.T) {
+	// the grids only spare a spot's cost the boxes far from it: the same
+	// crowds placed with grids of one cell each, a full scan of every box,
+	// take the same spots, resolved or not (S10)
+	crowdsPlaceAlike(t, scoring{oneCell: true}, scoring{})
+}
+
+func TestPlace_TheBoundAndTheAxisSkipChangeNoPlacement(t *testing.T) {
+	// the bound stops a spot's cost once the spot cannot win, and the axis
+	// skip passes over a segment farther along an axis than the nearest
+	// other wire found: the same crowds scored in full, every box scanned,
+	// every term summed and every segment measured, take the spots Place
+	// gives them, resolved or not (S10)
+	crowdsPlaceAlike(t, scoring{oneCell: true, exact: true}, scoring{})
 }

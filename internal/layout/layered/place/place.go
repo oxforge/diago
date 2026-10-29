@@ -131,7 +131,9 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	if o.Text {
 		cells(g, x)
 	}
-	dropped := len(gaveWay)
+	// placed counts the forcings logged as forced and as dropped; a bottom
+	// clause that gave way has left forced, and is logged as dropped
+	realized, dropped := 0, len(gaveWay)
 	for _, f := range gaveWay {
 		layoutdbg.Decision(ctx, "side_exit_dropped",
 			"phase", "place", "module", "diago", "spec_ref", "S7",
@@ -139,6 +141,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	}
 	for _, f := range forced {
 		if p.realized(x, f) {
+			realized++
 			layoutdbg.Decision(ctx, "side_exit_forced",
 				"phase", "place", "module", "diago", "spec_ref", "S7",
 				"edge", g.Level.Edges[f.edge].ID, "offset", f.offset, "round", f.round, "primary", f.primary, "bottom", f.bottom)
@@ -151,7 +154,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	}
 	layoutdbg.Decision(ctx, "placed",
 		"phase", "place", "module", "diago", "spec_ref", "S7",
-		"vertices", len(g.Vertices), "links", len(p.links), "forced", len(forced)-dropped, "dropped", dropped, "restarts", restarts)
+		"vertices", len(g.Vertices), "links", len(p.links), "forced", realized, "dropped", dropped, "restarts", restarts)
 	return x
 }
 
@@ -252,20 +255,13 @@ func (p *placer) pinned(v int) bool {
 // edge's end on a node, which the router attaches at a side (S8). A group
 // or a terminal keeps it on its face (S9).
 func (p *placer) counterFlow(e, v int) bool {
-	return p.g.Reversed != nil && p.g.Reversed[e] && !p.g.Dummy(v) && !p.faced(v)
-}
-
-// faced reports whether vertex v is a group or a terminal, whose ends stay
-// on its faces (S9).
-func (p *placer) faced(v int) bool {
-	n := p.g.Vertices[v].Node
-	return n >= 0 && (p.g.Level.Nodes[n].Group || p.g.Level.Nodes[n].Terminal)
+	return p.g.Reversed != nil && p.g.Reversed[e] && !p.g.Dummy(v) && !p.g.IsGroupOrTerminal(v)
 }
 
 // slack reports whether vertex v is a dummy or a terminal: a point a wire
 // passes, which place pulls as a dummy (S7, S9).
 func (p *placer) slack(v int) bool {
-	return p.g.Dummy(v) || terminal(p.g, v)
+	return p.g.Dummy(v) || p.g.IsTerminal(v)
 }
 
 // exempt marks the links that are never a deliberate detour (S7): a

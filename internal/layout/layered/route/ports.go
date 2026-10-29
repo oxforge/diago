@@ -21,17 +21,24 @@ func (r *router) assignPorts(ctx context.Context) {
 		}
 	}
 	for e, chain := range g.Chains {
-		if len(chain) < 2 || r.pinned(chain[0]) {
+		if len(chain) < 2 {
 			continue
 		}
-		_, out := r.faces(chain[0])
-		r.port[e][ports.Head] = r.x[chain[0]] + r.ranks[e][ports.Head].Offset(out)
+		head := r.end(e, ports.Head)
+		if r.pinned(head) {
+			continue
+		}
+		_, out := r.faces(head)
+		r.port[e][ports.Head] = r.x[head] + r.ranks[e][ports.Head].Offset(out)
 	}
 	for e, chain := range g.Chains {
-		if len(chain) < 2 || r.pinned(chain[len(chain)-1]) {
+		if len(chain) < 2 {
 			continue
 		}
-		tail := chain[len(chain)-1]
+		tail := r.end(e, ports.Tail)
+		if r.pinned(tail) {
+			continue
+		}
 		in, _ := r.faces(tail)
 		r.port[e][ports.Tail] = r.x[tail] + r.ranks[e][ports.Tail].Offset(in)
 	}
@@ -95,7 +102,7 @@ func (r *router) bundles() {
 // the vertex on its face: the in-vertex for an arrival, the bottom for an
 // exit. In replay (Options.Side), every end the first route attached
 // takes the side vertex recorded for it, and every other exit the bottom
-// (S8).
+// (S8). Each exit's vertex is logged.
 func (r *router) pinnedPorts(ctx context.Context, v int) {
 	g := r.g
 	cx := r.x[v]
@@ -105,20 +112,20 @@ func (r *router) pinnedPorts(ctx context.Context, v int) {
 		if len(chain) < 2 {
 			continue
 		}
-		if chain[0] == v {
+		if r.end(e, ports.Head) == v {
 			r.port[e][ports.Head] = cx
 			if r.reversed(e) {
-				counter = append(counter, counterEnd{endRef: endRef{e, ports.Head}, adjacent: r.x[chain[1]]})
+				counter = append(counter, counterEnd{endRef: endRef{e, ports.Head}, adjacent: r.x[r.adjacent(e, ports.Head)]})
 			} else {
 				// the port its first hop ends on, its group's anchor on a
 				// group (S9), where its column aims
 				exits = append(exits, ports.Exit{Edge: e, Toward: r.aim(e)})
 			}
 		}
-		if chain[len(chain)-1] == v {
+		if r.end(e, ports.Tail) == v {
 			r.port[e][ports.Tail] = cx
 			if r.reversed(e) {
-				counter = append(counter, counterEnd{endRef: endRef{e, ports.Tail}, adjacent: r.x[chain[len(chain)-2]]})
+				counter = append(counter, counterEnd{endRef: endRef{e, ports.Tail}, adjacent: r.x[r.adjacent(e, ports.Tail)]})
 			}
 		}
 	}
@@ -153,13 +160,17 @@ func (r *router) pinnedPorts(ctx context.Context, v int) {
 		vertices = r.exitVertices(v, exits, counter)
 	}
 	for _, c := range counter {
-		r.claim(v, c.edge, c.which, c.side, c.adjacent, false)
+		r.claim(v, c.edge, c.which, c.side)
 	}
 	for i, ex := range exits {
+		layoutdbg.Decision(ctx, "exit_assigned",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"node", r.node(v).ID, "edge", g.Level.Edges[ex.Edge].ID, "vertex", vertexName(vertices[i]), "toward", ex.Toward,
+			"replay", r.o.Side != nil)
 		if vertices[i] == ports.Bottom {
 			continue
 		}
-		r.claim(v, ex.Edge, ports.Head, vertices[i], r.aim(ex.Edge), false)
+		r.claim(v, ex.Edge, ports.Head, vertices[i])
 	}
 }
 
@@ -218,28 +229,50 @@ func (r *router) exitVertices(v int, exits []ports.Exit, counter []counterEnd) [
 	return exitsAmong(cx, band, exits, freed == ports.Left, freed == ports.Right)
 }
 
-// aim is where exit e's descent wants to run: the in-port of its next
-// node when its first hop ends on one, else the next dummy's column.
+// aim is where exit e's descent wants to run (ports.Toward): the in-port
+// of its next node when its first hop ends on one, else the next dummy's
+// column.
 func (r *router) aim(e int) float64 {
-	chain := r.g.Chains[e]
-	next := chain[1]
-	if len(chain) != 2 || r.pinned(next) {
-		return r.x[next]
+	return ports.Toward(r.g, r.ranks, r.x, e, r.o.Dir, r.o.Text)
+}
+
+// columnAim is the x that the side column at edge e's end which runs
+// over when that is farther out than Reach (S8, Side attachments). A
+// pinned node's forward exit aims over the in-port its first hop ends on,
+// or its next dummy (aim). An end on a node with faces of a one-hop edge
+// aims over its other end's column when that end attached first, and over
+// its anchored port when the other end lies on a group (S9). Every other
+// end, a counter-flow end on a pinned node among them, aims over the
+// center of its adjacent vertex. Ends attach in this order: a pinned
+// node's first (assignPorts), then each edge's head before its tail
+// (attachRects); so a tail's other end attached first when it attached at
+// all, and a head's when it lies on a pinned node.
+func (r *router) columnAim(e, which int) float64 {
+	if !r.reversed(e) {
+		return r.aim(e) // a forward edge attaches only at a pinned node's exit
 	}
-	in, _ := r.faces(next)
-	return r.x[next] + r.ranks[e][ports.Tail].Offset(in)
+	if len(r.g.Chains[e]) == 2 && !r.pinned(r.end(e, which)) {
+		if peer := r.attach[e][1-which]; peer != nil && (which == ports.Tail || r.pinned(r.end(e, ports.Tail))) {
+			return peer.vx
+		}
+		if r.ranks[e][1-which].Anchored {
+			return r.port[e][1-which] // its anchored port on the group (S9)
+		}
+	}
+	return r.x[r.adjacent(e, which)]
 }
 
 // claim attaches edge e's end at node v's side vertex or face, its column
-// aiming over aim (S8). A pinned node's attachment always happens. Until
-// columns settles every column, this one sits where columnFor puts it,
-// where the bundles and the ends attached after it read it.
-func (r *router) claim(v, e, which int, side ports.Vertex, aim float64, rect bool) {
-	vx, _ := r.columnFor(v, side, aim)
+// aiming over columnAim's x (S8). A pinned node's attachment always
+// happens. Until columns settles every column, this one sits where
+// columnFor puts it, where the bundles and the ends attached after it read
+// it.
+func (r *router) claim(v, e, which int, side ports.Vertex) {
+	vx, _ := r.columnFor(v, side, r.columnAim(e, which))
 	if r.taken[v][slot(side)] == 0 {
 		r.taken[v][slot(side)] = e + 1
 	}
-	r.attach[e][which] = &attachment{side: side, vx: vx, rect: rect, aim: aim}
+	r.attach[e][which] = &attachment{side: side, vx: vx}
 	r.port[e][which] = vx
 }
 
@@ -282,7 +315,9 @@ func exitsAmong(cx, band float64, exits []ports.Exit, freeLeft, freeRight bool) 
 // attachRects moves counter-flow ends on nodes that are not pinned to a
 // side face where S8 lets them (S8, Side attachments): the back edge hugs
 // the side at mid-height instead of weaving between the forward ports.
-// Each end attaches on its own, head first (attachRect). Every column then
+// Each end attaches on its own, head first (attachRect), and columnAim
+// relies on that order, pinned ends first, for the aim of each column.
+// Every column then
 // settles in columns, where one that does not keep the row clear stays
 // Reach out, the room place kept for it (S7).
 func (r *router) attachRects() {
@@ -297,28 +332,26 @@ func (r *router) attachRects() {
 }
 
 // attachRect attaches counter-flow end which (its head or its tail) of
-// edge e at a side face of its node (attachRects), on the side and aiming
-// over the x rectSide gives it: none on a pinned node, a group or a
-// terminal, nor an end attached already, nor, in replay, an end the
-// replay does not record at a side face. A longer chain's end attaches
-// only when its aim clears the face by Reach; no end takes a side that is
-// not usable; and only a recorded end attaches where the row blocks its
-// column (columnFor).
+// edge e at a side face of its node (attachRects), on the side rectSide
+// gives it, its column aiming over columnAim's x: none on an end that
+// keeps its x (fixedEnd: a pinned node's vertex, an end attached already,
+// an anchored port, which lies on a group), on a group or on a terminal,
+// nor, in replay, an end the replay does not record at a side face. A
+// longer chain's end attaches only when its aim clears the face by Reach;
+// no end takes a side that is not usable; and only a recorded end
+// attaches where the row blocks its column (columnFor).
 func (r *router) attachRect(e, which int) {
-	chain := r.g.Chains[e]
-	v, adjacent := chain[0], chain[1]
-	if which == ports.Tail {
-		v, adjacent = chain[len(chain)-1], chain[len(chain)-2]
-	}
-	if r.pinned(v) || r.attach[e][which] != nil || r.node(v).Group || r.node(v).Terminal {
+	v := r.end(e, which)
+	if r.fixedEnd(e, which) || r.g.IsGroupOrTerminal(v) {
 		return
 	}
 	forced := r.sideFace(e, which)
 	if r.o.Side != nil && !forced {
 		return
 	}
-	side, ax, partner := r.rectSide(e, which, v, adjacent, forced)
-	if !forced && len(chain) > 2 && sign(side)*(ax-r.x[v]) < r.node(v).W/2+r.o.Reach {
+	ax := r.columnAim(e, which)
+	side := r.rectSide(e, which, ax, forced)
+	if !forced && len(r.g.Chains[e]) > 2 && sign(side)*(ax-r.x[v]) < r.node(v).W/2+r.o.Reach {
 		return
 	}
 	if !r.usable(v, side) {
@@ -329,42 +362,32 @@ func (r *router) attachRect(e, which int) {
 		return
 	}
 	r.taken[v][slot(side)] = e + 1
-	r.attach[e][which] = &attachment{side: side, vx: vx, rect: true, aim: ax, partner: partner}
+	r.attach[e][which] = &attachment{side: side, vx: vx, rect: true}
 	r.port[e][which] = vx
 }
 
-// rectSide is the side face that counter-flow end which of edge e, on
-// node v, takes (attachRect), and the x its column aims over: the x of
-// adjacent, the next vertex along its chain; on a one-hop edge, its other
-// end's anchored port on a group (S9), or, when that end attached first,
-// its column (partner). The end takes the side the replay records for it
-// (forced), else its partner's side, else the side its aim lies on; a
-// one-hop edge's end without a partner takes the other side where that
+// rectSide is the side face that counter-flow end which of edge e takes
+// (attachRect): the side the replay records for it (forced), else, on a
+// one-hop edge whose other end attached first, that end's side, else the
+// side ax, where its column aims (columnAim), lies on; a one-hop edge's
+// end whose other end has not attached takes the other side where that
 // one is not usable.
-func (r *router) rectSide(e, which, v, adjacent int, forced bool) (side ports.Vertex, ax float64, partner bool) {
-	chain := r.g.Chains[e]
-	ax = r.x[adjacent]
-	if len(chain) == 2 && r.ranks[e][1-which].Anchored {
-		ax = r.port[e][1-which] // its anchored port on the group (S9)
-	}
+func (r *router) rectSide(e, which int, ax float64, forced bool) ports.Vertex {
+	one := len(r.g.Chains[e]) == 2
 	peer := r.attach[e][1-which]
-	partner = len(chain) == 2 && peer != nil
-	if partner {
-		ax = peer.vx
-	}
-	side = ports.Left
+	side := ports.Left
 	switch {
 	case forced:
 		side = r.o.Side[e][which]
-	case partner:
+	case one && peer != nil:
 		side = peer.side
-	case ax > r.x[v]:
+	case ax > r.x[r.end(e, which)]:
 		side = ports.Right
 	}
-	if !forced && len(chain) == 2 && peer == nil && !r.usable(v, side) {
+	if !forced && one && peer == nil && !r.usable(r.end(e, which), side) {
 		side = other(side)
 	}
-	return side, ax, partner
+	return side
 }
 
 // loopSides picks the side vertex of every self-loop on a diamond or
@@ -410,6 +433,16 @@ func (r *router) end(e, which int) int {
 		return chain[len(chain)-1]
 	}
 	return chain[0]
+}
+
+// adjacent is the vertex next to edge e's chain end which along its
+// chain: the second for its head, the one before last for its tail.
+func (r *router) adjacent(e, which int) int {
+	chain := r.g.Chains[e]
+	if which == ports.Tail {
+		return chain[len(chain)-2]
+	}
+	return chain[1]
 }
 
 func slot(side ports.Vertex) int {

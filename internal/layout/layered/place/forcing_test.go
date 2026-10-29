@@ -505,33 +505,107 @@ func TestPlace_ANodeAtTheClearanceKeepsTheRowClear(t *testing.T) {
 			blocks bool
 		}{{0, false}, {1e-12, false}, {1e-7, false}, {1e-5, true}, {1e-3, true}} {
 			base := []float64{0, sign * (200 + 12 + half - tc.short)}
-			assert.Equal(t, tc.blocks, len(p.blocking(base, 0, sign, sign*200)) > 0, "side %v, o %g short of the clearance", sign, tc.short)
+			j := &exitJudge{p: p, base: base, exitFacts: p.readExits(base)}
+			assert.Equal(t, tc.blocks, len(j.blocking(0, sign, sign*200)) > 0, "side %v, o %g short of the clearance", sign, tc.short)
 		}
+	}
+}
+
+// TestPlace_TheRowTestCountsALoopLegWhereTheRouterPutsIt pins S7's row
+// test on a pinned neighbor's self-loop in the first pass: o's exits take
+// its bottom vertex (o->p, straight under it) and its right one (o->q,
+// far out), so the router sends o's loop from its left vertex (S8,
+// Self-loops), Reach out, while the separations, which see no exit's side
+// in the first pass, keep its room on the right. m's right column moving
+// out over 140 stays 20 px clear of o's box (160), more than the node
+// clearance, but comes within it of o's loop leg (140): o blocks it. The
+// control: with o's lone exit on its bottom vertex, the loop leaves the
+// right one, and o keeps the row clear. In the second pass the row test
+// counts what the separations count: the replay's columns, and the loops
+// beside the side vertices they leave free.
+func TestPlace_TheRowTestCountsALoopLegWhereTheRouterPutsIt(t *testing.T) {
+	judge := func(o Options, specs ...string) (*exitJudge, int) {
+		lv := lgraphtest.Level(t, specs...)
+		g, err := lgraph.Build(lv, []int{0, 0, 1, 1}[:len(lv.Nodes)], make([]bool, len(lv.Edges)), 8)
+		require.NoError(t, err)
+		p := newPlacer(g, o)
+		base := []float64{0, 200, 200, 400}[:len(g.Vertices)]
+		return &exitJudge{p: p, base: base, band: max(o.Clearance, o.Span), exitFacts: p.readExits(base)}, vertexOf(t, g, "o")
+	}
+	j, o := judge(screen, "m:diamond", "o:diamond->p", "o->q", "o->o")
+	require.Equal(t, [2]float64{0, 20}, j.p.space.out[o], "the separations keep o's loop on its right")
+	assert.Equal(t, [2]float64{20, 20}, j.reach(o), "the router's loop leg on o's left, o->q's column on its right")
+	assert.Equal(t, []int{o}, j.blocking(0, 1, 140), "o's loop leg blocks m's column")
+
+	j, o = judge(screen, "m:diamond", "o:diamond->p", "o->o")
+	assert.Equal(t, [2]float64{0, 20}, j.reach(o), "a lone exit on the bottom: the loop on o's right")
+	assert.Empty(t, j.blocking(0, 1, 140), "o keeps the row clear")
+
+	second := screen
+	second.Side = [][2]ports.Vertex{{}, {ports.Right, ports.Bottom}, {}}
+	j, o = judge(second, "m:diamond", "o:diamond->p", "o->q", "o->o")
+	assert.Equal(t, j.p.space.out[o], j.reach(o), "the second pass: the replay's sides")
+	assert.Equal(t, [2]float64{20, 20}, j.reach(o), "o->q's column replayed on o's right, the loop on its left")
+}
+
+// TestPlace_ARoomTakesItsBlockersReachOnTheSideFacingThePort pins which
+// side's reach a room keeps (S7): m's primary m->a runs straight under m,
+// its secondary m->b's port lies beyond m's column, and o, in m's row,
+// blocks the column's way out over it. o's self-loop runs Reach out on its
+// right, nothing on its left. With o right of the port, the room counts
+// o's left side, 0; mirrored, with o left of it, its right side, the
+// loop's 20.
+func TestPlace_ARoomTakesItsBlockersReachOnTheSideFacingThePort(t *testing.T) {
+	lv := lgraphtest.Level(t, "m:diamond->a", "m->b", "a->n", "o->o")
+	g, err := lgraph.Build(lv, []int{0, 1, 1, 2, 0}, make([]bool, len(lv.Edges)), 8)
+	require.NoError(t, err)
+	m, b, o := vertexOf(t, g, "m"), vertexOf(t, g, "b"), vertexOf(t, g, "o")
+	for _, tc := range []struct {
+		name  string
+		sign  float64
+		reach float64
+	}{
+		{"o right of the port: its left side", 1, 0},
+		{"o left of the port: its right side, the loop's", -1, 20},
+	} {
+		p := newPlacer(g, screen)
+		require.Equal(t, [2]float64{0, 20}, p.space.out[o], "o's loop on its right")
+		base := make([]float64, len(g.Vertices))
+		base[b], base[o] = tc.sign*150, tc.sign*195
+		j := &exitJudge{p: p, base: base, exitFacts: p.readExits(base), roomed: map[int]bool{},
+			straight: make([]bool, len(g.Vertices))}
+		j.straight[m] = true // a kept forcing holds the primary, realized under m
+		require.Equal(t, []int{o}, j.blocking(m, tc.sign, tc.sign*150), "%s: o blocks m's column", tc.name)
+		j.judgeSecondary(m, tc.sign, 0, 1)
+		require.Len(t, j.rooms, 1, tc.name)
+		assert.Equal(t, o, j.rooms[0].other, tc.name)
+		assert.InDelta(t, tc.reach, j.rooms[0].reach, 1e-9, tc.name)
 	}
 }
 
 // TestPlace_ARoomKeepsTheClearanceFromItsBlockersSide pins a room's
 // separation (S7): the blocking node keeps the node clearance beyond the
 // port, counted from its box plus its own farthest side column or loop leg
-// on its side facing the port, on either side; the port is the next
-// vertex's center plus its in-port offset, and a dummy's offset is 0.
+// on its side facing the port, as the row test counted it, on either
+// side; the port is the next vertex's center plus its in-port offset, and
+// a dummy's offset is 0.
 func TestPlace_ARoomKeepsTheClearanceFromItsBlockersSide(t *testing.T) {
 	lv := lgraphtest.Level(t, "n", "o")
 	g, err := lgraph.Build(lv, []int{1, 0}, make([]bool, len(lv.Edges)), 8)
 	require.NoError(t, err)
-	s := spacing{clearance: 12, out: [][2]float64{{0, 0}, {5, 20}}}
+	s := spacing{clearance: 12}
 	for _, tc := range []struct {
-		name        string
-		sign, port  float64
-		left, right int
-		gap         float64
+		name              string
+		sign, port, reach float64
+		left, right       int
+		gap               float64
 	}{
-		{"right of the port", 1, 0, 0, 1, 40 + 5 + 12},
-		{"right of an off-center port", 1, 10, 0, 1, 10 + 40 + 5 + 12},
-		{"left of the port", -1, 0, 1, 0, 40 + 20 + 12},
-		{"left of an off-center port", -1, -10, 1, 0, 10 + 40 + 20 + 12},
+		{"right of the port", 1, 0, 5, 0, 1, 40 + 5 + 12},
+		{"right of an off-center port", 1, 10, 5, 0, 1, 10 + 40 + 5 + 12},
+		{"left of the port", -1, 0, 20, 1, 0, 40 + 20 + 12},
+		{"left of an off-center port", -1, -10, 20, 1, 0, 10 + 40 + 20 + 12},
 	} {
-		left, right, gap := s.roomSep(g, room{next: 0, other: 1, sign: tc.sign, port: tc.port})
+		left, right, gap := s.roomSep(g, room{next: 0, other: 1, sign: tc.sign, port: tc.port, reach: tc.reach})
 		assert.Equal(t, [2]int{tc.left, tc.right}, [2]int{left, right}, tc.name)
 		assert.InDelta(t, tc.gap, gap, 1e-9, tc.name)
 	}
@@ -766,6 +840,51 @@ func TestPlace_ACollidingForcedBatchIsDropped(t *testing.T) {
 	assert.Equal(t, 2, dropped)
 	assert.Equal(t, 1, placed)
 	assert.Equal(t, map[string]bool{"m->a#0": true, "m->b#0": true}, droppedEdges)
+}
+
+// TestDebugRecords_ReportWhatTheirStageDid pins the value of S7's placed
+// record: its forced is the number of side_exit_forced records the level
+// wrote, and its dropped the number of side_exit_dropped ones. A bottom
+// clause that gave way has left the forcings already and is logged as
+// dropped, so it takes nothing off forced. In the second case m's bottom
+// clause toward b gives way (TestPlace_ABottomClauseGivesWayToItsSides,
+// z pulling a off m's axis) and m->b#0's side forcing on m's left holds;
+// in the third the clause gives way and nothing else is forced. The
+// control: two side forcings that hold, nothing dropped.
+func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
+	t.Run("placed counts its side_exit_forced records", func(t *testing.T) {
+		for _, tc := range []struct {
+			name            string
+			widths          map[string]float64
+			specs           []string
+			forced, dropped int
+		}{
+			{"two side forcings hold", map[string]float64{"yes": 40, "no": 40}, []string{"m:diamond->yes", "m->no"}, 2, 0},
+			{"a bottom clause gives way beside a side forcing", map[string]float64{"m": 60, "b": 120, "a": 40, "z": 80}, []string{"m:diamond->a", "m->b", "m->b", "z->a"}, 1, 1},
+			{"a bottom clause gives way alone", map[string]float64{"m": 60, "b": 120, "a": 40}, []string{"m:diamond->a", "m->b", "m->b"}, 0, 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, got := decisions(t, screen, tc.widths, tc.specs...)
+				forced, dropped := 0, 0
+				var placed map[string]any
+				for _, d := range got {
+					switch d["decision"] {
+					case "side_exit_forced":
+						forced++
+					case "side_exit_dropped":
+						dropped++
+					case "placed":
+						require.Nil(t, placed, "one placed record")
+						placed = d
+					}
+				}
+				require.NotNil(t, placed, "the placed record")
+				require.Equal(t, [2]int{tc.forced, tc.dropped}, [2]int{forced, dropped}, "the forced and dropped records")
+				assert.Equal(t, float64(forced), placed["forced"], "placed's forced")
+				assert.Equal(t, float64(dropped), placed["dropped"], "placed's dropped")
+			})
+		}
+	})
 }
 
 // TestPlace_APinnedExitTowardAnAnchoredEndAddsTheAnchor pins S7 (S9): a

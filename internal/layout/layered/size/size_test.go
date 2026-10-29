@@ -613,6 +613,50 @@ func order() model.Node {
 	}}
 }
 
+// TestDebugRecords_ReportWhatTheirStageDid pins the value of S1's
+// node_sized record: its lines are the lines the box holds, for a record
+// box its header's, its attributes' and its methods' (a stereotype adds a
+// header line), in either profile. The control: a node of wrapped or
+// explicit lines logs their count, and a one-line node 1.
+func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
+	t.Run("node_sized logs a record box's lines", func(t *testing.T) {
+		nodes := []model.Node{
+			{ID: "explicit", Label: "Payment\nService\nGateway"},
+			{ID: "wrapped", Label: "an edge service that terminates every client connection"},
+			{ID: "plain", Label: "API"},
+			{ID: "order", Label: "Order", Members: &model.Members{
+				Stereotype: "entity",
+				Attributes: []model.Member{{Visibility: "-", Text: "id: string"}, {Visibility: "-", Text: "items: []Item"}},
+				Methods:    []model.Member{{Visibility: "+", Text: "total(): Money"}},
+			}},
+			{ID: "empty", Label: "Empty", Members: &model.Members{}},
+		}
+		for _, profile := range []struct {
+			name string
+			o    Options
+		}{{"screen", screen}, {"cells", inCells}} {
+			name, o := profile.name, profile.o
+			ctx, buf := layoutdbgtest.Capture()
+			sizes := Measure(ctx, nodes, o)
+			lines := map[string]any{}
+			for _, rec := range layoutdbgtest.Records(t, buf) {
+				if rec["decision"] == "node_sized" {
+					lines[rec["node"].(string)] = rec["lines"]
+				}
+			}
+			require.Len(t, lines, len(nodes), name)
+			assert.Equal(t, 3.0, lines["explicit"], "%s: the control, a node's explicit lines", name)
+			require.Greater(t, len(sizes[1].Lines), 1, "%s: the label wraps", name)
+			assert.Equal(t, float64(len(sizes[1].Lines)), lines["wrapped"], "%s: the control, a node's wrapped lines", name)
+			assert.Equal(t, 1.0, lines["plain"], "%s: the control, one line", name)
+			m := sizes[3].Members
+			require.Len(t, m.Header, 2, "%s: the stereotype and the name", name)
+			assert.Equal(t, 5.0, lines["order"], "%s: two header lines, two attributes and a method", name)
+			assert.Equal(t, 1.0, lines["empty"], "%s: the header's one line", name)
+		}
+	})
+}
+
 func TestMeasure_RecordBoxScreen(t *testing.T) {
 	got := one(screen, order())
 	require.NotNil(t, got.Members)
@@ -692,11 +736,35 @@ func TestMeasure_RecordLines(t *testing.T) {
 	assert.Equal(t, "+ get(k: K): V", screenLines[0].Text, "the suffixes are text-only")
 }
 
+// TestSize_TheDynamicProgramsWork guards the bound on S1's balanced wrap
+// beside BenchmarkSize_ACompactLabelOf3000Words: the dynamic program over
+// a diamond's label of 3,000 distinct words takes each line's end only up
+// to its first word's last measured run, so it steps a few times per word
+// and line count: 42,906,138 steps today over the four line counts S1
+// tries, 1,279 to 1,282, which the test bounds at ten times that. Without
+// that bound it steps over every later word, 14,622,742,919 times, and the
+// label sizes in 51 s instead of 0.2 s, while the texts measured, which
+// TestMeasure_CompactLabelsMeasureBoundedRuns counts, stay the same.
+func TestSize_TheDynamicProgramsWork(t *testing.T) {
+	words := make([]string, 3000)
+	for i := range words {
+		words[i] = fmt.Sprintf("word%d", i)
+	}
+	n := 0
+	steps = &n
+	t.Cleanup(func() { steps = nil })
+	one(screen, model.Node{ID: "n", Label: strings.Join(words, " "), Shape: model.ShapeDiamond})
+	assert.Less(t, n, 10*42906138, "the dynamic program's steps")
+	t.Logf("%d steps", n)
+}
+
 // BenchmarkSize_ACompactLabelOf3000Words is the record of S1's Compact
-// labels on a diamond whose label has 3,000 distinct words: about 0.2 s with the balanced wrap's dynamic
-// program bounded by each word's measured runs, 55 s without that bound,
-// which TestMeasure_CompactLabelsMeasureBoundedRuns does not notice, since
-// the texts measured stay bounded either way.
+// labels on a diamond whose label has 3,000 distinct words: about 0.2 s
+// with the balanced wrap's dynamic program bounded by each word's measured
+// runs, 51 s without that bound, which
+// TestMeasure_CompactLabelsMeasureBoundedRuns does not notice, since the
+// texts measured stay bounded either way; TestSize_TheDynamicProgramsWork
+// counts the program's steps.
 func BenchmarkSize_ACompactLabelOf3000Words(b *testing.B) {
 	words := make([]string, 3000)
 	for i := range words {

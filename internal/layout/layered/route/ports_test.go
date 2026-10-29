@@ -117,6 +117,38 @@ func TestRoute_DiamondExitsTakeTheirOwnVertices(t *testing.T) {
 	assert.Equal(t, []int{0}, r.Lanes)
 }
 
+// TestRoute_LogsTheVertexEachPinnedExitTakes pins S8's exit_assigned
+// record: per forward exit of a diamond or a circle, the vertex it leaves
+// from, by name, the x it heads for and whether a replay decided it. On
+// TestRoute_DiamondExitsTakeTheirOwnVertices's level the three exits take
+// left, bottom and right in order of heading, and the replay takes each
+// from the first route; a circle's merge on its bottom vertex. The
+// control: a rect's exits take no vertex.
+func TestRoute_LogsTheVertexEachPinnedExitTakes(t *testing.T) {
+	exits := func(replay bool, vertices ...string) []map[string]any {
+		var out []map[string]any
+		for i, to := range []string{"a", "b", "c"} {
+			out = append(out, rec("exit_assigned", map[string]any{
+				"node": "m", "edge": "m->" + to + "#0", "vertex": vertices[i], "toward": 100 * float64(i+1), "replay": replay,
+			}))
+		}
+		return out
+	}
+	xs := map[string]float64{"m": 200, "a": 100, "b": 200, "c": 300}
+	diamond := graph(t, nil, "m:diamond->a", "m->b", "m->c")
+	assert.Equal(t, exits(false, "left", "bottom", "right"), logged(t, diamond, screen, xs, "exit_assigned"))
+	first, _ := routed(t, diamond, screen, xs)
+	replay := screen
+	replay.Side = first.Side
+	assert.Equal(t, exits(true, "left", "bottom", "right"), logged(t, diamond, replay, xs, "exit_assigned"), "replayed")
+
+	circle := graph(t, nil, "m:circle->a", "m->b", "m->c")
+	assert.Equal(t, exits(false, "bottom", "bottom", "bottom"), logged(t, circle, screen, xs, "exit_assigned"), "merged")
+
+	rect := graph(t, nil, "m->a", "m->b", "m->c")
+	assert.Empty(t, logged(t, rect, screen, xs, "exit_assigned"), "the control: a node with faces")
+}
+
 func TestRoute_ArrivalsShareTheInVertexOnOneLane(t *testing.T) {
 	g := graph(t, nil, "a->m:diamond", "b->m")
 	r, route := routed(t, g, screen, map[string]float64{"a": 100, "b": 300, "m": 200})

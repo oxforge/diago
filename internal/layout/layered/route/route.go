@@ -42,11 +42,16 @@ type Result struct {
 // attachment is a chain end that leaves or enters its node at a side: a
 // diamond's or circle's side vertex, or a side face.
 type attachment struct {
-	side    ports.Vertex // ports.Left or ports.Right
-	vx      float64      // the column the wire runs along beside the node
-	rect    bool         // on a non-pinned node's side face
-	aim     float64      // the x its column runs over when that is farther out than Reach
-	partner bool         // aims over its one-hop partner end's column, which attached first
+	side ports.Vertex // ports.Left or ports.Right
+	vx   float64      // the column the wire runs along beside the node
+	rect bool         // on a non-pinned node's side face
+}
+
+// sideRail is what leaves one side vertex of a pinned node (S8): the ends
+// attached there, in edge order, and whether a self-loop leaves it too.
+type sideRail struct {
+	ends []endRef
+	loop bool
 }
 
 type router struct {
@@ -60,8 +65,9 @@ type router struct {
 	taken    [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free
 	wires    []wire   // per edge; empty for a self-loop
 	claims   [][]claim
-	loopAt   []loopJog // self-loops on pinned nodes, which jog in the channel above their node
-	loopWide [][2]bool // per node: whether a pinned self-loop reaches Reach out on its left/right
+	loopAt   []loopJog     // self-loops on pinned nodes, which jog in the channel above their node
+	loopWide [][2]bool     // per node: whether a pinned self-loop reaches Reach out on its left/right
+	rails    [][2]sideRail // per node: what leaves its left and right side vertex, on a pinned node (indexRails)
 	lanes    laneMap
 	rowTop   []float64
 	rowH     []float64
@@ -76,13 +82,14 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	r.assignPorts(ctx)
 	r.loopSides()
 	r.attachRects()
-	r.columns()
+	r.indexRails()
+	r.columns(ctx)
 	r.buildWires()
 	r.deconflict(ctx)
-	r.straighten()
-	r.slideEnds()
+	r.straighten(ctx)
+	r.slideEnds(ctx)
 	r.settle()
-	r.packLanes()
+	r.packLanes(ctx)
 	r.rows()
 	res := &Result{RowTop: r.rowTop, RowH: r.rowH, Lanes: r.nLanes, Edges: r.emit(), Side: make([][2]ports.Vertex, len(g.Level.Edges))}
 	for e := range g.Level.Edges {
@@ -91,7 +98,7 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 				res.Side[e][end] = a.side
 				layoutdbg.Decision(ctx, "side_attached",
 					"phase", "route", "module", "diago", "spec_ref", "S8",
-					"edge", g.Level.Edges[e].ID, "end", end, "side", sideName(a.side), "face", a.rect)
+					"edge", g.Level.Edges[e].ID, "end", endName(end), "side", vertexName(a.side), "face", a.rect)
 			}
 		}
 	}
@@ -101,11 +108,25 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	return res
 }
 
-func sideName(v ports.Vertex) string {
-	if v == ports.Left {
+// vertexName names a pinned node's vertex, or the side of a side face, as
+// the records log it, in the engine's frame (S8): bottom, left or right.
+func vertexName(v ports.Vertex) string {
+	switch v {
+	case ports.Left:
 		return "left"
+	case ports.Right:
+		return "right"
 	}
-	return "right"
+	return "bottom"
+}
+
+// endName names a chain end as the records log it: head (ports.Head) or
+// tail (ports.Tail).
+func endName(which int) string {
+	if which == ports.Tail {
+		return "tail"
+	}
+	return "head"
 }
 
 func sum(xs []int) int {
@@ -184,7 +205,7 @@ func (r *router) rows() {
 // terminals reports whether layer l holds terminals only (S9).
 func (r *router) terminals(l int) bool {
 	for _, v := range r.g.Layers[l] {
-		if n := r.g.Vertices[v].Node; n < 0 || !r.g.Level.Nodes[n].Terminal {
+		if !r.g.IsTerminal(v) {
 			return false
 		}
 	}

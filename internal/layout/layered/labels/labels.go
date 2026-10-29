@@ -91,19 +91,34 @@ type placer struct {
 	// the grids of the node boxes, the placed labels, the segments and
 	// their cells, which spare a spot's cost the boxes far from it
 	nodeGrid, placedGrid, segGrid, drawnGrid *grid
+	// exact sums every term of a spot's cost, with no bound and no axis
+	// skip (scoring); with the grids on, misread still visits only the
+	// segments the grid returns
+	exact bool
+}
+
+// scoring turns off what spares a spot's cost work, which changes no
+// placement (S10): the grids, which visit only the boxes near a spot; the
+// bound, past which a spot's cost stops adding terms once the spot cannot
+// win (cost); and the axis skip, which passes over a segment farther along
+// an axis than the nearest other wire found (misread). Place scores with
+// the zero value, all of it on; only tests set a field.
+type scoring struct {
+	oneCell bool // the grids of one cell each: a full scan of every box
+	exact   bool // no bound and no axis skip
 }
 
 // Place places every cardinality, then every edge label, in edge order
 // (S10). nodes are the node boxes, pinned marks diamonds and circles,
 // groups are the group boxes, whose frames the text renderer draws.
 func Place(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options) []Placed {
-	return placeWith(ctx, nodes, pinned, groups, edges, o, true)
+	return placeWith(ctx, nodes, pinned, groups, edges, o, scoring{})
 }
 
-// placeWith is Place, its grids of one cell each unless gridded: a full scan
-// of every box, which places every label as the grids do.
-func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options, gridded bool) []Placed {
-	p := &placer{o: o, nodes: nodes, pinned: pinned, edges: edges}
+// placeWith is Place, scoring its spots as sc says: what sc turns off
+// places every label as Place does.
+func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options, sc scoring) []Placed {
+	p := &placer{o: o, nodes: nodes, pinned: pinned, edges: edges, exact: sc.exact}
 	for _, e := range edges {
 		if env, ok := p.envelope(e); ok {
 			p.envs = append(p.envs, env)
@@ -121,7 +136,7 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 	if o.Text {
 		p.drawCells(groups)
 	}
-	p.index(gridded)
+	p.index(!sc.oneCell)
 	out := make([]Placed, len(edges))
 	copied := make([]bool, len(edges))
 	for _, e := range edges {

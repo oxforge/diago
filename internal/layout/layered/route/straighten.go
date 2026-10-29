@@ -1,10 +1,12 @@
 package route
 
 import (
+	"context"
 	"math"
 	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
+	"github.com/oxforge/diago/internal/layoutdbg"
 )
 
 // straighten closes the jogs a wire does not need (S8): a reversed edge
@@ -16,8 +18,9 @@ import (
 // there: a dummy stop when it is free to, a side column (shifts), a port
 // that slides along its face (slides). Each runs straight through unify.
 // Otherwise, walking up from the in-port, each dummy stop moves onto the
-// stop below it when that is within Span and free (walkUp).
-func (r *router) straighten() {
+// stop below it when that is within Span and free (walkUp). Each wire
+// that runs straight, and each walk that moves a stop, is logged.
+func (r *router) straighten(ctx context.Context) {
 	for e, chain := range r.g.Chains {
 		if len(chain) < 2 {
 			continue
@@ -28,38 +31,69 @@ func (r *router) straighten() {
 		if hi-lo <= r.o.Snap {
 			continue
 		}
-		if column, ok := r.backColumn(e); ok && r.unify(e, w, column, true) {
+		if column, ok := r.backColumn(e); ok && r.straightOn(ctx, e, w, column, "column", true) {
 			continue
 		}
-		if hi-lo <= r.o.Span && (r.unify(e, w, stops[len(stops)-1], false) || r.unify(e, w, stops[0], false)) {
+		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", false) || r.straightOn(ctx, e, w, stops[0], "out_port", false)) {
 			continue
 		}
-		r.walkUp(e, w)
+		if walked := r.walkUp(e, w); walked > 0 {
+			layoutdbg.Decision(ctx, "stops_walked",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"edge", r.g.Level.Edges[e].ID, "stops", walked)
+		}
 	}
 }
 
+// straightOn runs edge e's wire w straight on target, which on names (a
+// back edge's pinned column, its in-port's x or its out-port's), when
+// unify can, far where the stops may spread beyond Span (the column); it
+// logs how each end got there, and reports whether it did.
+func (r *router) straightOn(ctx context.Context, e int, w wire, target float64, on string, far bool) bool {
+	ends, ok := r.unify(e, w, target, far)
+	if ok {
+		layoutdbg.Decision(ctx, "wire_straightened",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"edge", r.g.Level.Edges[e].ID, "on", on, "x", target, "head", ends[ports.Head], "tail", ends[ports.Tail])
+	}
+	return ok
+}
+
 // unify runs edge e's wire w straight on target when every stop may move
-// there (straighten), and reports whether it did: each end as endMoves
-// allows, and each dummy stop farther than Snap from target when it is
-// free to; when far, where target may lie beyond Span, a dummy stop only
-// where its row stays clear at target too (dummyRoom).
-func (r *router) unify(e int, w wire, target float64, far bool) bool {
+// there (straighten), and reports whether it did and how each end got
+// there: slid (a port along its face), shifted (a side column), snapped (a
+// port within Snap) or stayed (on target already). Each end moves as
+// endMoves allows, and each dummy stop farther than Snap from target when
+// it is free to; when far, where target may lie beyond Span, a dummy stop
+// only where its row stays clear at target too (dummyRoom).
+func (r *router) unify(e int, w wire, target float64, far bool) ([2]string, bool) {
 	stops, last := w.stops, len(w.stops)-1
 	var moved [2]bool
+	var ends [2]string
 	for which, i := range [2]int{0, last} {
 		moves, ok := r.endMoves(e, w, which, i, target)
 		if !ok {
-			return false
+			return ends, false
 		}
 		moved[which] = moves
+		switch {
+		case moves && r.attach[e][which] != nil:
+			ends[which] = "shifted"
+		case moves:
+			ends[which] = "slid"
+		case stops[i] != target:
+			ends[which] = "snapped"
+		default:
+			ends[which] = "stayed"
+		}
 	}
 	chain := r.g.Chains[e]
 	for i := 1; i < last; i++ {
 		if math.Abs(stops[i]-target) > r.o.Snap && !r.free(w, i, target, e) {
-			return false
+			return ends, false
 		}
 		if far && !r.dummyRoom(chain[i], target) {
-			return false
+			return ends, false
 		}
 	}
 	for which, i := range [2]int{0, last} {
@@ -73,7 +107,7 @@ func (r *router) unify(e int, w wire, target float64, far bool) bool {
 		stops[i] = target
 		r.hold(e, i, target)
 	}
-	return true
+	return ends, true
 }
 
 // endMoves reports whether end stop i of edge e's wire w (which, its head
@@ -104,9 +138,10 @@ func (r *router) endMoves(e int, w wire, which, i int, target float64) (moves, o
 
 // walkUp walks edge e's wire w up from its in-port (straighten): each
 // dummy stop moves onto the stop below it when that lies more than Snap
-// and no more than Span away and the stop is free to move there.
-func (r *router) walkUp(e int, w wire) {
-	stops := w.stops
+// and no more than Span away and the stop is free to move there. It
+// returns how many stops moved.
+func (r *router) walkUp(e int, w wire) int {
+	stops, walked := w.stops, 0
 	for i := len(stops) - 2; i >= 1; i-- {
 		next := stops[i+1]
 		d := math.Abs(stops[i] - next)
@@ -115,7 +150,9 @@ func (r *router) walkUp(e int, w wire) {
 		}
 		stops[i] = next
 		r.hold(e, i, next)
+		walked++
 	}
+	return walked
 }
 
 // backColumn is the column reversed edge e runs along beside the pinned
@@ -166,7 +203,7 @@ func (r *router) shifts(w wire, e, i, which int, x float64) bool {
 // wire, S9) never slide, nor does a side column.
 func (r *router) slides(w wire, e, i, which int, x float64) bool {
 	v := r.end(e, which)
-	if r.attach[e][which] != nil || r.pinned(v) || r.ranks[e][which].Anchored || r.node(v).Terminal {
+	if r.fixedEnd(e, which) || r.g.IsTerminal(v) {
 		return false
 	}
 	lo, hi := r.span(v, which).Inside()
@@ -184,8 +221,9 @@ func (r *router) slides(w wire, e, i, which int, x float64) bool {
 // rail's column never slides: its ends share it. When the column may not
 // slide, the run of dummy stops next to it, on one x, moves onto the
 // column instead, when each is free to and the stop past the run lies
-// more than Span from the column.
-func (r *router) slideEnds() {
+// more than Span from the column. Each column that slides and each run
+// that moves is logged.
+func (r *router) slideEnds(ctx context.Context) {
 	g := r.g
 	for e, chain := range g.Chains {
 		if len(chain) < 2 {
@@ -206,13 +244,22 @@ func (r *router) slideEnds() {
 				continue
 			}
 			if r.shifts(w, e, i, which, target) {
+				from := stops[i]
 				stops[i] = target
 				r.hold(e, i, target)
 				a.vx = target
 				r.port[e][which] = target
+				layoutdbg.Decision(ctx, "column_slid",
+					"phase", "route", "module", "diago", "spec_ref", "S8",
+					"edge", g.Level.Edges[e].ID, "end", endName(which), "from", from, "to", target)
 				continue
 			}
-			r.pullRun(w, e, i, j)
+			from := stops[j]
+			if n := r.pullRun(w, e, i, j); n > 0 {
+				layoutdbg.Decision(ctx, "run_pulled",
+					"phase", "route", "module", "diago", "spec_ref", "S8",
+					"edge", g.Level.Edges[e].ID, "end", endName(which), "stops", n, "from", from, "to", stops[i])
+			}
 		}
 	}
 }
@@ -220,8 +267,8 @@ func (r *router) slideEnds() {
 // pullRun moves the run of dummy stops of edge e's wire w that starts at
 // stop j, next to end stop i, and holds one x onto stop i's x, when each
 // stop of the run is free to move there and the stop past the run lies
-// more than Span from it (S8, Stops).
-func (r *router) pullRun(w wire, e, i, j int) {
+// more than Span from it (S8, Stops). It returns how many stops moved.
+func (r *router) pullRun(w wire, e, i, j int) int {
 	stops, last := w.stops, len(w.stops)-1
 	step := 1
 	if j < i {
@@ -230,15 +277,16 @@ func (r *router) pullRun(w wire, e, i, j int) {
 	k := j
 	for k > 0 && k < last && stops[k] == stops[j] {
 		if !r.free(w, k, stops[i], e) {
-			return
+			return 0
 		}
 		k += step
 	}
 	if k == j || math.Abs(stops[k]-stops[i]) <= r.o.Span {
-		return
+		return 0
 	}
 	for m := j; m != k; m += step {
 		stops[m] = stops[i]
 		r.hold(e, m, stops[i])
 	}
+	return (k - j) * step
 }

@@ -141,6 +141,44 @@ func TestRoute_AColumnMovesOutOnlyWhereItKeepsTheRowClear(t *testing.T) {
 	}
 }
 
+// TestRoute_AFaceColumnAimsOverItsPinnedTailsColumn pins S8's side
+// attachments on a back edge whose head lies on a rect and whose tail on
+// a diamond, which attaches first: the tail's column aims over the rect's
+// center, the head's over the tail's column. m->a leaves m's left vertex,
+// toward a, and enters a's left face. Where m reaches farther left than a,
+// a's column moves out onto m's, Reach left of m's vertex, one straight
+// run; where it does not, m's column moves out over a's center and a's
+// stays Reach out, whichever of the two moves first. Both land there
+// before the straightening, which shifts neither.
+func TestRoute_AFaceColumnAimsOverItsPinnedTailsColumn(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		widths       map[string]float64
+		xs           map[string]float64
+		wantM, wantA float64 // the columns beside m's left vertex and a's left face
+	}{
+		{
+			// m's left vertex at 40, its column at 20; a's face at 70
+			name: "the diamond reaches farther", widths: map[string]float64{"m": 120, "a": 40},
+			xs: map[string]float64{"a": 90, "m": 100}, wantM: 20, wantA: 20,
+		},
+		{
+			// m's left vertex at 80, its column Reach out at 60, then over
+			// a's center at 50; a's face at 10, its column Reach out at -10
+			name: "the rect reaches farther", widths: map[string]float64{"m": 40, "a": 80},
+			xs: map[string]float64{"a": 50, "m": 100}, wantM: 50, wantA: -10,
+		},
+	} {
+		g := graph(t, tc.widths, "a->m:diamond", "m->a")
+		res, route := routed(t, g, screen, tc.xs)
+		assert.Equal(t, [2]ports.Vertex{ports.Left, ports.Left}, res.Side[1], "%s: a's face and m's vertex", tc.name)
+		ma := route("m->a#0")
+		assert.InDelta(t, tc.wantM, ma[1].X, 1e-9, "%s: m's column: %v", tc.name, ma)
+		assert.InDelta(t, tc.wantA, ma[len(ma)-2].X, 1e-9, "%s: a's column: %v", tc.name, ma)
+		assert.Empty(t, logged(t, g, screen, tc.xs, "wire_straightened"), "%s: the columns land where they stay", tc.name)
+	}
+}
+
 // TestRoute_AColumnMovesOutOnlyClearOfAPinnedLoop pins S8's side
 // attachments: a column moves out only once every self-loop has its side,
 // so a pinned node's loop counts where it runs. n's counter-flow end aims
@@ -264,6 +302,30 @@ func TestRoute_ABlockedSideColumnFallsBackToReach(t *testing.T) {
 	// the column over b's in-port would run its stub through n
 	_, route := routed(t, g, screen, map[string]float64{"m": 200, "n": 340, "a": 0, "b": 500})
 	assert.InDelta(t, 260, route("m->b#0")[1].X, 1e-6)
+}
+
+// TestRoute_LogsAColumnThatFallsBackToReach pins S8's column_fell_back
+// record: a side column that aims farther out than Reach, where that does
+// not keep its row clear, stays Reach out. On
+// TestRoute_ABlockedSideColumnFallsBackToReach's level m->b's column over
+// b's in-port would run its stub through n: it stays at 260, while m->a's
+// moves out over a's. In TestRoute_AReplayedColumnFallsBackToReach's first
+// case b's replayed end, at its left face, would run over its partner's
+// column at 40. The control: without n, m->b's column moves out too.
+func TestRoute_LogsAColumnThatFallsBackToReach(t *testing.T) {
+	xs := map[string]float64{"m": 200, "n": 340, "a": 0, "b": 500}
+	assert.Equal(t, []map[string]any{
+		rec("column_fell_back", map[string]any{"edge": "m->b#0", "end": "head", "node": "m", "side": "right", "face": false, "aim": 500.0, "column": 260.0}),
+	}, logged(t, graph(t, nil, "m:diamond->a", "m->b", "n"), screen, xs, "column_fell_back"), "at a pinned node's side vertex")
+
+	o := screen
+	o.Side = [][2]ports.Vertex{{}, {}, {ports.Left, ports.Left}}
+	assert.Equal(t, []map[string]any{
+		rec("column_fell_back", map[string]any{"edge": "b->a#0", "end": "tail", "node": "b", "side": "left", "face": true, "aim": 40.0, "column": 240.0}),
+	}, logged(t, graph(t, nil, "c->n", "a->b", "b->a"), o, map[string]float64{"c": -100, "a": 100, "n": 180, "b": 300}, "column_fell_back"), "replayed, at a side face")
+
+	delete(xs, "n")
+	assert.Empty(t, logged(t, graph(t, nil, "m:diamond->a", "m->b"), screen, xs, "column_fell_back"), "the control")
 }
 
 // TestRoute_APinnedColumnKeepsTheWireGapFromADummy pins S8's side

@@ -2,7 +2,9 @@ package layered
 
 import (
 	"context"
+	"maps"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
@@ -313,4 +315,68 @@ func TestLayout_StopsWhenTheContextIsDone(t *testing.T) {
 		Edges: []model.Edge{{ID: "a->b#0", From: "a", To: "b"}}}
 	_, err := Layout(ctx, g, screen(), nil)
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// TestDebugRecords_ReportWhatTheirStageDid pins the values of the records
+// the nesting and the anchoring write, one subtest per record beside a
+// control: level_arranged logs the root level's content box, as each
+// group's level logs its box (S9); previous_applied's missing lists the
+// scope's entries the level lacks, never the slots of an edge whose
+// dummies the level still holds on a row that no kept node maps to a
+// previous layer (S13).
+func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
+	t.Run("level_arranged logs the root level's content box", func(t *testing.T) {
+		// Without edge labels or a title, the layout is the root level's
+		// content box in its margins (S11). The control: g's level logs
+		// its box.
+		cfg := screen()
+		for _, tc := range []struct {
+			name string
+			g    model.Graph
+		}{
+			{"flat", graph(t, nil, "x->a", "a->b", "b->y", "x->y")},
+			{"grouped", grouped(graph(t, nil, "x->a", "a->b", "b->y", "x->y"), model.Group{ID: "g", Label: "G", Contains: []string{"a", "b"}})},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx, buf := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, tc.g, cfg, nil)
+				require.NoError(t, err)
+				arranged := map[string]map[string]any{}
+				for _, r := range layoutdbgtest.Records(t, buf) {
+					if r["decision"] == "level_arranged" {
+						arranged[r["container"].(string)] = r
+					}
+				}
+				require.Len(t, arranged, 1+len(tc.g.Groups), "a record per level")
+				for _, gr := range tc.g.Groups {
+					box := group(t, pg, gr.ID)
+					assert.InDelta(t, box.Width, arranged[gr.ID]["width"], 1e-9, "the control: %s's level logs its box's width", gr.ID)
+					assert.InDelta(t, box.Height, arranged[gr.ID]["height"], 1e-9, "the control: %s's level logs its box's height", gr.ID)
+				}
+				assert.InDelta(t, pg.Width-2*cfg.MarginX, arranged[""]["width"], 1e-9, "the root level's content width")
+				assert.InDelta(t, pg.Height-2*cfg.MarginY, arranged[""]["height"], 1e-9, "the root level's content height")
+			})
+		}
+	})
+
+	t.Run("previous_applied's missing leaves out the slots of dummies the level holds", func(t *testing.T) {
+		// The previous layout's b and c are gone; m and n, new, take their
+		// layers, where a and d keep theirs, so a->d still passes layers 1
+		// and 2, on rows that no kept node maps to a previous layer. The
+		// control: b and c are missing, and so, when c's row is gone and
+		// a->d's one dummy finds its slot on layer 1, is its slot on 2.
+		prev := lay(t, graph(t, nil, "a->b", "b->c", "c->d", "a->d"), screen(), model.Down).LayoutHints
+		require.ElementsMatch(t, []string{"a", "b", "c", "d", "a->d#0@1", "a->d#0@2"}, slices.Collect(maps.Keys(prev.Scopes[""].Order)))
+
+		_, recs := anchored(t, graph(t, nil, "a->m", "m->n", "n->d", "a->d"), screen(), prev)
+		applied := record(recs, "previous_applied", "")
+		require.NotNil(t, applied)
+		require.Equal(t, []string{"a", "d"}, strs(applied["known"]), "a and d keep their layers")
+		require.Equal(t, []string{"m", "n"}, strs(applied["new"]))
+		assert.Equal(t, []string{"b", "c"}, strs(applied["missing"]), "a->d's dummies are not missing")
+
+		pg, recs := anchored(t, graph(t, nil, "a->b", "b->d", "a->d"), screen(), prev)
+		require.Contains(t, pg.LayoutHints.Scopes[""].Order, "a->d#0@1", "a->d's one dummy")
+		assert.Equal(t, []string{"a->d#0@2", "c"}, strs(record(recs, "previous_applied", "")["missing"]), "the control")
+	})
 }

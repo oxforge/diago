@@ -1,12 +1,14 @@
 package route
 
 import (
+	"bytes"
 	"math"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/lgraph/lgraphtest"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,6 +60,40 @@ func TestRoute_APortSlidesToStraightenAWire(t *testing.T) {
 			assert.Equal(t, []int{0}, r.Lanes, "no jog, no lane")
 		})
 	}
+}
+
+// TestRoute_LogsEachStraightenedWire pins S8's wire_straightened record:
+// the wire, the x it runs straight on (a back edge's pinned column, its
+// in-port's or its out-port's) and how each end gets there: a port slid
+// along its face, a side column shifted, a port within Snap snapped, or
+// the end stayed. The cases are TestRoute_APortSlidesToStraightenAWire's,
+// TestRoute_APinnedVertexNeverSnapsOffItsVertex's and, replayed,
+// TestRoute_ASideColumnMovesToStraightenAWire's. The control: a straight
+// wire.
+func TestRoute_LogsEachStraightenedWire(t *testing.T) {
+	straightened := func(edge, on string, x float64, head, tail string) []map[string]any {
+		return []map[string]any{rec("wire_straightened", map[string]any{"edge": edge, "on": on, "x": x, "head": head, "tail": tail})}
+	}
+	assert.Equal(t, straightened("a->b#0", "in_port", 106, "slid", "stayed"),
+		logged(t, graph(t, nil, "a->b"), screen, map[string]float64{"a": 100, "b": 106}, "wire_straightened"), "the out-port slides")
+	assert.Equal(t, straightened("m->a#0", "out_port", 100, "stayed", "slid"),
+		logged(t, graph(t, nil, "m:diamond->a"), screen, map[string]float64{"m": 100, "a": 106}, "wire_straightened"), "onto a pinned bottom vertex")
+
+	g, err := lgraph.Build(lgraphtest.Level(t, "m:diamond->b"), []int{0, 2}, nil, 8)
+	require.NoError(t, err)
+	assert.Equal(t, straightened("m->b#0", "out_port", 100, "stayed", "snapped"),
+		logged(t, g, screen, map[string]float64{"m": 100, "b": 100.3, "m->b#0@1": 110}, "wire_straightened"), "an in-port within Snap")
+
+	g, err = lgraph.Build(lgraphtest.Level(t, "m:diamond", "a", "a->m"), []int{0, 2}, []bool{true}, 8)
+	require.NoError(t, err)
+	xs := map[string]float64{"m": 200, "a->m#0@1": 250, "a": 150}
+	first, _ := routed(t, g, screen, xs)
+	o := screen
+	o.Side = first.Side
+	assert.Equal(t, straightened("a->m#0", "column", 260, "stayed", "shifted"),
+		logged(t, g, o, xs, "wire_straightened"), "a's column onto m's")
+
+	assert.Empty(t, logged(t, graph(t, nil, "a->b"), screen, map[string]float64{"a": 100, "b": 100}, "wire_straightened"), "the control")
 }
 
 // TestRoute_APortSlidesOnlyOverItsFace pins S8's stops: a port slides
@@ -597,6 +633,56 @@ func TestRoute_ASideColumnSlidesOntoTheStopBesideIt(t *testing.T) {
 	assertRoute(t, pts(240, 20, 270, 20, 270, 184, 290, 184, 290, 208), ma)
 	assert.GreaterOrEqual(t, ma[1].X-ma[0].X, screen.Reach, "the stub out of m's side: %v", ma)
 	assert.Equal(t, []int{0, 0, 1}, r.Lanes, "one jog: from the run onto a's in-port")
+}
+
+// TestRoute_LogsTheSlidesAndThePulls pins S8's records of what is left
+// to straighten once no wire runs straight whole: stops_walked, the dummy
+// stops a wire's walk up moves; column_slid, a side column sliding onto
+// its adjacent stop; and run_pulled, a run of dummy stops moving onto the
+// column that may not slide. On
+// TestRoute_ASideColumnSlidesOntoTheStopBesideIt's level, m->a's first
+// dummy walks up onto its second, at 270, and m's column slides onto it;
+// on TestRoute_ADummyRunMovesOntoASideColumn's, replayed, a->m's two
+// dummies at 259 move onto m's column, and nothing walks or slides. The
+// control: with s->t beside the run, as in
+// TestRoute_ADummyRunMovesOntoASideColumnOnlyWhereItIsFree, at 267 it
+// holds the run off the column, and at 269 the run moves.
+func TestRoute_LogsTheSlidesAndThePulls(t *testing.T) {
+	g, err := lgraph.Build(lgraphtest.Level(t, "m:diamond->a", "m->b"), []int{0, 3, 1}, nil, 8)
+	require.NoError(t, err)
+	ctx, buf := layoutdbgtest.Capture()
+	Route(ctx, g, positions(t, g, map[string]float64{"m": 200, "m->a#0@1": 256, "m->a#0@2": 270, "a": 290, "b": 100}), screen)
+	assert.Equal(t, []map[string]any{rec("stops_walked", map[string]any{"edge": "m->a#0", "stops": 1.0})}, named(t, buf, "stops_walked"))
+	assert.Equal(t, []map[string]any{rec("column_slid", map[string]any{"edge": "m->a#0", "end": "head", "from": 260.0, "to": 270.0})}, named(t, buf, "column_slid"))
+	assert.Empty(t, named(t, buf, "run_pulled"))
+
+	pulled := func(s float64) *bytes.Buffer {
+		specs, ranks, reversed := []string{"m:diamond", "a", "a->m"}, []int{0, 3}, []bool{true}
+		xs := map[string]float64{"m": 200, "a->m#0@1": 259, "a->m#0@2": 259, "a": 240}
+		if s > 0 {
+			specs, ranks, reversed = append(specs, "s->t"), append(ranks, 0, 3), append(reversed, false)
+			xs["s"], xs["s->t#0@1"], xs["s->t#0@2"], xs["t"] = s, s, s, s
+		}
+		lv := lgraphtest.Level(t, specs...)
+		lv.Nodes[1].W = 40 // a
+		if s > 0 {
+			lv.Nodes[2].W, lv.Nodes[3].W = 8, 8 // s, t
+		}
+		g, err := lgraph.Build(lv, ranks, reversed, 8)
+		require.NoError(t, err)
+		first, _ := routed(t, g, screen, xs)
+		o := screen
+		o.Side = first.Side
+		ctx, buf := layoutdbgtest.Capture()
+		Route(ctx, g, positions(t, g, xs), o)
+		return buf
+	}
+	buf = pulled(0)
+	assert.Equal(t, []map[string]any{rec("run_pulled", map[string]any{"edge": "a->m#0", "end": "head", "stops": 2.0, "from": 259.0, "to": 260.0})}, named(t, buf, "run_pulled"))
+	assert.Empty(t, named(t, buf, "stops_walked"))
+	assert.Empty(t, named(t, buf, "column_slid"))
+	assert.Empty(t, named(t, pulled(267), "run_pulled"), "the control: s->t holds the run")
+	assert.Len(t, named(t, pulled(269), "run_pulled"), 1, "clear of s->t, the run moves")
 }
 
 func TestSimplify_LeavesNoRepeatedPoint(t *testing.T) {
