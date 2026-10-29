@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -195,6 +196,62 @@ func TestLayout_TextLanesNeverPutTwoWiresOnOneColumn(t *testing.T) {
 			g := seed388(t)
 			g.Direction = dir
 			layText(t, g)
+		})
+	}
+}
+
+// terminalsAColumnOff is the probe's congruent seed 50 shrunk: g2 and its
+// copy g2_c0 inside G1, inside G0, their wires leaving G1 through its
+// bottom terminals, which S7 packs at the terminal gap. In text under DOWN
+// and UP each of four terminals lies a column from the anchored port of
+// another wire above it (S9), so the lane order's side-by-side
+// constraints there form a cycle.
+func terminalsAColumnOff(t *testing.T, dir model.Direction) model.Graph {
+	g := graph(t, map[string]string{"n8_c0": "n8"},
+		"n1:rounded", "n3:circle", "n5:diamond", "n6:parallelogram", "n7:rounded", "n8:rounded", "src", "n8_c0:rounded",
+		"n5->n1", "n8->n1", "n6->n3", "n5->n7", "n8->n7", "n8->n1", "n3->n8", "n8_c0->n1", "n8_c0->n7", "n8_c0->n1", "n3->n8_c0", "src->n8_c0")
+	g.Direction = dir
+	return grouped(g, model.Group{ID: "g0", Label: "G0", Contains: []string{"n6"}, Children: []string{"g1"}},
+		model.Group{ID: "g1", Label: "G1", Contains: []string{"n5"}, Children: []string{"g2", "g2_c0"}},
+		model.Group{ID: "g2", Label: "g2", Contains: []string{"n8"}},
+		model.Group{ID: "g2_c0", Label: "g2_c0", Contains: []string{"n8_c0"}})
+}
+
+// TestLayout_ACycleOfSideBySideConstraintsReleasesTheUnitThatLeavesFewer
+// pins S8's lanes on a text layout, in every direction: under DOWN and UP
+// the cycle in G1's channel above its terminals releases n3->n8_c0, which
+// leaves one pair of verticals side by side, instead of the first pick,
+// n8_c0->n1#0, after which n8_c0->n1#1 had to be released too and both ran
+// beside n3->n8_c0's column (C9.2). The pair left, n8->n7's column from
+// g2's anchored port and n3->n8_c0's from its terminal a column away,
+// every order of the cycle draws (no stop of the two may move). Under
+// RIGHT and LEFT there is no such cycle, and the layout meets the whole
+// text contract.
+func TestLayout_ACycleOfSideBySideConstraintsReleasesTheUnitThatLeavesFewer(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := terminalsAColumnOff(t, dir)
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, g, TextConfig(dir), nil)
+			require.NoError(t, err)
+			var got []string
+			for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(dir), Direction: dir, EdgeIDs: ids(g), Text: true}) {
+				got = append(got, v.Rule+" "+v.Subject+": "+v.Detail)
+			}
+			if dir == model.Right || dir == model.Left {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Equal(t, []string{"C9.2 n8->n7#0: segment 0 is 8.00 px from segment 3 of edge n3->n8_c0#0, under the 16 px track gap"}, got,
+				"only the pair every order draws")
+			var released []any
+			for _, r := range layoutdbgtest.Records(t, buf) {
+				if r["decision"] == "lane_cycle_released" && r["accepts"] == "side_by_side" {
+					released = append(released, []any{r["released"], r["instead_of"]})
+				}
+			}
+			assert.Equal(t, []any{[]any{[]any{"n3->n8_c0#0"}, []any{"n8_c0->n1#0"}}}, released,
+				"n3->n8_c0 released instead of n8_c0->n1#0")
 		})
 	}
 }

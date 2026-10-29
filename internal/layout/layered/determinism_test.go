@@ -486,6 +486,26 @@ func TestLayout_Deterministic(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicCycleRelease is C1 for S8's lanes where a
+// cycle's release that accepts verticals side by side tries the other
+// units of its tier: the text layout of terminalsAColumnOff under DOWN,
+// whose cycle releases a unit instead of the first pick (instead_of), the
+// candidates compared by their counts, then taken in order, laid out 50
+// times.
+func TestLayout_DeterministicCycleRelease(t *testing.T) {
+	g := terminalsAColumnOff(t, model.Down)
+	ctx, buf := layoutdbgtest.Capture()
+	_, err := Layout(ctx, g, TextConfig(model.Down), nil)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
+		return r["decision"] == "lane_cycle_released" && r["instead_of"] != nil
+	}), "the fixture must release another unit than the first pick")
+	first := runLayout(t, g, TextConfig(model.Down))
+	for range 49 {
+		require.Equal(t, first, runLayout(t, g, TextConfig(model.Down)))
+	}
+}
+
 // TestLayout_DeterministicCompactLabels is C1 for S1's Compact labels:
 // labels whose balanced splits tie on their widest line ("go go go" on two
 // lines), whose line counts tie on their box ("a b" on a circle's and a

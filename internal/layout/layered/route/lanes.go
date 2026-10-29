@@ -339,7 +339,7 @@ func (r *router) clean(m swapMove) bool {
 		for _, c := range channels {
 			units := r.units(jogs[c], loopsIn[c+1], lowsIn[c], false)
 			above, beside, column := r.constraints(units)
-			_, rels := stackOrder(units, above, beside, column)
+			_, rels := r.stackOrder(units, above, beside, column)
 			n += len(rels)
 		}
 		return n
@@ -390,16 +390,21 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int)
 		r.railParted(ctx, c, jogs)
 	}
 	above, beside, column := r.constraints(units)
-	topo, rels := stackOrder(units, above, beside, column)
+	topo, rels := r.stackOrder(units, above, beside, column)
 	if len(rels) > 0 && layoutdbg.Armed(ctx) {
 		for _, rl := range rels {
 			var unmet []string
 			for _, a := range rl.unmet {
 				unmet = append(unmet, r.unitEdges(jogs, units[a])...)
 			}
+			var instead []string
+			if rl.instead >= 0 {
+				instead = r.unitEdges(jogs, units[rl.instead])
+			}
 			layoutdbg.Decision(ctx, "lane_cycle_released",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
-				"channel", c, "released", r.unitEdges(jogs, units[rl.unit]), "unmet", unmet, "accepts", rl.accepts)
+				"channel", c, "released", r.unitEdges(jogs, units[rl.unit]), "unmet", unmet, "accepts", rl.accepts,
+				"instead_of", instead)
 		}
 	}
 	// A fan's pair takes one lane (S12, Rule C). A pair still apart once
@@ -479,52 +484,202 @@ func (r *router) constraints(units []unit) (above, beside, column [][]int) {
 }
 
 // released is a unit a cycle of constraints released (stackOrder): the
-// units still bound to sit above it, whose constraints it breaks, and
-// what its order accepts (release).
+// units still bound to sit above it, whose constraints it breaks, what its
+// order accepts (release), and the unit release picked first where
+// stackOrder released another of its tier instead, else -1.
 type released struct {
 	unit    int
 	unmet   []int
 	accepts string
+	instead int
 }
 
 // stackOrder sorts units topologically by their constraints (S8, Lanes):
 // each time the first unit left that no unit left must sit above, and
 // where a cycle leaves none, the unit release picks, an unavoidable
-// crossing. It returns the order and the units the cycles released.
-func stackOrder(units []unit, above, beside, column [][]int) (topo []int, rels []released) {
-	indegree := make([]int, len(units))
+// crossing. Where that release accepts two verticals side by side or on
+// one column, every other unit of its tier is tried too (tryRelease), and
+// released instead where the channel then runs no more verticals on one
+// column, side by side or across another unit's run than with release's
+// pick, and fewer of one kind (verticals): the fewest on one column, then
+// side by side, then crossing, then the first. A release that accepts a
+// crossing keeps its pick. It returns the order and the units the cycles
+// released.
+func (r *router) stackOrder(units []unit, above, beside, column [][]int) (topo []int, rels []released) {
+	s := newSortState(units, above)
+	s.sort(units, above, beside, column, func(st *sortState, picked int, accepts string) int {
+		if accepts == "crossing" {
+			return picked
+		}
+		base := r.tryRelease(units, above, beside, column, st, picked, accepts)
+		best, bestN := picked, base
+		for _, c := range tier(units, st.emitted, beside, column, accepts) {
+			if c == picked {
+				continue
+			}
+			if n := r.tryRelease(units, above, beside, column, st, c, accepts); n.noMore(base) && n.fewer(bestN) {
+				best, bestN = c, n
+			}
+		}
+		return best
+	})
+	return s.topo, s.rels
+}
+
+// sortState is stackOrder's progress: each unit's constraints left
+// (indegree), the units emitted, in order (topo), and the releases.
+type sortState struct {
+	indegree []int
+	emitted  []bool
+	topo     []int
+	rels     []released
+}
+
+// newSortState starts stackOrder's sort: no unit emitted, each with all
+// its constraints left.
+func newSortState(units []unit, above [][]int) *sortState {
+	s := &sortState{indegree: make([]int, len(units)), emitted: make([]bool, len(units))}
 	for i := range units {
-		indegree[i] = len(above[i])
+		s.indegree[i] = len(above[i])
 	}
-	emitted := make([]bool, len(units))
-	for len(topo) < len(units) {
+	return s
+}
+
+// clone copies s, for a sort tried past it (tryRelease).
+func (s *sortState) clone() *sortState {
+	return &sortState{indegree: slices.Clone(s.indegree), emitted: slices.Clone(s.emitted), topo: slices.Clone(s.topo), rels: slices.Clone(s.rels)}
+}
+
+// sort emits the units left in topological order, each first unit no unit
+// left must sit above; where a cycle leaves none, release picks one, and
+// choose, when not nil, may pick another of its tier. The unit released
+// is recorded with the units it leaves unmet and, where choose picked
+// another, release's own pick.
+func (s *sortState) sort(units []unit, above, beside, column [][]int, choose func(*sortState, int, string) int) {
+	for len(s.topo) < len(units) {
 		picked := -1
 		for i := range units {
-			if !emitted[i] && indegree[i] == 0 {
+			if !s.emitted[i] && s.indegree[i] == 0 {
 				picked = i
 				break
 			}
 		}
 		if picked < 0 {
-			var accepts string
-			picked, accepts = release(units, emitted, indegree, beside, column)
-			rl := released{unit: picked, accepts: accepts}
+			first, accepts := release(units, s.emitted, s.indegree, beside, column)
+			picked = first
+			if choose != nil {
+				picked = choose(s, first, accepts)
+			}
+			rl := released{unit: picked, accepts: accepts, instead: -1}
+			if picked != first {
+				rl.instead = first
+			}
 			for _, a := range above[picked] {
-				if !emitted[a] {
+				if !s.emitted[a] {
 					rl.unmet = append(rl.unmet, a)
 				}
 			}
-			rels = append(rels, rl)
+			s.rels = append(s.rels, rl)
 		}
-		emitted[picked] = true
-		topo = append(topo, picked)
-		for i := range units {
-			if !emitted[i] && slices.Contains(above[i], picked) {
-				indegree[i]--
+		s.emit(units, above, picked)
+	}
+}
+
+// emit appends unit picked to the order and takes it off the constraints
+// left of the units that must sit below it.
+func (s *sortState) emit(units []unit, above [][]int, picked int) {
+	s.emitted[picked] = true
+	s.topo = append(s.topo, picked)
+	for i := range units {
+		if !s.emitted[i] && slices.Contains(above[i], picked) {
+			s.indegree[i]--
+		}
+	}
+}
+
+// tryRelease completes the sort from st with unit c released, every later
+// cycle releasing release's pick, and counts what the units then run in
+// their lanes (countVerticals).
+func (r *router) tryRelease(units []unit, above, beside, column [][]int, st *sortState, c int, accepts string) verticals {
+	trial := st.clone()
+	trial.rels = append(trial.rels, released{unit: c, accepts: accepts, instead: -1})
+	trial.emit(units, above, c)
+	trial.sort(units, above, beside, column, nil)
+	return r.countVerticals(units, trial.topo, above)
+}
+
+// verticals counts, between two of a channel's units one above the other,
+// the verticals of the lower that reach its lane within Snap of one that
+// leaves the upper's lane downward, on one column (meets), or within
+// InLaneGap, side by side (beside), and the verticals of either that pass
+// the other's run, each a crossing (crosses). A rail's verticals count one
+// by one.
+type verticals struct{ column, beside, crossing int }
+
+// noMore reports whether v counts no more of each kind than w.
+func (v verticals) noMore(w verticals) bool {
+	return v.column <= w.column && v.beside <= w.beside && v.crossing <= w.crossing
+}
+
+// fewer reports whether v comes before w: fewer on one column, then side
+// by side, then crossing.
+func (v verticals) fewer(w verticals) bool {
+	return cmp.Or(cmp.Compare(v.column, w.column), cmp.Compare(v.beside, w.beside), cmp.Compare(v.crossing, w.crossing)) < 0
+}
+
+// countVerticals lays copies of units in their lanes in topo order
+// (assign, no floors) and counts what they run there (verticals).
+func (r *router) countVerticals(units []unit, topo []int, above [][]int) verticals {
+	us := slices.Clone(units)
+	r.assign(us, topo, above, make([]int, len(us)))
+	inside := func(x float64, u unit) bool { return x > u.lo+r.o.Snap && x < u.hi-r.o.Snap }
+	var n verticals
+	for _, up := range us {
+		for _, down := range us {
+			if up.lane >= down.lane {
+				continue
+			}
+			for _, x := range down.entries {
+				for _, y := range up.exits {
+					switch d := math.Abs(x - y); {
+					case d <= r.o.Snap:
+						n.column++
+					case d < r.o.InLaneGap:
+						n.beside++
+					}
+				}
+				if inside(x, up) {
+					n.crossing++
+				}
+			}
+			for _, y := range up.exits {
+				if inside(y, down) {
+					n.crossing++
+				}
 			}
 		}
 	}
-	return topo, rels
+	return n
+}
+
+// tier is the units release would pick among for what it accepts: those no
+// side-by-side constraint still holds for crossing, those no one-column
+// constraint holds for side_by_side, and every unit left for one_column.
+func tier(units []unit, emitted []bool, beside, column [][]int, accepts string) []int {
+	var held [][]int
+	switch accepts {
+	case "crossing":
+		held = beside
+	case "side_by_side":
+		held = column
+	}
+	var out []int
+	for i := range units {
+		if !emitted[i] && (held == nil || !slices.ContainsFunc(held[i], func(k int) bool { return !emitted[k] })) {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // release picks the unit a cycle of constraints releases (S8, Lanes): the
@@ -535,22 +690,15 @@ func stackOrder(units []unit, above, beside, column [][]int) (topo []int, rels [
 // returns the unit and what its order accepts: crossing, side_by_side or
 // one_column.
 func release(units []unit, emitted []bool, indegree []int, beside, column [][]int) (int, string) {
-	tiers := [...]struct {
-		held    [][]int
-		accepts string
-	}{{beside, "crossing"}, {column, "side_by_side"}, {nil, "one_column"}}
-	for _, tier := range tiers {
+	for _, accepts := range [...]string{"crossing", "side_by_side", "one_column"} {
 		picked := -1
-		for i := range units {
-			if emitted[i] || (tier.held != nil && slices.ContainsFunc(tier.held[i], func(k int) bool { return !emitted[k] })) {
-				continue
-			}
+		for _, i := range tier(units, emitted, beside, column, accepts) {
 			if picked < 0 || indegree[i] < indegree[picked] {
 				picked = i
 			}
 		}
 		if picked >= 0 {
-			return picked, tier.accepts
+			return picked, accepts
 		}
 	}
 	return -1, "" // no unit left: the caller never asks

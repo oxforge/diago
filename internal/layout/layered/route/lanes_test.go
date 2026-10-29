@@ -131,6 +131,48 @@ func TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn(t *testing.T) {
 	assert.Equal(t, []int{1, 0, 2}, lanes, "q, p, r from the top")
 }
 
+// TestPack_ACycleThatAcceptsVerticalsSideBySideReleasesTheUnitThatLeavesFewer
+// pins S8's lanes: four jogs of one text channel (the probe's congruent
+// seed 50, DOWN, inside G1), each terminal a column from the anchored port
+// of another wire above it, whose side-by-side constraints form a cycle
+// (d above a, a above b and c, b above c, c above d on one column). The
+// first pick, b, first in edge order of the units with the fewest
+// constraints left, runs a's column from above beside b's and c's columns
+// down, two pairs side by side (C9.2); released instead, a runs d's column
+// from above beside its own column down, one pair, and its wires cross
+// fewer runs: a, b, c, d from the top.
+func TestPack_ACycleThatAcceptsVerticalsSideBySideReleasesTheUnitThatLeavesFewer(t *testing.T) {
+	r := &router{o: text, lanes: laneMap{}}
+	jogs := []jog{
+		{edge: 0, from: 52.5, to: 73.5, toRail: -1, fromRail: -1, head: -1}, // d
+		{edge: 1, from: 70.5, to: 67.5, toRail: -1, fromRail: -1, head: -1}, // b
+		{edge: 2, from: 73.5, to: 69.5, toRail: -1, fromRail: -1, head: -1}, // c
+		{edge: 3, from: 68.5, to: 53.5, toRail: -1, fromRail: -1, head: -1}, // a
+	}
+	assert.Equal(t, 4, r.pack(context.Background(), 0, jogs, nil, nil))
+	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}], r.lanes[[2]int{3, 0}]}
+	assert.Equal(t, []int{3, 1, 2, 0}, lanes, "a, b, c, d from the top")
+}
+
+// TestPack_ACycleReleaseKeepsItsFirstPickWhereAnotherWouldCrossMore pins
+// S8's lanes: four text jogs whose side-by-side constraints form a cycle
+// (a random case). The first pick, edge 1, leaves two pairs of verticals
+// side by side; releasing edge 0 instead would leave one, but its wires
+// would cross one run more, so the first pick stands: a pair side by side
+// is never traded for a crossing.
+func TestPack_ACycleReleaseKeepsItsFirstPickWhereAnotherWouldCrossMore(t *testing.T) {
+	r := &router{o: text, lanes: laneMap{}}
+	jogs := []jog{
+		{edge: 0, from: 2.5, to: 9.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 1, from: 5.5, to: 9.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 2, from: 7.5, to: 2.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 3, from: 8.5, to: 7.5, toRail: -1, fromRail: -1, head: -1},
+	}
+	assert.Equal(t, 4, r.pack(context.Background(), 0, jogs, nil, nil))
+	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}], r.lanes[[2]int{3, 0}]}
+	assert.Equal(t, []int{1, 0, 2, 3}, lanes, "1, 0, 2, 3 from the top, as the first picks leave them")
+}
+
 // TestPack_LogsTheUnitACycleReleases pins S8's lane_cycle_released
 // record: the channel, the edges of the unit a cycle of constraints
 // releases (released), the edges of the units it was still to sit below
@@ -142,7 +184,10 @@ func TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn(t *testing.T) {
 // one-column constraint, above r, two verticals a column apart; in a
 // cycle of one-column constraints alone (r's column from above on q's
 // column down, q's on p's, p's on r's), p, first in edge order, above q,
-// two verticals on one column. The control: one constraint, no cycle.
+// two verticals on one column; in that of
+// TestPack_ACycleThatAcceptsVerticalsSideBySideReleasesTheUnitThatLeavesFewer,
+// the last edge (d here), released instead of the first pick, the second
+// (b here, instead_of). The control: one constraint, no cycle.
 func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 	jog3 := func(spans ...[2]float64) []jog {
 		var out []jog
@@ -151,8 +196,12 @@ func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 		}
 		return out
 	}
-	releaseRec := func(edge, unmet, accepts string) map[string]any {
-		return rec("lane_cycle_released", map[string]any{"channel": 0.0, "released": []any{edge}, "unmet": []any{unmet}, "accepts": accepts})
+	releaseRec := func(edge, unmet, accepts string, instead ...any) map[string]any {
+		var insteadOf any
+		if len(instead) > 0 {
+			insteadOf = instead
+		}
+		return rec("lane_cycle_released", map[string]any{"channel": 0.0, "released": []any{edge}, "unmet": []any{unmet}, "accepts": accepts, "instead_of": insteadOf})
 	}
 	for _, tc := range []struct {
 		name string
@@ -163,6 +212,7 @@ func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 		{"a crossing", text, jog3([2]float64{35.5, 46.5}, [2]float64{37.5, 32.5}, [2]float64{39.5, 34.5}, [2]float64{32.5, 39.5}), []map[string]any{releaseRec("c", "b", "crossing")}},
 		{"two verticals side by side", text, jog3([2]float64{21, 0}, [2]float64{0, 10}, [2]float64{11, 20}), []map[string]any{releaseRec("q", "r", "side_by_side")}},
 		{"two verticals on one column", text, jog3([2]float64{20, 0}, [2]float64{0, 10}, [2]float64{10, 20}), []map[string]any{releaseRec("p", "q", "one_column")}},
+		{"another unit of the tier", text, jog3([2]float64{52.5, 73.5}, [2]float64{70.5, 67.5}, [2]float64{73.5, 69.5}, [2]float64{68.5, 53.5}), []map[string]any{releaseRec("d", "a", "side_by_side", "b")}},
 		{"the control", screen, jog3([2]float64{40, -20}, [2]float64{-20, 100}), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
