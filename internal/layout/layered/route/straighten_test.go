@@ -784,11 +784,12 @@ func TestRoute_AMovedStopFreesItsOldX(t *testing.T) {
 // s->t on 267 in the run's channels may move to 268, InLaneGap from the
 // column: they move, s->t runs straight there, and the run moves onto the
 // column, so a->m takes no 1 px step: it jogs once, in the channel above
-// a. When t is a diamond, whose in-vertex never moves, s->t cannot give
-// way, and the run moves off the column instead, onto a's port 20 px from
-// it, since the x 12 px off would lie 8 px from that port. When u->w
-// beside a's port holds that x too, the run may not move off, and the 1 px
-// step stays. The control: with s->t at 269 a->m runs
+// a. Where s->t cannot give way, the run moves off the column instead,
+// onto a's port 20 px from it, since the x 12 px off would lie 8 px from
+// that port: when t is a diamond, whose in-vertex never moves; and when s
+// lies 12.5 px out, where s->t's jog from it would come out 11.5 px long.
+// When u->w beside a's port holds that x too, the run may not move off,
+// and the 1 px step stays. The control: with s->t at 269 a->m runs
 // straight on the column, a's port sliding under it
 // (TestRoute_ABackEdgeRunsOnItsPinnedSideColumn). Every screen case runs
 // under DOWN and RIGHT. In the text profile, where every shape is a box,
@@ -816,6 +817,7 @@ func TestRoute_AHeldDummyRunMeetsItsSideColumnWithoutAStep(t *testing.T) {
 			{"control", "s->t", 269, 269, false, pts(260, 160, 260, 20, 240, 20), 269, 2},
 			{"held", "s->t", 267, 267, false, pts(240, 168, 240, 144, 260, 144, 260, 20, 240, 20), 268, 2},
 			{"t a diamond", "s->t:diamond", 267, 267, false, pts(240, 168, 240, 64, 260, 64, 260, 20, 240, 20), 267, 2},
+			{"s far out", "s->t", 279.5, 267, false, pts(240, 176, 240, 64, 260, 64, 260, 20, 240, 20), 267, 4},
 			{"t a diamond, u->w beside a's port", "s->t:diamond", 267, 267, true,
 				pts(240, 256, 240, 232, 259, 232, 259, 64, 260, 64, 260, 20, 240, 20), 267, 2},
 		} {

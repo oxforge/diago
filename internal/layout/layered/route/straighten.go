@@ -367,8 +367,10 @@ func (r *router) moveOff(w wire, e, j, k, step int, x float64) bool {
 // moves to InLaneGap from x, on its side of x, each as it may: a dummy
 // stop where it is free to (free), a port where it slides (slides), a
 // side column where it shifts (shifts). No other stop of that wire may lie
-// on that x beside them, so that the wire gains no jog. It returns the
-// edge that gave way, and false, moving nothing, where none may.
+// on that x beside them, so that the wire gains no jog, nor on another x
+// beside them that would leave a jog shorter than Q2's floor (jogFloor)
+// against the stop moved. It returns the edge that gave way, and false,
+// moving nothing, where none may.
 func (r *router) giveRoom(w wire, e, j, k, step int, x float64) (int, bool) {
 	var channels []int
 	for m := j; m != k; m += step {
@@ -416,7 +418,10 @@ func (r *router) giveRoom(w wire, e, j, k, step int, x float64) (int, bool) {
 	}
 	for _, q := range moving {
 		for _, n := range [2]int{q - 1, q + 1} {
-			if n >= 0 && n <= last && wf.stops[n] == at && !slices.Contains(moving, n) {
+			if n < 0 || n > last || slices.Contains(moving, n) {
+				continue
+			}
+			if d := math.Abs(wf.stops[n] - to); wf.stops[n] == at || (d > noise && d < r.jogFloor()) {
 				return -1, false
 			}
 		}
