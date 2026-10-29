@@ -76,13 +76,13 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	r.assignPorts(ctx)
 	r.loopSides()
 	r.attachRects()
-	r.columns()
+	r.columns(ctx)
 	r.buildWires()
 	r.deconflict(ctx)
-	r.straighten()
-	r.slideEnds()
+	r.straighten(ctx)
+	r.slideEnds(ctx)
 	r.settle()
-	r.packLanes()
+	r.packLanes(ctx)
 	r.rows()
 	res := &Result{RowTop: r.rowTop, RowH: r.rowH, Lanes: r.nLanes, Edges: r.emit(), Side: make([][2]ports.Vertex, len(g.Level.Edges))}
 	for e := range g.Level.Edges {
@@ -91,7 +91,7 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 				res.Side[e][end] = a.side
 				layoutdbg.Decision(ctx, "side_attached",
 					"phase", "route", "module", "diago", "spec_ref", "S8",
-					"edge", g.Level.Edges[e].ID, "end", end, "side", sideName(a.side), "face", a.rect)
+					"edge", g.Level.Edges[e].ID, "end", endName(end), "side", vertexName(a.side), "face", a.rect)
 			}
 		}
 	}
@@ -101,11 +101,25 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	return res
 }
 
-func sideName(v ports.Vertex) string {
-	if v == ports.Left {
+// vertexName names a pinned node's vertex, or the side of a side face, as
+// the records log it, in the engine's frame (S8): bottom, left or right.
+func vertexName(v ports.Vertex) string {
+	switch v {
+	case ports.Left:
 		return "left"
+	case ports.Right:
+		return "right"
 	}
-	return "right"
+	return "bottom"
+}
+
+// endName names a chain end as the records log it: head (ports.Head) or
+// tail (ports.Tail).
+func endName(which int) string {
+	if which == ports.Tail {
+		return "tail"
+	}
+	return "head"
 }
 
 func sum(xs []int) int {

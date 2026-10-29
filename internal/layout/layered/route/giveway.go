@@ -50,7 +50,7 @@ func (r *router) deconflict(ctx context.Context) {
 			followed := which == ports.Tail && r.follow(c, e)
 			layoutdbg.Decision(ctx, "port_gave_way",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
-				"edge", r.g.Level.Edges[e].ID, "end", which, "from", x0, "to", x, "passes", passes, "reordered", reordered,
+				"edge", r.g.Level.Edges[e].ID, "end", endName(which), "from", x0, "to", x, "passes", passes, "reordered", reordered,
 				"column_followed", followed)
 		}
 	}

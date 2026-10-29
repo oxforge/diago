@@ -276,7 +276,7 @@ func TestRoute_LogsAColumnThatFollowedItsPort(t *testing.T) {
 	}
 	require.Len(t, gave, 1)
 	assert.Equal(t, "m->b#0", gave[0]["edge"])
-	assert.InDelta(t, ports.Tail, gave[0]["end"], 0)
+	assert.Equal(t, "tail", gave[0]["end"])
 	assert.InDelta(t, 320, gave[0]["from"], 1e-9)
 	assert.InDelta(t, 312, gave[0]["to"], 1e-9)
 	assert.Equal(t, false, gave[0]["passes"])

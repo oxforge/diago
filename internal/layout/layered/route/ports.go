@@ -95,7 +95,7 @@ func (r *router) bundles() {
 // the vertex on its face: the in-vertex for an arrival, the bottom for an
 // exit. In replay (Options.Side), every end the first route attached
 // takes the side vertex recorded for it, and every other exit the bottom
-// (S8).
+// (S8). Each exit's vertex is logged.
 func (r *router) pinnedPorts(ctx context.Context, v int) {
 	g := r.g
 	cx := r.x[v]
@@ -156,6 +156,10 @@ func (r *router) pinnedPorts(ctx context.Context, v int) {
 		r.claim(v, c.edge, c.which, c.side, c.adjacent, false)
 	}
 	for i, ex := range exits {
+		layoutdbg.Decision(ctx, "exit_assigned",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"node", r.node(v).ID, "edge", g.Level.Edges[ex.Edge].ID, "vertex", vertexName(vertices[i]), "toward", ex.Toward,
+			"replay", r.o.Side != nil)
 		if vertices[i] == ports.Bottom {
 			continue
 		}

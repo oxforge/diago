@@ -80,7 +80,7 @@ type plan struct {
 // nodes held, and when it seeds any vertex an anchored order (S6: the
 // anchored sweep budget and no loop transposition).
 func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, pv *prevScope) (*plan, error) {
-	loopRoom(lv, cfg)
+	loopRoom(ctx, lv, cfg)
 	faceRoom(ctx, lv, reversed, cfg, dir)
 	var previous []int
 	if pv != nil {
@@ -182,14 +182,21 @@ func resolve(ctx context.Context, g model.Graph, cfg Config) (model.Direction, e
 // loopRoom gives every node with self-loops that is not pinned at least
 // cfg.LoopMinH on the flow axis, and with n loops at least (4n - 2)
 // LaneGaps, room for the stubs of its nested loops (S8): the innermost
-// loop's two ports then keep LaneGap apart.
-func loopRoom(lv *lgraph.Level, cfg Config) {
+// loop's two ports then keep LaneGap apart. Each node that grows is
+// logged.
+func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 	for v, n := range lv.SelfLoops() {
 		node := &lv.Nodes[v]
 		if n == 0 || ports.Pinned(node.Shape, cfg.Text) {
 			continue
 		}
-		node.H = max(node.H, cfg.LoopMinH, float64(4*n-2)*cfg.LaneGap)
+		h := max(node.H, cfg.LoopMinH, float64(4*n-2)*cfg.LaneGap)
+		if h > node.H {
+			layoutdbg.Decision(ctx, "loop_lengthened",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"node", node.ID, "loops", n, "from", node.H, "to", h)
+		}
+		node.H = h
 	}
 }
 

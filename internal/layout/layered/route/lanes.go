@@ -2,10 +2,12 @@ package route
 
 import (
 	"cmp"
+	"context"
 	"math"
 	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
+	"github.com/oxforge/diago/internal/layoutdbg"
 )
 
 // jog is a wire's horizontal run in one channel, from the column it
@@ -59,7 +61,7 @@ type laneMap map[[2]int]int
 // releasing the unit with the fewest remaining constraints (an unavoidable
 // crossing), and each takes the shallowest lane below its constraints
 // where no other unit comes within InLaneGap.
-func (r *router) packLanes() {
+func (r *router) packLanes(ctx context.Context) {
 	g := r.g
 	channels := make([][]jog, max(0, len(g.Layers)-1))
 	for e, w := range r.wires {
@@ -100,10 +102,10 @@ func (r *router) packLanes() {
 	for c, jogs := range channels {
 		// channels has len(Layers)-1 entries and loopsIn has len(Layers), so
 		// loopsIn[c+1] exists.
-		r.nLanes[c] = r.pack(c, jogs, loopsIn[c+1])
+		r.nLanes[c] = r.pack(ctx, c, jogs, loopsIn[c+1])
 	}
 	if len(loopsIn) > 0 {
-		r.pack(-1, nil, loopsIn[0]) // above layer 0, where nothing else runs
+		r.pack(ctx, -1, nil, loopsIn[0]) // above layer 0, where nothing else runs
 	}
 }
 
@@ -111,11 +113,22 @@ func (r *router) packLanes() {
 // that rise into it, and returns the channel's lane count: the units
 // (units) take their lanes in the order their constraints (constraints)
 // sort them in (stackOrder), the pairs of a fan agreeing on one lane
-// where they can (agree).
-func (r *router) pack(c int, jogs []jog, loops []int) int {
+// where they can (agree). Each unit a cycle releases is logged.
+func (r *router) pack(ctx context.Context, c int, jogs []jog, loops []int) int {
 	units := r.units(jogs, loops)
 	above, beside, column := r.constraints(units)
-	topo := stackOrder(units, above, beside, column)
+	topo, released := stackOrder(units, above, beside, column)
+	if len(released) > 0 && layoutdbg.Armed(ctx) {
+		for _, rl := range released {
+			var unmet []string
+			for _, a := range rl.unmet {
+				unmet = append(unmet, r.unitEdges(jogs, units[a])...)
+			}
+			layoutdbg.Decision(ctx, "lane_cycle_released",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"channel", c, "edges", r.unitEdges(jogs, units[rl.unit]), "unmet", unmet, "accepts", rl.accepts)
+		}
+	}
 	// A fan's pair takes one lane (S12, Rule C). A pair still apart once
 	// the floors stop cannot agree: the first is released and the channel
 	// packs again without it, from no floors. The pairs only shrink.
@@ -189,17 +202,25 @@ func (r *router) constraints(units []unit) (above, beside, column [][]int) {
 	return above, beside, column
 }
 
+// released is a unit a cycle of constraints released (stackOrder): the
+// units still bound to sit above it, whose constraints it breaks, and
+// what its order accepts (release).
+type released struct {
+	unit    int
+	unmet   []int
+	accepts string
+}
+
 // stackOrder sorts units topologically by their constraints (S8, Lanes):
 // each time the first unit left that no unit left must sit above, and
 // where a cycle leaves none, the unit release picks, an unavoidable
-// crossing.
-func stackOrder(units []unit, above, beside, column [][]int) []int {
+// crossing. It returns the order and the units the cycles released.
+func stackOrder(units []unit, above, beside, column [][]int) (topo []int, rels []released) {
 	indegree := make([]int, len(units))
 	for i := range units {
 		indegree[i] = len(above[i])
 	}
 	emitted := make([]bool, len(units))
-	var topo []int
 	for len(topo) < len(units) {
 		picked := -1
 		for i := range units {
@@ -209,7 +230,15 @@ func stackOrder(units []unit, above, beside, column [][]int) []int {
 			}
 		}
 		if picked < 0 {
-			picked = release(units, emitted, indegree, beside, column)
+			var accepts string
+			picked, accepts = release(units, emitted, indegree, beside, column)
+			rl := released{unit: picked, accepts: accepts}
+			for _, a := range above[picked] {
+				if !emitted[a] {
+					rl.unmet = append(rl.unmet, a)
+				}
+			}
+			rels = append(rels, rl)
 		}
 		emitted[picked] = true
 		topo = append(topo, picked)
@@ -219,19 +248,25 @@ func stackOrder(units []unit, above, beside, column [][]int) []int {
 			}
 		}
 	}
-	return topo
+	return topo, rels
 }
 
 // release picks the unit a cycle of constraints releases (S8, Lanes): the
 // one with the fewest remaining constraints among those no side-by-side
 // constraint still holds, an unavoidable crossing; when every unit left is
 // held by one, among those no one-column constraint holds, two verticals
-// side by side rather than on one column; and only then any of them.
-func release(units []unit, emitted []bool, indegree []int, beside, column [][]int) int {
-	for _, tier := range [][][]int{beside, column, nil} {
+// side by side rather than on one column; and only then any of them. It
+// returns the unit and what its order accepts: crossing, side_by_side or
+// one_column.
+func release(units []unit, emitted []bool, indegree []int, beside, column [][]int) (int, string) {
+	tiers := [...]struct {
+		held    [][]int
+		accepts string
+	}{{beside, "crossing"}, {column, "side_by_side"}, {nil, "one_column"}}
+	for _, tier := range tiers {
 		picked := -1
 		for i := range units {
-			if emitted[i] || (tier != nil && slices.ContainsFunc(tier[i], func(k int) bool { return !emitted[k] })) {
+			if emitted[i] || (tier.held != nil && slices.ContainsFunc(tier.held[i], func(k int) bool { return !emitted[k] })) {
 				continue
 			}
 			if picked < 0 || indegree[i] < indegree[picked] {
@@ -239,10 +274,28 @@ func release(units []unit, emitted []bool, indegree []int, beside, column [][]in
 			}
 		}
 		if picked >= 0 {
-			return picked
+			return picked, tier.accepts
 		}
 	}
-	return -1 // no unit left: the caller never asks
+	return -1, "" // no unit left: the caller never asks
+}
+
+// unitEdges is the ids of unit u's edges, in edge order: its jogs' (of
+// jogs), or its self-loop's.
+func (r *router) unitEdges(jogs []jog, u unit) []string {
+	var es []int
+	for _, m := range u.members {
+		es = append(es, jogs[m].edge)
+	}
+	if u.loop >= 0 {
+		es = append(es, r.loopAt[u.loop].edge)
+	}
+	slices.Sort(es)
+	ids := make([]string, len(es))
+	for i, e := range es {
+		ids[i] = r.g.Level.Edges[e].ID
+	}
+	return ids
 }
 
 // agree packs the units with a floor per fan pair (S12, Rule C): when a

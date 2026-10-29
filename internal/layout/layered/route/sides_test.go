@@ -266,6 +266,30 @@ func TestRoute_ABlockedSideColumnFallsBackToReach(t *testing.T) {
 	assert.InDelta(t, 260, route("m->b#0")[1].X, 1e-6)
 }
 
+// TestRoute_LogsAColumnThatFallsBackToReach pins S8's column_fell_back
+// record: a side column that aims farther out than Reach, where that does
+// not keep its row clear, stays Reach out. On
+// TestRoute_ABlockedSideColumnFallsBackToReach's level m->b's column over
+// b's in-port would run its stub through n: it stays at 260, while m->a's
+// moves out over a's. In TestRoute_AReplayedColumnFallsBackToReach's first
+// case b's replayed end, at its left face, would run over its partner's
+// column at 40. The control: without n, m->b's column moves out too.
+func TestRoute_LogsAColumnThatFallsBackToReach(t *testing.T) {
+	xs := map[string]float64{"m": 200, "n": 340, "a": 0, "b": 500}
+	assert.Equal(t, []map[string]any{
+		rec("column_fell_back", map[string]any{"edge": "m->b#0", "end": "head", "node": "m", "side": "right", "face": false, "aim": 500.0, "column": 260.0}),
+	}, logged(t, graph(t, nil, "m:diamond->a", "m->b", "n"), screen, xs, "column_fell_back"), "at a pinned node's side vertex")
+
+	o := screen
+	o.Side = [][2]ports.Vertex{{}, {}, {ports.Left, ports.Left}}
+	assert.Equal(t, []map[string]any{
+		rec("column_fell_back", map[string]any{"edge": "b->a#0", "end": "tail", "node": "b", "side": "left", "face": true, "aim": 40.0, "column": 240.0}),
+	}, logged(t, graph(t, nil, "c->n", "a->b", "b->a"), o, map[string]float64{"c": -100, "a": 100, "n": 180, "b": 300}, "column_fell_back"), "replayed, at a side face")
+
+	delete(xs, "n")
+	assert.Empty(t, logged(t, graph(t, nil, "m:diamond->a", "m->b"), screen, xs, "column_fell_back"), "the control")
+}
+
 // TestRoute_APinnedColumnKeepsTheWireGapFromADummy pins S8's side
 // attachments at a pinned node's side vertex: a dummy of the row is a
 // wire, which the column keeps InLaneGap from, not the node clearance

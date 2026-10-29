@@ -1,10 +1,12 @@
 package route
 
 import (
+	"context"
 	"math"
 	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
+	"github.com/oxforge/diago/internal/layoutdbg"
 )
 
 // columns settles every side column once every end has attached and every
@@ -17,7 +19,7 @@ import (
 // land Reach out and move only as one. Last, in edge order, every column
 // that has landed beside another edge's vertical in its channel gives way
 // (S8, Ports).
-func (r *router) columns() {
+func (r *router) columns(ctx context.Context) {
 	for e := range r.attach {
 		for which, a := range r.attach[e] {
 			if a != nil {
@@ -29,12 +31,12 @@ func (r *router) columns() {
 	for e := range r.attach {
 		for _, which := range [2]int{ports.Head, ports.Tail} {
 			if a := r.attach[e][which]; a != nil && !a.partner {
-				r.moveOut(e, which)
+				r.moveOut(ctx, e, which)
 			}
 		}
 		for _, which := range [2]int{ports.Head, ports.Tail} {
 			if a := r.attach[e][which]; a != nil && a.partner {
-				r.moveOut(e, which)
+				r.moveOut(ctx, e, which)
 			}
 		}
 	}
@@ -49,8 +51,9 @@ func (r *router) columns() {
 
 // moveOut moves edge e's side column over the x it aims at, when that is
 // farther out than its column and keeps the row clear. An end on a side
-// rail never moves out on its own.
-func (r *router) moveOut(e, which int) {
+// rail never moves out on its own. A column that the row keeps from moving
+// out falls back to Reach out, and is logged.
+func (r *router) moveOut(ctx context.Context, e, which int) {
 	a := r.attach[e][which]
 	aim := a.aim
 	if a.partner {
@@ -58,7 +61,14 @@ func (r *router) moveOut(e, which int) {
 	}
 	v := r.end(e, which)
 	vx := r.column(v, a.side, aim)
-	if r.railed(e, which) || sign(a.side)*(vx-a.vx) <= 0 || !r.rowClearOut(e, which, vx) {
+	if r.railed(e, which) || sign(a.side)*(vx-a.vx) <= 0 {
+		return
+	}
+	if !r.rowClearOut(e, which, vx) {
+		layoutdbg.Decision(ctx, "column_fell_back",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"edge", r.g.Level.Edges[e].ID, "end", endName(which), "node", r.node(v).ID, "side", vertexName(a.side), "face", a.rect,
+			"aim", vx, "column", a.vx)
 		return
 	}
 	a.vx = vx
