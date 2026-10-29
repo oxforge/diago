@@ -736,11 +736,34 @@ func TestMeasure_RecordLines(t *testing.T) {
 	assert.Equal(t, "+ get(k: K): V", screenLines[0].Text, "the suffixes are text-only")
 }
 
+// TestSize_TheDynamicProgramsWork guards the bound on S1's balanced wrap
+// beside BenchmarkSize_ACompactLabelOf3000Words: the dynamic program over
+// a diamond's label of 3,000 distinct words takes each line's end only up
+// to its first word's last measured run, so it steps a few times per word
+// and line count: 42,906,138 steps over the four line counts S1 tries,
+// 1,279 to 1,282. Without that bound it steps over every later word,
+// 14,622,742,919 times, and the label sizes in 51 s instead of 0.2 s,
+// while the texts measured, which TestMeasure_CompactLabelsMeasureBoundedRuns
+// counts, stay the same. The count is today's.
+func TestSize_TheDynamicProgramsWork(t *testing.T) {
+	words := make([]string, 3000)
+	for i := range words {
+		words[i] = fmt.Sprintf("word%d", i)
+	}
+	n := 0
+	steps = &n
+	t.Cleanup(func() { steps = nil })
+	one(screen, model.Node{ID: "n", Label: strings.Join(words, " "), Shape: model.ShapeDiamond})
+	assert.Equal(t, 42906138, n, "the dynamic program's steps")
+}
+
 // BenchmarkSize_ACompactLabelOf3000Words is the record of S1's Compact
-// labels on a diamond whose label has 3,000 distinct words: about 0.2 s with the balanced wrap's dynamic
-// program bounded by each word's measured runs, 55 s without that bound,
-// which TestMeasure_CompactLabelsMeasureBoundedRuns does not notice, since
-// the texts measured stay bounded either way.
+// labels on a diamond whose label has 3,000 distinct words: about 0.2 s
+// with the balanced wrap's dynamic program bounded by each word's measured
+// runs, 55 s without that bound, which
+// TestMeasure_CompactLabelsMeasureBoundedRuns does not notice, since the
+// texts measured stay bounded either way; TestSize_TheDynamicProgramsWork
+// counts the program's steps.
 func BenchmarkSize_ACompactLabelOf3000Words(b *testing.B) {
 	words := make([]string, 3000)
 	for i := range words {
