@@ -23,35 +23,6 @@ func TestRoute_StopsWithinSnapAreOneX(t *testing.T) {
 	assertRoute(t, pts(100, 40, 100, 80), route("a->m#0"))
 }
 
-// TestRoute_ASideColumnNeverGivesWayInward pins S8's stops: when two
-// locked stops of one wire meet within Snap, the side that may move gives
-// way, a side column only outward: r's column, Reach out, does not give
-// way inward, and p's moves out onto it. When neither may move, the jog
-// stays (TestRoute_ASideColumnItsRowHoldsBackKeepsReach).
-func TestRoute_ASideColumnNeverGivesWayInward(t *testing.T) {
-	// r->p is reversed; replayed, it leaves r's right face and enters p's.
-	// p is 40 wide, so its column sits over the dummy at 159.7, farther out
-	// than Reach; r's column sits Reach out, at 160. The two meet within
-	// Snap: p's moves out onto r's, which would otherwise be 0.3 px short.
-	g := graph(t, map[string]float64{"p": 40}, "p->q", "q->r", "r->p", "n")
-	o := screen
-	o.Side = [][2]ports.Vertex{{ports.Bottom, ports.Bottom}, {ports.Bottom, ports.Bottom}, {ports.Right, ports.Right}}
-	xs := map[string]float64{"p": 100, "q": 100, "r": 100, "r->p#0@1": 159.7, "n": 300}
-	_, route := routed(t, g, o, xs)
-	got := route("r->p#0")
-	assert.Equal(t, 140.0, got[0].X, "leaves r's right face: %v", got)
-	assert.Equal(t, 160.0, got[1].X, "on r's column, Reach out: %v", got)
-	assert.Equal(t, 160.0, got[len(got)-2].X, "p's column moved out onto it: %v", got)
-
-	// n sits in p's row, 12.1 px from p's column: moving that column out
-	// would bring it within the node clearance, so p's column keeps its row
-	// clear; r's column keeps Reach (TestRoute_ASideColumnItsRowHoldsBackKeepsReach).
-	xs["n"] = 159.7 + 12.1 + 40
-	_, route = routed(t, g, o, xs)
-	got = route("r->p#0")
-	assert.InDelta(t, 159.7, got[len(got)-2].X, 1e-9, "p's column keeps its row clear: %v", got)
-}
-
 // TestRoute_StopsSnapOntoAnAnchoredPort pins S8's stops (S9): a stop
 // within Snap of an anchored port takes the port's x, and the port keeps
 // it.
@@ -213,16 +184,20 @@ func TestRoute_ASideColumnWithinSnapOfAnotherEndKeepsReach(t *testing.T) {
 	}
 }
 
-// TestRoute_ASideColumnItsRowHoldsBackKeepsReach pins S8's stops: against
-// an end that may not move, the jog stays and takes a lane, a side column
-// its row holds back being such an end. r->p is reversed and leaves r's
-// right face: r's column sits Reach out at 160, p's over its dummy at
-// 159.7. n, 12.1 px from p's column, keeps that column from moving out,
-// and r's column may not move inward onto it: both stay, and the 0.3 px
-// jog takes a lane. In the text profile r's column lies half a cell
-// outside p's and n, at the node clearance from p's, holds p's back. The
-// controls: without n beside it, p's column moves out onto r's. The
-// screen cases run under DOWN and RIGHT, the text ones under DOWN.
+// TestRoute_ASideColumnItsRowHoldsBackKeepsReach pins S8's stops: when two
+// locked stops of one wire meet within Snap, the side that may move gives
+// way, a side column only outward and only where its row stays clear, and
+// against an end that may not move, the jog stays and takes a lane, a side
+// column its row holds back being such an end. r->p is reversed; replayed,
+// it leaves r's right face and enters p's. p is 40 wide, so its column
+// sits over the dummy at 159.7, farther out than Reach; r's column sits
+// Reach out, at 160. The controls: the two meet within Snap, r's column
+// does not give way inward, and p's moves out onto it. With n in p's row
+// 12.1 px from p's column, moving that column out would bring it within
+// the node clearance: both stay, and the 0.3 px jog takes a lane. In the
+// text profile r's column lies half a cell outside p's and n, at the node
+// clearance from p's, holds p's back. The screen cases run under DOWN and
+// RIGHT, the text ones under DOWN.
 func TestRoute_ASideColumnItsRowHoldsBackKeepsReach(t *testing.T) {
 	right := screen
 	right.Dir = model.Right
@@ -238,14 +213,15 @@ func TestRoute_ASideColumnItsRowHoldsBackKeepsReach(t *testing.T) {
 		o         Options
 		widths    map[string]float64
 		xs        map[string]float64
+		face      float64 // r's right face
 		p, column float64 // p's column, r's
 	}{
-		{"control", screen, screenWidths, screenXs(300), 160, 160},
-		{"held_back", screen, screenWidths, screenXs(159.7 + 12.1 + 40), 159.7, 160},
-		{"control", right, screenWidths, screenXs(300), 160, 160},
-		{"held_back", right, screenWidths, screenXs(159.7 + 12.1 + 40), 159.7, 160},
-		{"in text_control", text, textWidths, textXs(40), 17.5, 17.5},
-		{"in text", text, textWidths, textXs(17 + 2 + 4), 17, 17.5},
+		{"control", screen, screenWidths, screenXs(300), 140, 160, 160},
+		{"held_back", screen, screenWidths, screenXs(159.7 + 12.1 + 40), 140, 159.7, 160},
+		{"control", right, screenWidths, screenXs(300), 140, 160, 160},
+		{"held_back", right, screenWidths, screenXs(159.7 + 12.1 + 40), 140, 159.7, 160},
+		{"in text_control", text, textWidths, textXs(40), 14, 17.5, 17.5},
+		{"in text", text, textWidths, textXs(17 + 2 + 4), 14, 17, 17.5},
 	} {
 		t.Run(fmt.Sprintf("%s, %v", tc.name, tc.o.Dir), func(t *testing.T) {
 			g := graph(t, tc.widths, "p->q", "q->r", "r->p", "n")
@@ -254,6 +230,7 @@ func TestRoute_ASideColumnItsRowHoldsBackKeepsReach(t *testing.T) {
 			res, route := routed(t, g, o, tc.xs)
 			require.Equal(t, o.Side[2], res.Side[2], "r->p attaches at both right faces")
 			got := route("r->p#0")
+			assert.Equal(t, tc.face, got[0].X, "leaves r's right face: %v", got)
 			assert.Equal(t, tc.column, got[1].X, "r's column keeps Reach: %v", got)
 			assert.Equal(t, tc.p, got[len(got)-2].X, "p's column: %v", got)
 			if tc.p != tc.column {
@@ -269,31 +246,46 @@ func TestRoute_ASideColumnItsRowHoldsBackKeepsReach(t *testing.T) {
 // leaves the group below a at its anchor 0.3 px outside a's right column
 // (60): with n far off, the column moves out onto it and the wire runs
 // straight; with n in a's row 11.8 px from the anchor, the column keeps its
-// x and the 0.3 px jog takes a lane. Each runs under DOWN and RIGHT.
+// x and the 0.3 px jog takes a lane. The screen cases run under DOWN and
+// RIGHT. In the text profile the anchor lies half a cell outside a's
+// column (7.5), and n at the node clearance from the column holds it back.
 func TestRoute_ASideColumnItsRowHoldsBackKeepsItsJogToAnAnchoredPort(t *testing.T) {
-	g := shaped(t, func(lv *lgraph.Level) {
-		lv.Nodes[1].Group, lv.Nodes[1].W, lv.Nodes[1].H = true, 300, 200
-		lv.Edges[0].Anchor[1] = lgraph.Anchor{On: true, At: -60}
-		lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: 60.3}
-	}, "a->g", "g->a", "n")
-	for _, dir := range []model.Direction{model.Down, model.Right} {
-		for _, tc := range []struct {
-			name string
-			n    float64
-			want []model.Point
-		}{
-			{"n far off_control", 300, pts(60.3, 88, 60.3, 20, 40, 20)},
-			{"n beside the anchor", 60.3 + 11.8 + 40, pts(60.3, 88, 60.3, 64, 60, 64, 60, 20, 40, 20)},
-		} {
-			t.Run(fmt.Sprintf("%s, %v", tc.name, dir), func(t *testing.T) {
-				o := screen
-				o.Dir = dir
-				o.Side = [][2]ports.Vertex{{}, {ports.Right, ports.Bottom}}
-				res, route := routed(t, g, o, map[string]float64{"a": 0, "g": 0, "n": tc.n})
-				require.Equal(t, ports.Right, res.Side[1][ports.Head], "a's end attaches at its right side")
-				assertRoute(t, tc.want, route("g->a#0"))
-			})
-		}
+	right := screen
+	right.Dir = model.Right
+	level := func(t *testing.T, text bool) *lgraph.Graph {
+		return shaped(t, func(lv *lgraph.Level) {
+			lv.Nodes[1].Group, lv.Nodes[1].W, lv.Nodes[1].H = true, 300, 200
+			lv.Edges[0].Anchor[1] = lgraph.Anchor{On: true, At: -60}
+			lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: 60.3}
+			if text { // in cells: a and n 8 wide, the group 30, the anchor half a cell out
+				lv.Nodes[0].W, lv.Nodes[0].H, lv.Nodes[2].W, lv.Nodes[2].H = 8, 3, 8, 3
+				lv.Nodes[1].W, lv.Nodes[1].H = 30, 10
+				lv.Edges[0].Anchor[1].At, lv.Edges[1].Anchor[0].At = -6, 8
+			}
+		}, "a->g", "g->a", "n")
+	}
+	for _, tc := range []struct {
+		name string
+		o    Options
+		text bool
+		n    float64
+		want []model.Point
+	}{
+		{"n far off_control", screen, false, 300, pts(60.3, 88, 60.3, 20, 40, 20)},
+		{"n beside the anchor", screen, false, 60.3 + 11.8 + 40, pts(60.3, 88, 60.3, 64, 60, 64, 60, 20, 40, 20)},
+		{"n far off_control", right, false, 300, pts(60.3, 88, 60.3, 20, 40, 20)},
+		{"n beside the anchor", right, false, 60.3 + 11.8 + 40, pts(60.3, 88, 60.3, 64, 60, 64, 60, 20, 40, 20)},
+		{"in text_control", text, true, 40, pts(8, 7, 8, 1.5, 4, 1.5)},
+		{"in text", text, true, 7.5 + 2 + 4, pts(8, 7, 8, 5, 7.5, 5, 7.5, 1.5, 4, 1.5)},
+	} {
+		t.Run(fmt.Sprintf("%s, %v", tc.name, tc.o.Dir), func(t *testing.T) {
+			g := level(t, tc.text)
+			o := tc.o
+			o.Side = [][2]ports.Vertex{{}, {ports.Right, ports.Bottom}}
+			res, route := routed(t, g, o, map[string]float64{"a": 0, "g": 0, "n": tc.n})
+			require.Equal(t, ports.Right, res.Side[1][ports.Head], "a's end attaches at its right side")
+			assertRoute(t, tc.want, route("g->a#0"))
+		})
 	}
 }
 
@@ -331,25 +323,68 @@ func TestRoute_ARailMovesAsOneAtAFixedEnd(t *testing.T) {
 
 // TestRoute_TwoSideColumnsThatMayBothMoveTakeTheArrowheadRule pins S8's
 // stops where two side columns within Snap may both move outward onto
-// each other: the end without the arrowhead moves. The back edge b->a
-// leaves diamond b's left vertex and enters diamond a's right one, a above
-// b: a's column runs Reach out at 60, b's at 60.3, each between the two
-// nodes, and c in a's row and d in b's keep each from moving out over the
-// other node (S8, Side attachments) but let it move 0.3 px. The arrowhead
-// is at a, the chain's head: b's column, the tail, moves onto a's. It is
-// C1's case for that tie-break: 50 runs route alike.
+// each other: the end without the arrowhead moves, a forward edge's head,
+// a reversed edge's tail. The back edge b->a leaves diamond b's left
+// vertex and enters diamond a's right one, a above b: a's column runs
+// Reach out at 60, b's at 60.3, each between the two nodes, and c in a's
+// row and d in b's keep each from moving out over the other node (S8,
+// Side attachments) but let it move 0.3 px. The arrowhead is at a, the
+// chain's head: b's column, the tail, moves onto a's; 50 runs route alike,
+// C1's case for the tie-break. The control: with d 0.1 px from b's column,
+// only a's may move, and it moves onto b's, so a's could in the first
+// case too. No forward edge attaches at a side at both ends, a side
+// attachment of a forward edge being a pinned node's exit, its head; so
+// the forward half is pinned on wires laid by hand: rect a's right column
+// at 60 and rect b's left one at 60.3, both free to move outward, the
+// head moves under a forward edge and the tail under a reversed one.
 func TestRoute_TwoSideColumnsThatMayBothMoveTakeTheArrowheadRule(t *testing.T) {
 	lv := lgraphtest.Level(t, "a:diamond", "b:diamond", "b->a", "c", "d")
 	// layers: a and c 0, b and d 1; b->a reversed
 	g, err := lgraph.Build(lv, []int{0, 1, 0, 1}, []bool{true}, 8)
 	require.NoError(t, err)
-	xs := map[string]float64{"a": 0, "b": 120.3, "c": 61 + 12 + 40, "d": 59 - 12 - 40}
-	res, route := routed(t, g, screen, xs)
-	require.Equal(t, [2]ports.Vertex{ports.Right, ports.Left}, res.Side[0], "a's end at its right vertex, b's at its left one")
-	ba := route("b->a#0")
-	assertRoute(t, pts(80.3, 100, 60, 100, 60, 20, 40, 20), ba)
-	for range 49 {
-		_, again := routed(t, g, screen, xs)
-		require.Equal(t, ba, again("b->a#0"))
+	for _, tc := range []struct {
+		name   string
+		d      float64
+		column float64
+	}{
+		{"both may: the tail moves", 59 - 12 - 40, 60},
+		{"only the head may_control", 60.2 - 12 - 40, 60.3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			xs := map[string]float64{"a": 0, "b": 120.3, "c": 61 + 12 + 40, "d": tc.d}
+			res, route := routed(t, g, screen, xs)
+			require.Equal(t, [2]ports.Vertex{ports.Right, ports.Left}, res.Side[0], "a's end at its right vertex, b's at its left one")
+			ba := route("b->a#0")
+			assertRoute(t, pts(80.3, 100, tc.column, 100, tc.column, 20, 40, 20), ba)
+			for range 49 {
+				_, again := routed(t, g, screen, xs)
+				require.Equal(t, ba, again("b->a#0"))
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name     string
+		spec     string
+		reversed bool
+		stop     float64
+	}{
+		{"a forward edge's head, by hand", "a->b", false, 60.3},
+		{"a reversed edge's tail, by hand", "b->a", true, 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// layers: a 0, b 1; the chain runs from a to b either way
+			g, err := lgraph.Build(lgraphtest.Level(t, "a", "b", tc.spec), []int{0, 1}, []bool{tc.reversed}, 8)
+			require.NoError(t, err)
+			r := &router{g: g, x: positions(t, g, map[string]float64{"a": 0, "b": 120.3}), o: screen}
+			r.init()
+			r.attach[0] = [2]*attachment{{side: ports.Right, vx: 60, rect: true}, {side: ports.Left, vx: 60.3, rect: true}}
+			r.port[0] = [2]float64{60, 60.3}
+			r.indexRails()
+			stops := []float64{60, 60.3}
+			require.True(t, r.yields(0, stops, 0, 0, 60.3), "a's column may move out onto b's")
+			require.True(t, r.yields(0, stops, 1, 1, 60), "b's column may move out onto a's")
+			r.buildWires()
+			assert.Equal(t, []float64{tc.stop, tc.stop}, r.wires[0].stops)
+		})
 	}
 }
