@@ -315,9 +315,10 @@ func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, pr
 // vertex side, as the router picks the loops' vertices once v's exits
 // hold the vertices sides puts them on, and in the second pass its
 // counter-flow ends the replayed ones (S8, Self-loops; ports.Loops): each
-// of the first two loops the right one, unless an end or a loop before it
-// holds it and the left one is free, and every further one the
-// out-vertex.
+// loop a side vertex, the right one unless an end or a loop before it
+// holds it and the left one is free, and from the third loop on the
+// out-vertex, unless ends hold both side vertices, where every loop
+// nests on the right one.
 func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool {
 	if len(j.loops[v]) == 0 {
 		return false

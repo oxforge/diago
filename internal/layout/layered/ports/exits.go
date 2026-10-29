@@ -141,17 +141,23 @@ type Loop struct {
 // other ends hold, left and right (S8, Self-loops). Each takes a side
 // vertex, the right one unless an end or a loop before it holds it and
 // the left one is free, and rises beside it reach out; one on a side
-// vertex a loop before it leaves nests outside that loop, inLaneGap
-// farther out, so that no two loops share a column. From the third loop
-// on, unless ends hold both side vertices, a loop leaves the out-vertex
-// instead, so that it shares no stub with another loop either, and rises
-// beside the first loop's side vertex, inLaneGap outside every loop column
-// there. A loop with another inside it, a column nearer its side vertex,
-// has no room inside it for its label: the loop outside it rises its
-// label's room out instead (LoopStep). One with none inside it takes no
-// room: a label that fits inside it lies there, above the node beside its
-// column, and a wider one falls back, as S10 lets it, on a stretch its
-// route shares with another wire.
+// vertex a loop before it leaves nests outside that loop, a step farther
+// out (LoopStep), so that no two loops share a column. From the third
+// loop on, unless ends hold both side vertices, a loop leaves the
+// out-vertex instead, so that it shares no stub with a loop on a side
+// vertex, and rises beside the first loop's side vertex, a step outside
+// every loop column there; every loop after the third shares the
+// out-vertex's stub with the third, as the exits there do, since no
+// vertex is left free. A stub two loops share reads as one wire forking
+// at its vertex: it is kept where ends hold both side vertices, where
+// an out-vertex loop would cross an end's wire, for the second loop
+// where an end holds the left one, and from the fourth loop on. A loop
+// with another inside it, a column nearer its side vertex, has no room
+// inside it for its label: the loop outside it rises its label's room
+// out instead (LoopStep). One with none inside it takes no room: a label
+// that fits inside it lies there, above the node beside its column, and
+// a wider one falls back, as S10 lets it, on a stretch its route shares
+// with another wire.
 func Loops(held [2]bool, rooms []lgraph.LoopRoom, reach, inLaneGap float64) []Loop {
 	both := held[0] && held[1]
 	first := Right

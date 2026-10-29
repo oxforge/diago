@@ -105,11 +105,13 @@ func (r *router) faceLoop(v, j int) []model.Point {
 }
 
 // vertexLoop is a self-loop on a diamond or circle (S8): it leaves its
-// side vertex, rises along the column Reach outside it into its lane in
-// the channel above the node, and runs across to enter the in-vertex. One
-// that leaves the out-vertex first runs down into its lane in the channel
-// below the node and across to its own column, a lane outside the first
-// loop's, and rises along that.
+// side vertex, rises along its column outside it (lj.sx: Reach out, a
+// step farther for each loop nested inside it, ports.Loops) into its lane
+// in the channel above the node, and runs across to enter the in-vertex.
+// One that leaves the out-vertex first runs down into its lane in the
+// channel below the node and across to its own column beside the first
+// loop's side vertex, a step outside every loop column there, and rises
+// along that.
 func (r *router) vertexLoop(lj loopJog) []model.Point {
 	v := lj.node
 	_, top, _, h := r.box(v)
