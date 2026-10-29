@@ -1050,3 +1050,77 @@ func TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap(t *testing.T) {
 		}
 	}
 }
+
+// TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap pins S8's lanes
+// on the finished layout, on screen, in every direction: two jogs of one
+// channel that nearly swap columns, each reaching its lane within
+// InLaneGap of the column the other leaves its lane on, would run two
+// verticals side by side in either lane order (C9.2), so one of their
+// stops moves to InLaneGap from the stop it faces, on its own side of it,
+// and the lane order keeps them apart. The cases are random small graphs,
+// minimal for their defect (no node or edge could go without losing it):
+// group g0's anchored ports feed diamond n1, one 2.73 px inside the side
+// column back edge n1->n0#0 leaves n1 on, which takes the port 5.19 px
+// beside n1's in-vertex, and n3->n4#0's port 16 px out holds the column's
+// give-way off every spot its steps reach, so the column moves out to
+// exactly InLaneGap from both ports (RIGHT and LEFT, the probe's seed 79
+// remade small); two parallel wires from circle n3 to diamond n2 (RIGHT
+// and LEFT); and diamond n4's exit into circle n5 in group g0, beside
+// n0->n4#0's run into n4 (every direction). Each logs, where it had its
+// defect, the near swap and the edge whose stop moved. The control, in
+// every direction: the first case without n3->n4, whose column gives way
+// by a step.
+func TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap(t *testing.T) {
+	cases := []struct {
+		name    string
+		specs   []string
+		group   []string          // g0's nodes, if any
+		moved   string            // the edge whose stop moves where the case had its defect
+		dirs    []model.Direction // where it had its defect
+		control string            // the edge the control drops
+	}{
+		{"a side column beside a group's ports", []string{"n0:circle", "n1:diamond", "n3:parallelogram", "n4:circle",
+			"n0->n3", "n3->n1", "n3->n4", "n1->n0"}, []string{"n0", "n3"}, "n1->n0#0", []model.Direction{model.Right, model.Left}, "n3->n4"},
+		{"two parallel wires", []string{"n0:cylinder", "n2:diamond", "n3:circle",
+			"n3->n2", "n2->n3", "n2->n0", "n3->n2", "n2->n3"}, nil, "n3->n2#0", []model.Direction{model.Right, model.Left}, ""},
+		{"an exit beside a run into its node", []string{"n0:parallelogram", "n3", "n4:diamond", "n5:circle",
+			"n5->n0", "n4->n5", "n0->n3", "n0->n3", "n0->n4"}, []string{"n0", "n5"}, "n4->n5#0",
+			[]model.Direction{model.Down, model.Up, model.Right, model.Left}, ""},
+	}
+	lay := func(t *testing.T, specs, group []string, dir model.Direction) []map[string]any {
+		t.Helper()
+		g := graph(t, nil, specs...)
+		if group != nil {
+			g.Groups = []model.Group{{ID: "g0", Label: "G0", Contains: group}}
+		}
+		g.Direction = dir
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+			t.Errorf("%s %s %s: %s", dir, v.Rule, v.Subject, v.Detail)
+		}
+		return layoutdbgtest.Records(t, buf)
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				recs := lay(t, c.specs, c.group, dir)
+				if !slices.Contains(c.dirs, dir) {
+					return
+				}
+				assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+					return r["decision"] == "columns_swapped" && r["near"] == true && r["moved"] == c.moved
+				}), "%s: a near swap moves %s", dir, c.moved)
+			})
+			if c.control == "" {
+				continue
+			}
+			t.Run(c.name+" without "+c.control+"/"+dir.String(), func(t *testing.T) {
+				specs := slices.Clone(c.specs)
+				specs = slices.Delete(specs, slices.Index(specs, c.control), slices.Index(specs, c.control)+1)
+				lay(t, specs, c.group, dir)
+			})
+		}
+	}
+}

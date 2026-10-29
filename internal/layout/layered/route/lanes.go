@@ -66,7 +66,27 @@ type laneMap map[[2]int]int
 // where no other unit comes within InLaneGap.
 func (r *router) packLanes(ctx context.Context) {
 	g := r.g
-	channels := make([][]jog, max(0, len(g.Layers)-1))
+	channels := r.channelJogs()
+	loopsIn, lowsIn := r.loopRuns()
+	r.lanes = laneMap{}
+	r.nLanes = make([]int, len(channels))
+	for c, jogs := range channels {
+		// channels has len(Layers)-1 entries and loopsIn has len(Layers), so
+		// loopsIn[c+1] exists.
+		r.nLanes[c] = r.pack(ctx, c, jogs, loopsIn[c+1], lowsIn[c])
+	}
+	if last := len(g.Layers) - 1; last >= 0 {
+		r.pack(ctx, -1, nil, loopsIn[0], nil)     // above layer 0, where nothing else runs
+		r.pack(ctx, last, nil, nil, lowsIn[last]) // below the last layer, likewise
+	}
+}
+
+// channelJogs returns the jogs of every channel between two layers, from
+// the wires' stops as they stand, in edge order: each jog's columns, and
+// whether it ends on a pinned in-vertex or starts on a pinned bottom
+// vertex, where a rail forms (units).
+func (r *router) channelJogs() [][]jog {
+	channels := make([][]jog, max(0, len(r.g.Layers)-1))
 	for e, w := range r.wires {
 		if len(w.stops) < 2 {
 			continue
@@ -95,10 +115,16 @@ func (r *router) packLanes(ctx context.Context) {
 			channels[w.start+i] = append(channels[w.start+i], j)
 		}
 	}
-	// per layer: the loops rising into the channel above it, and those
-	// running from their out-vertex in the channel below it
-	loopsIn := make([][]int, len(g.Layers))
-	lowsIn := make([][]int, len(g.Layers))
+	return channels
+}
+
+// loopRuns returns, per layer, the self-loops rising into the channel
+// above it (loopsIn) and those running from their out-vertex in the
+// channel below it (lowsIn).
+func (r *router) loopRuns() (loopsIn, lowsIn [][]int) {
+	g := r.g
+	loopsIn = make([][]int, len(g.Layers))
+	lowsIn = make([][]int, len(g.Layers))
 	for i, lj := range r.loopAt {
 		l := g.Vertices[lj.node].Layer
 		loopsIn[l] = append(loopsIn[l], i)
@@ -106,17 +132,7 @@ func (r *router) packLanes(ctx context.Context) {
 			lowsIn[l] = append(lowsIn[l], i)
 		}
 	}
-	r.lanes = laneMap{}
-	r.nLanes = make([]int, len(channels))
-	for c, jogs := range channels {
-		// channels has len(Layers)-1 entries and loopsIn has len(Layers), so
-		// loopsIn[c+1] exists.
-		r.nLanes[c] = r.pack(ctx, c, jogs, loopsIn[c+1], lowsIn[c])
-	}
-	if last := len(g.Layers) - 1; last >= 0 {
-		r.pack(ctx, -1, nil, loopsIn[0], nil)     // above layer 0, where nothing else runs
-		r.pack(ctx, last, nil, nil, lowsIn[last]) // below the last layer, likewise
-	}
+	return loopsIn, lowsIn
 }
 
 // swapMove is how two jogs that swap columns break the swap (unswap): the
@@ -138,10 +154,17 @@ type swapMove struct {
 // first in order (the first edge's lower stop, its upper stop, the second
 // edge's lower stop, its upper stop); the lane order then imposes the
 // order that keeps the two apart. Where none may, the jogs keep their
-// columns. The claims take the settled stops first. Each swap is logged
-// (columns_swapped): the channel, the two edges, the edge whose stops
-// moved and how many, from and to which x; where none moved, no edge and
-// the first edge's lower stop, which keeps its x.
+// columns. Jogs that nearly swap columns, each within InLaneGap of the
+// column the other leaves its lane on but not both within Snap, run two
+// verticals side by side in either order (C9.2): one of their stops moves
+// likewise, on its own side of the stop it faces, by the same choice, but
+// only where the lane order then releases no unit it does not release now
+// (clean); else the next move is tried. The claims take the settled stops
+// first. Each swap is logged (columns_swapped): the channel, the two
+// edges, whether they nearly swap, the edge whose stops moved and how
+// many, from and to which x, and how many moves a near swap refused for a
+// cycle; where none moved, no edge and the first edge's lower stop, which
+// keeps its x.
 func (r *router) unswap(ctx context.Context) {
 	for e, w := range r.wires {
 		for i, x := range w.stops {
@@ -164,15 +187,15 @@ func (r *router) unswap(ctx context.Context) {
 }
 
 // unswapPair breaks the swap of jogs a and b of channel c, each an edge and
-// its upper stop, where they swap columns (unswap).
+// its upper stop, where they swap columns or nearly do (unswap).
 func (r *router) unswapPair(ctx context.Context, c int, a, b [2]int) {
 	sa, sb := r.wires[a[0]].stops, r.wires[b[0]].stops
 	af, at, bf, bt := sa[a[1]], sa[a[1]+1], sb[b[1]], sb[b[1]+1]
-	if math.Abs(at-af) <= noise || math.Abs(bt-bf) <= noise || math.Abs(af-bt) > r.o.Snap || math.Abs(bf-at) > r.o.Snap {
+	if math.Abs(at-af) <= noise || math.Abs(bt-bf) <= noise || math.Abs(af-bt) >= r.o.InLaneGap || math.Abs(bf-at) >= r.o.InLaneGap {
 		return
 	}
-	var best swapMove
-	found := false
+	near := math.Abs(af-bt) > r.o.Snap || math.Abs(bf-at) > r.o.Snap
+	var moves []swapMove
 	for _, cand := range [4]struct {
 		e, s, other int
 		partner     float64
@@ -182,42 +205,69 @@ func (r *router) unswapPair(ctx context.Context, c int, a, b [2]int) {
 		{b[0], b[1] + 1, b[1], af},
 		{b[0], b[1], b[1] + 1, at},
 	} {
-		m, ok := r.swapOff(cand.e, cand.s, cand.other, cand.partner)
-		if ok && (!found || m.gain > best.gain || (m.gain == best.gain && m.dist < best.dist-noise)) {
-			best, found = m, true
+		if m, ok := r.swapOff(cand.e, cand.s, cand.other, cand.partner); ok {
+			moves = append(moves, m)
 		}
 	}
+	refused := 0
+	for near && len(moves) > 0 {
+		k := firstMove(moves)
+		if r.clean(moves[k]) {
+			break
+		}
+		moves = slices.Delete(moves, k, k+1)
+		refused++
+	}
 	moved, n, from, to := "", 0, at, at
-	if found {
+	if len(moves) > 0 {
+		best := moves[firstMove(moves)]
 		st := r.wires[best.e].stops
 		moved, n, from, to = r.g.Level.Edges[best.e].ID, best.run, st[best.s], best.x
 		r.applySwap(best)
 	}
 	layoutdbg.Decision(ctx, "columns_swapped",
 		"phase", "route", "module", "diago", "spec_ref", "S8",
-		"channel", c, "edges", []string{r.g.Level.Edges[a[0]].ID, r.g.Level.Edges[b[0]].ID},
-		"moved", moved, "stops", n, "from", from, "to", to)
+		"channel", c, "edges", []string{r.g.Level.Edges[a[0]].ID, r.g.Level.Edges[b[0]].ID}, "near", near,
+		"moved", moved, "stops", n, "from", from, "to", to, "refused", refused)
+}
+
+// firstMove is the index of the move of moves that unswap takes first:
+// the one that removes the most jogs, then the shortest, then the first.
+func firstMove(moves []swapMove) int {
+	k := 0
+	for i, m := range moves {
+		if m.gain > moves[k].gain || (m.gain == moves[k].gain && m.dist < moves[k].dist-noise) {
+			k = i
+		}
+	}
+	return k
 }
 
 // swapOff reports how stop s of edge e's wire, whose other stop in the
-// channel is other, moves off the column it shares with the other wire's
-// stop at partner (unswap; S8, Lanes): to InLaneGap from partner, toward
-// other, with the run of the wire's stops on its x beyond the channel,
-// each as it may: a dummy stop where it is free to (free) and keeps its
-// row clear (dummyRoom), a port where it slides (slides), a side column
-// where it shifts (shifts), none across another edge's x in its channels
-// (sweeps). The move may not pass other, nor leave a jog shorter than Q2's
-// floor (jogFloor) in the channel or past the run.
+// channel is other, moves off the column it shares, or nearly shares,
+// with the other wire's stop at partner (unswap; S8, Lanes): to InLaneGap
+// from partner, on its own side of partner, or toward other where it lies
+// within Snap of partner, with the run of the wire's stops on its x beyond
+// the channel, each as it may: a dummy stop where it is free to (free)
+// and keeps its row clear (dummyRoom), a port where it slides (slides), a
+// side column where it shifts (shifts), none across another edge's x in
+// its channels (sweeps). A move toward other may not pass it; no move may
+// leave a jog shorter than Q2's floor (jogFloor) in the channel or past
+// the run.
 func (r *router) swapOff(e, s, other int, partner float64) (swapMove, bool) {
 	w := r.wires[e]
 	st, last := w.stops, len(w.stops)-1
 	dir := math.Copysign(1, st[other]-st[s])
-	x := partner + dir*r.o.InLaneGap
+	side := dir
+	if off := st[s] - partner; math.Abs(off) > r.o.Snap {
+		side = math.Copysign(1, off)
+	}
+	x := partner + side*r.o.InLaneGap
 	for math.Abs(x-partner) < r.o.InLaneGap {
-		x = math.Nextafter(x, x+dir)
+		x = math.Nextafter(x, x+side)
 	}
 	floor := r.jogFloor()
-	if (x-st[s])*dir <= noise || (x-st[other])*dir > noise {
+	if (x-st[s])*side <= noise || (side == dir && (x-st[other])*dir > noise) {
 		return swapMove{}, false
 	}
 	if d := math.Abs(st[other] - x); d > noise && d < floor {
@@ -263,6 +313,43 @@ func (r *router) swapOff(e, s, other int, partner float64) (swapMove, bool) {
 		}
 	}
 	return swapMove{e: e, s: s, step: step, run: (k - s) * step, gain: gain, x: x, dist: math.Abs(x - st[s])}, true
+}
+
+// clean reports whether move m leaves the lane order of every channel its
+// stops run through releasing no more units from a cycle of constraints
+// than it does now (unswap; S8, Lanes): a unit released crosses another
+// wire, or runs beside one, to keep the two apart. It tries the stops
+// alone, which are all the lane order reads, and puts them back.
+func (r *router) clean(m swapMove) bool {
+	w := r.wires[m.e]
+	var channels []int
+	for i, k := m.s, 0; k < m.run; i, k = i+m.step, k+1 {
+		for _, c := range w.channels(i) {
+			if !slices.Contains(channels, c) {
+				channels = append(channels, c)
+			}
+		}
+	}
+	released := func() int {
+		jogs := r.channelJogs()
+		loopsIn, lowsIn := r.loopRuns()
+		n := 0
+		for _, c := range channels {
+			units := r.units(jogs[c], loopsIn[c+1], lowsIn[c], false)
+			above, beside, column := r.constraints(units)
+			_, rels := stackOrder(units, above, beside, column)
+			n += len(rels)
+		}
+		return n
+	}
+	before := released()
+	saved := slices.Clone(w.stops)
+	for i, k := m.s, 0; k < m.run; i, k = i+m.step, k+1 {
+		w.stops[i] = m.x
+	}
+	after := released()
+	copy(w.stops, saved)
+	return after <= before
 }
 
 // applySwap moves the run of stops m names to its x (unswap), and an end
