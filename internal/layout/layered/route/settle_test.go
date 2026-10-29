@@ -297,6 +297,38 @@ func TestRoute_ASideColumnItsRowHoldsBackKeepsItsJogToAnAnchoredPort(t *testing.
 	}
 }
 
+// TestRoute_ARailMovesAsOneAtAFixedEnd pins S8's stops on a side rail: a
+// railed column never moves in a snap, so the rail stays whole. c and d
+// share diamond m's right vertex, a side rail on the column Reach out at
+// 260, and d's in-port lies 0.4 px outside it. When d is a rect its port
+// slides onto the rail (the control, as in
+// TestRoute_ARailRunsStraightIntoItsOwnEnd); when d is a diamond its
+// in-vertex never moves either, and the 0.4 px jog stays and takes a lane,
+// m->d on the rail's column with m->c. Each runs under DOWN and RIGHT.
+func TestRoute_ARailMovesAsOneAtAFixedEnd(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		for _, tc := range []struct {
+			name, d string
+			end     float64
+		}{
+			{"a rect's port_control", "m->d", 260},
+			{"a diamond's in-vertex", "m->d:diamond", 260.4},
+		} {
+			t.Run(fmt.Sprintf("%s, %v", tc.name, dir), func(t *testing.T) {
+				g := graph(t, map[string]float64{"c": 10, "d": 10}, "m:diamond->a", "m->b", "m->c", tc.d)
+				o := screen
+				o.Dir = dir
+				_, route := routed(t, g, o, map[string]float64{"m": 200, "a": 20, "b": 200, "c": 245, "d": 260.4})
+				mc, md := route("m->c#0"), route("m->d#0")
+				require.Equal(t, mc[0], md[0], "m->c and m->d share m's right vertex: %v, %v", mc, md)
+				assert.Equal(t, 260.0, mc[1].X, "m->c on the rail's column: %v", mc)
+				assert.Equal(t, 260.0, md[1].X, "m->d on it too: %v", md)
+				assert.Equal(t, tc.end, md[len(md)-1].X, "m->d ends on d: %v", md)
+			})
+		}
+	}
+}
+
 // TestRoute_TwoSideColumnsThatMayBothMoveTakeTheArrowheadRule pins S8's
 // stops where two side columns within Snap may both move outward onto
 // each other: the end without the arrowhead moves. The back edge b->a

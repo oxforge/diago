@@ -86,8 +86,8 @@ func (r *router) anchoredJog(e int, stops []float64, lo, i, hi int) (upper, lowe
 // onto the other does so (yields), and when both may, the one without
 // the arrowhead: a forward edge's head, a reversed edge's tail. When
 // neither may, the jog stays, beyond float noise: no snap moves a pinned
-// node's vertex or an anchored port (S9), nor a side column inward or out
-// where its row is not clear.
+// node's vertex, an anchored port (S9) or a column on a side rail, nor a
+// side column inward or out where its row is not clear.
 func (r *router) buildWires() {
 	g := r.g
 	for e, chain := range g.Chains {

@@ -122,8 +122,8 @@ func (r *router) meet(e int, stops []float64, locked []bool, i, arrowhead int) (
 
 // yields reports whether stops lo..hi of edge e's wire may all move to x
 // in a snap (S8, Stops): a pinned node's vertex and an anchored port (S9)
-// never move, and a side column moves only outward and only where it
-// keeps its row clear.
+// never move, and a side column moves only outward, only where it keeps
+// its row clear and never on a side rail, which moves only as one.
 func (r *router) yields(e int, stops []float64, lo, hi int, x float64) bool {
 	last := len(stops) - 1
 	for _, end := range [2][2]int{{0, ports.Head}, {last, ports.Tail}} {
@@ -135,7 +135,7 @@ func (r *router) yields(e int, stops []float64, lo, hi int, x float64) bool {
 			return false
 		}
 		a := r.attach[e][which]
-		if a != nil && (sign(a.side)*(x-stops[i]) < 0 || !r.rowClear(e, which, x)) {
+		if a != nil && (r.railed(e, which) || sign(a.side)*(x-stops[i]) < 0 || !r.rowClear(e, which, x)) {
 			return false
 		}
 	}
