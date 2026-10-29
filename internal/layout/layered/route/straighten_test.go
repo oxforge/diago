@@ -723,3 +723,36 @@ func TestSimplify_LeavesNoRepeatedPoint(t *testing.T) {
 		clean(t, got)
 	})
 }
+
+// TestRoute_AMovedStopFreesItsOldX pins S8: a moved stop holds only its
+// new x. Two long edges through one row: the straightening walks s1->c1's
+// dummy up from 100 onto c1's in-port at 112, and then s2->c2's dummy, at
+// 84, moves onto c2's in-port at 96, 16 px clear of s1->c1's wire where it
+// now runs, instead of keeping a jog because 100, which s1->c1 left, still
+// held a claim 4 px away. The control: with s1->c1's dummy at 112 to begin
+// with, nothing was left at 100 and s2->c2 runs the same way.
+func TestRoute_AMovedStopFreesItsOldX(t *testing.T) {
+	lv := lgraphtest.Level(t, "s1->c1", "s2->c2")
+	for i := range lv.Nodes {
+		lv.Nodes[i].W = 10
+	}
+	// layers: s1 and s2 0, the dummies 1, c1 and c2 2
+	g, err := lgraph.Build(lv, []int{0, 2, 0, 2}, nil, 8)
+	require.NoError(t, err)
+	xs := func(dummy float64) map[string]float64 {
+		return map[string]float64{"s1": 300, "s1->c1#0@1": dummy, "c1": 112, "s2": -100, "s2->c2#0@1": 84, "c2": 96}
+	}
+	want := pts(-100, 40, -100, 64, 96, 64, 96, 128)
+	t.Run("control", func(t *testing.T) {
+		_, route := routed(t, g, screen, xs(112))
+		assertRoute(t, want, route("s2->c2#0"))
+	})
+	t.Run("moved", func(t *testing.T) {
+		_, route := routed(t, g, screen, xs(100))
+		sc := route("s1->c1#0")
+		require.GreaterOrEqual(t, len(sc), 3, "%v", sc)
+		assert.Equal(t, model.Point{X: 112, Y: 64}, sc[2], "s1->c1 runs on c1's in-port from the channel above its dummy: %v", sc)
+		assert.Equal(t, 112.0, sc[len(sc)-1].X, "and ends there: %v", sc)
+		assertRoute(t, want, route("s2->c2#0"))
+	})
+}

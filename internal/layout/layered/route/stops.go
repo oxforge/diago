@@ -2,6 +2,7 @@ package route
 
 import (
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 )
@@ -132,7 +133,10 @@ func (r *router) buildWires() {
 	}
 }
 
-// hold records that stop i of edge e's wire holds x in its channels.
+// hold records that stop i of edge e's wire holds x in its channels: a stop
+// that moves holds only its new x, so the claim it made before is updated
+// in place and the x it left holds nothing for the stops that move after
+// it (S8).
 func (r *router) hold(e, i int, x float64) {
 	w := r.wires[e]
 	node := -1
@@ -143,6 +147,10 @@ func (r *router) hold(e, i int, x float64) {
 		node = r.end(e, ports.Tail)
 	}
 	for _, c := range w.channels(i) {
+		if k := slices.IndexFunc(r.claims[c], func(cl claim) bool { return cl.edge == e && cl.stop == i }); k >= 0 {
+			r.claims[c][k].x = x
+			continue
+		}
 		r.claims[c] = append(r.claims[c], claim{x: x, edge: e, stop: i, node: node})
 	}
 }
