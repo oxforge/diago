@@ -86,6 +86,9 @@ type placer struct {
 	hollow []Rect // per edge: the box a self-loop's route encloses when another loop of its node runs inside it, which its label and cardinalities keep out of; zero for every other edge
 	first  []int  // per edge, its first segment in segs, and one more entry: the end
 	drawn  []Rect // per segment, the cells it is drawn in, in the text profile
+	// loops lists, per node, its self-loops with a route, in edge order:
+	// the loops hollows and a loop's mouth look among
+	loops [][]int
 	// homeless runs a ladder again without the home groups, none of
 	// whose spots was clear inside them (S10)
 	homeless bool
@@ -178,6 +181,12 @@ func newPlacer(nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Optio
 		}
 	}
 	p.first[len(edges)] = len(p.segs)
+	p.loops = make([][]int, len(nodes))
+	for i, e := range edges {
+		if e.Loop && len(e.Points) >= 2 {
+			p.loops[e.Source] = append(p.loops[e.Source], i)
+		}
+	}
 	p.hollows()
 	if o.Text {
 		p.drawCells(groups)
@@ -195,19 +204,18 @@ func newPlacer(nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Optio
 func (p *placer) hollows() {
 	p.hollow = make([]Rect, len(p.edges))
 	bounds := make([]Rect, len(p.edges))
-	for i, e := range p.edges {
-		if e.Loop && len(e.Points) >= 2 {
-			bounds[i] = extent(e.Points)
+	for _, loops := range p.loops {
+		for _, i := range loops {
+			bounds[i] = extent(p.edges[i].Points)
 		}
 	}
-	for i, e := range p.edges {
-		if !e.Loop || len(e.Points) < 2 {
-			continue
-		}
-		for j, o := range p.edges {
-			if j != i && o.Loop && o.Source == e.Source && len(o.Points) >= 2 && within(bounds[j], bounds[i]) {
-				p.hollow[i] = bounds[i]
-				break
+	for _, loops := range p.loops {
+		for _, i := range loops {
+			for _, j := range loops {
+				if j != i && within(bounds[j], bounds[i]) {
+					p.hollow[i] = bounds[i]
+					break
+				}
 			}
 		}
 	}

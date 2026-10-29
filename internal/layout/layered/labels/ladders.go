@@ -124,11 +124,11 @@ func (p *placer) labelSpots(ei int, e Edge) iter.Seq[spot] {
 func (p *placer) mouth(ei int, e Edge) Rect {
 	box := p.nodes[e.Source]
 	side, inner, leg := reach(e.Points, box)
-	for k, o := range p.edges {
-		if k == ei || !o.Loop || o.Source != e.Source || len(o.Points) < 2 {
+	for _, k := range p.loops[e.Source] {
+		if k == ei {
 			continue
 		}
-		if s, _, l := reach(o.Points, box); s == side && (l-inner)*side > noise && (leg-l)*side > noise {
+		if s, _, l := reach(p.edges[k].Points, box); s == side && (l-inner)*side > noise && (leg-l)*side > noise {
 			inner = l
 		}
 	}
