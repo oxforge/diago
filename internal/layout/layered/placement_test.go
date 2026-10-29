@@ -270,6 +270,33 @@ func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
 	}
 }
 
+// TestLayout_ABlockedSecondaryRoutesAsAnL pins S7's room on decisions
+// whose secondary a node of the diamond's row blocks, in every direction:
+// the primary runs straight on from the flow-axis vertex and the
+// secondary leaves a side vertex as an L, where it jogged before its next
+// node (five points). Unforced: n0's primary, n0->n3, already ends on n0's
+// axis, so that nothing forces it, and n1, straight above n4 in n0's row,
+// blocks the column of n0->n4, which ends at n4's first in-port. Found
+// blocked so, the primary is forced where it lies, and in the next round
+// n0->n4 gets its room past n1, whose wire into n4 then takes the jog.
+func TestLayout_ABlockedSecondaryRoutesAsAnL(t *testing.T) {
+	for _, c := range []struct{ name, file, primary string }{
+		{"unforced", "testdata/a-secondary-blocked-beside-an-unforced-primary.json", "n0->n3#0"},
+	} {
+		raw, err := os.ReadFile(c.file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				g.Direction = dir
+				pg, _ := layLogged(t, *g, dir, false)
+				assertCascade(t, pg, *g, dir, []string{c.primary})
+			})
+		}
+	}
+}
+
 // TestLayout_ARoomGivesWayToAForcing pins S7's precedence on two
 // decisions in one row that share their "no" target: n2's secondary into
 // n4 gets room past n1, which stands in its way, but that room would put

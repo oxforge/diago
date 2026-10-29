@@ -1,0 +1,19 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "n0", "label": "n0", "shape": "diamond"},
+    {"id": "n1", "label": "n1"},
+    {"id": "n2", "label": "n2"},
+    {"id": "n3", "label": "n3"},
+    {"id": "n4", "label": "n4"},
+    {"id": "n5", "label": "n5"}
+  ],
+  "edges": [
+    {"from": "n0", "to": "n3", "label": "yes"},
+    {"from": "n0", "to": "n4", "label": "no"},
+    {"from": "n1", "to": "n4"},
+    {"from": "n2", "to": "n4"},
+    {"from": "n3", "to": "n5"}
+  ]
+}

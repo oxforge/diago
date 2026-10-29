@@ -469,6 +469,31 @@ func TestPlace_ABlockedSecondaryGetsRoom(t *testing.T) {
 	assert.ElementsMatch(t, []string{"a->b#0", "b->ok#0"}, forcedEdges(got), "both primaries forced and realized")
 }
 
+// TestPlace_AnUnforcedPrimaryIsForcedForItsBlockedSecondary pins S7's
+// room beside a primary that nothing forces: n0's primary, n0->n3, ends on
+// n0's axis on the baseline, and its secondary's port, n4's first in-port
+// (n4's center less 20), lies beyond n0's right column, where n1, above n4
+// in n0's row, blocks the column's way out. Found blocked so, the primary
+// is forced where it lies (round 0), so that a forcing holds it, and the
+// next round gives n0->n4 its room: n1 keeps the node clearance (12)
+// beyond the port, and n3 stays under n0.
+func TestPlace_AnUnforcedPrimaryIsForcedForItsBlockedSecondary(t *testing.T) {
+	widths := map[string]float64{"n0": 120}
+	specs := []string{"n0:diamond", "n0->n3", "n0->n4", "n1->n4", "n2->n4", "n3->n5"}
+	_, x := placed1(t, screen, widths, specs...)
+	assert.InDelta(t, x("n0"), x("n3"), 1e-9, "n0's main line")
+	assert.InDelta(t, 40+12, x("n1")-(x("n4")-20), 1e-9, "n1 the node clearance beyond n0->n4's port")
+	_, got := decisions(t, screen, widths, specs...)
+	assert.Equal(t, []string{"secondary_room n0 n0->n4#0 n1 1"}, primaryChanges(t, got))
+	var forced []string
+	for _, d := range got {
+		if d["decision"] == "side_exit_forced" {
+			forced = append(forced, fmt.Sprint(d["edge"], " ", d["round"], " ", d["primary"]))
+		}
+	}
+	assert.Equal(t, []string{"n0->n3#0 0 true"}, forced, "the primary forced in the round that found its secondary blocked")
+}
+
 // TestPlace_ARoomThatDoesNotHoldFallsBackToTheDenial pins the denial as
 // the room's fallback, and its undoing: m's primary puts main under m,
 // and end, which z in m's row also feeds, lands beyond m's right column,
