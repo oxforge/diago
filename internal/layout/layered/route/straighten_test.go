@@ -429,17 +429,19 @@ func TestRoute_ABackEdgeRunsOnItsPinnedSideColumn(t *testing.T) {
 // runs down beside them, 8 px wide boxes and their column at 267, 7 px
 // from the column. Its stops in the run's channels may all move to 268,
 // InLaneGap from the column: they do, and the run moves onto the column.
-// When t is a diamond, whose in-vertex never moves, s->t cannot give way
-// and the run stays on 259. At 269 the run moves without s->t moving. The
-// check reads only the run, the vertical a->m runs down at y = 100,
-// between its dummies' rows, and where s->t runs.
+// When t is a diamond, whose in-vertex never moves, s->t cannot give way:
+// the run, 1 px off the column, moves off it instead, onto a's port at 240
+// (TestRoute_AHeldDummyRunMeetsItsSideColumnWithoutAStep). At 269 the run
+// moves without s->t moving. The check reads only the run, the vertical
+// a->m runs down at y = 100, between its dummies' rows, and where s->t
+// runs.
 func TestRoute_ADummyRunMovesOntoASideColumnOnlyWhereItIsFree(t *testing.T) {
 	for _, tc := range []struct {
 		st          string
 		s, run, sto float64
 	}{
 		{"s->t", 267, 260, 268},
-		{"s->t:diamond", 267, 259, 267},
+		{"s->t:diamond", 267, 240, 267},
 		{"s->t", 269, 260, 269},
 	} {
 		lv := lgraphtest.Level(t, "m:diamond", "a", "a->m", tc.st)
@@ -653,7 +655,8 @@ func TestRoute_ASideColumnSlidesOntoTheStopBesideIt(t *testing.T) {
 // s->t beside the run, as in
 // TestRoute_ADummyRunMovesOntoASideColumnOnlyWhereItIsFree, at 267 it gives
 // way and the run moves, at 269 the run moves without it, and the control:
-// ending on diamond t, at 267, s->t holds the run off the column.
+// ending on diamond t, at 267, s->t holds the run off the column, and
+// run_moved_off logs the run moving off it instead, onto a's port.
 func TestRoute_LogsTheSlidesAndThePulls(t *testing.T) {
 	g, err := lgraph.Build(lgraphtest.Level(t, "m:diamond->a", "m->b"), []int{0, 3, 1}, nil, 8)
 	require.NoError(t, err)
@@ -693,7 +696,11 @@ func TestRoute_LogsTheSlidesAndThePulls(t *testing.T) {
 	assert.Empty(t, named(t, buf, "column_slid"))
 	assert.Equal(t, run("s->t#0"), named(t, pulled("s->t", 267), "run_pulled"), "s->t gives way, and the run moves")
 	assert.Equal(t, run(""), named(t, pulled("s->t", 269), "run_pulled"), "clear of s->t, the run moves")
-	assert.Empty(t, named(t, pulled("s->t:diamond", 267), "run_pulled"), "the control: s->t holds the run")
+	buf = pulled("s->t:diamond", 267)
+	assert.Empty(t, named(t, buf, "run_pulled"), "the control: s->t holds the run")
+	assert.Equal(t, []map[string]any{rec("run_moved_off", map[string]any{"edge": "a->m#0", "end": "head", "stops": 2.0, "from": 259.0, "to": 240.0, "column": 260.0})},
+		named(t, buf, "run_moved_off"), "and the run moves off the column")
+	assert.Empty(t, named(t, pulled("s->t", 267), "run_moved_off"), "a run pulled moves off nowhere")
 }
 
 func TestSimplify_LeavesNoRepeatedPoint(t *testing.T) {
@@ -769,8 +776,7 @@ func TestRoute_AMovedStopFreesItsOldX(t *testing.T) {
 }
 
 // TestRoute_AHeldDummyRunMeetsItsSideColumnWithoutAStep pins S8's stops: a
-// held dummy run and the side column it meets line up where the wire that
-// holds the run off can give way, so that they leave no interior segment
+// held dummy run and the side column it meets leave no interior segment
 // under Q2's 12 px floor. The level of
 // TestRoute_ADummyRunMovesOntoASideColumnOnlyWhereItIsFree: a->m, reversed,
 // runs through two dummies at 259 toward diamond m's side column at 260,
@@ -778,61 +784,88 @@ func TestRoute_AMovedStopFreesItsOldX(t *testing.T) {
 // s->t on 267 in the run's channels may move to 268, InLaneGap from the
 // column: they move, s->t runs straight there, and the run moves onto the
 // column, so a->m takes no 1 px step: it jogs once, in the channel above
-// a. The control: with s->t at 269 a->m runs straight on the column, a's
-// port sliding under it (TestRoute_ABackEdgeRunsOnItsPinnedSideColumn).
-// Both run under DOWN and RIGHT. In the text profile, where every shape is
-// a box, the back edge leaves rect m's right face, its column Reach out at
-// 17.5, the run a cell inside it; s->t's two dummies and its in-port, a
-// cell and a half from the column (InLaneGap 2), move half a cell out, its
-// first jog taking them along, and the run moves onto the column, where it
-// would step a single column, under 12 px in the art; n keeps m's column
-// from giving way itself. The text control: s->t two cells off.
+// a. When t is a diamond, whose in-vertex never moves, s->t cannot give
+// way, and the run moves off the column instead, onto a's port 20 px from
+// it, since the x 12 px off would lie 8 px from that port. When u->w
+// beside a's port holds that x too, the run may not move off, and the 1 px
+// step stays. The control: with s->t at 269 a->m runs
+// straight on the column, a's port sliding under it
+// (TestRoute_ABackEdgeRunsOnItsPinnedSideColumn). Every screen case runs
+// under DOWN and RIGHT. In the text profile, where every shape is a box,
+// the back edge leaves rect m's right face, its column Reach out at 17.5,
+// the run a cell inside it; s->t's two dummies and its in-port, a cell and
+// a half from the column (InLaneGap 2), move half a cell out, its first jog
+// taking them along, and the run moves onto the column, where it would
+// step a single column, under 12 px in the art; n keeps m's column from
+// giving way itself. When t is too narrow for its port to slide, the run
+// moves off two cells from the column, the node clearance, a jog the art
+// draws 16 px long. The text control: s->t two cells off.
 func TestRoute_AHeldDummyRunMeetsItsSideColumnWithoutAStep(t *testing.T) {
 	right := screen
 	right.Dir = model.Right
 	for _, o := range []Options{screen, right} {
 		for _, tc := range []struct {
-			name string
-			s, t float64 // s->t's x before and after
-			am   []model.Point
+			name   string
+			st     string
+			s, d   float64 // s's x, and s->t's dummies' and t's
+			beside bool    // u->w beside a's port, in the run's rows
+			am     []model.Point
+			sto    float64 // where s->t's dummies and t's port end
+			stops  int     // s->t's route points
 		}{
-			{"control", 269, 269, pts(260, 160, 260, 20, 240, 20)},
-			{"held", 267, 268, pts(240, 168, 240, 144, 260, 144, 260, 20, 240, 20)},
+			{"control", "s->t", 269, 269, false, pts(260, 160, 260, 20, 240, 20), 269, 2},
+			{"held", "s->t", 267, 267, false, pts(240, 168, 240, 144, 260, 144, 260, 20, 240, 20), 268, 2},
+			{"t a diamond", "s->t:diamond", 267, 267, false, pts(240, 168, 240, 64, 260, 64, 260, 20, 240, 20), 267, 2},
+			{"t a diamond, u->w beside a's port", "s->t:diamond", 267, 267, true,
+				pts(240, 256, 240, 232, 259, 232, 259, 64, 260, 64, 260, 20, 240, 20), 267, 2},
 		} {
 			t.Run(fmt.Sprintf("%s, %v", tc.name, o.Dir), func(t *testing.T) {
-				lv := lgraphtest.Level(t, "m:diamond", "a", "a->m", "s->t")
-				lv.Nodes[2].W, lv.Nodes[3].W = 8, 8 // s, t
-				// layers: m and s 0, a and t 3; a->m reversed, through two dummies
-				g, err := lgraph.Build(lv, []int{0, 3, 0, 3}, []bool{true, false}, 8)
-				require.NoError(t, err)
-				_, route := twice(t, g, o, map[string]float64{
+				specs, ranks, reversed := []string{"m:diamond", "a", "a->m", tc.st}, []int{0, 3, 0, 3}, []bool{true, false}
+				xs := map[string]float64{
 					"m": 200, "a->m#0@1": 259, "a->m#0@2": 259, "a": 240,
-					"s": tc.s, "s->t#0@1": tc.s, "s->t#0@2": tc.s, "t": tc.s})
+					"s": tc.s, "s->t#0@1": tc.d, "s->t#0@2": tc.d, "t": tc.d}
+				if tc.beside {
+					specs, ranks, reversed = append(specs, "u->w"), append(ranks, 1, 2), append(reversed, false)
+					xs["u"], xs["w"] = 235, 235
+				}
+				lv := lgraphtest.Level(t, specs...)
+				for i := 2; i < len(lv.Nodes); i++ {
+					lv.Nodes[i].W = 8 // s, t, u, w
+				}
+				// layers: m and s 0, a and t 3, u 1 and w 2; a->m reversed, through two dummies
+				g, err := lgraph.Build(lv, ranks, reversed, 8)
+				require.NoError(t, err)
+				_, route := twice(t, g, o, xs)
 				am := route("a->m#0")
 				for i := 1; i+2 < len(am); i++ {
-					assert.GreaterOrEqual(t, math.Hypot(am[i+1].X-am[i].X, am[i+1].Y-am[i].Y), 12-1e-6, "a->m's segment %d: %v", i, am)
+					if !tc.beside {
+						assert.GreaterOrEqual(t, math.Hypot(am[i+1].X-am[i].X, am[i+1].Y-am[i].Y), 12-1e-6, "a->m's segment %d: %v", i, am)
+					}
 				}
 				assertRoute(t, tc.am, am)
 				st := route("s->t#0")
-				require.Len(t, st, 2, "s->t runs straight: %v", st)
-				assert.Equal(t, tc.t, st[0].X, "s->t: %v", st)
+				require.Len(t, st, tc.stops, "s->t: %v", st)
+				assert.Equal(t, tc.sto, st[len(st)-1].X, "s->t ends on t: %v", st)
+				assert.Equal(t, tc.sto, st[len(st)-2].X, "on that x from its last jog: %v", st)
 			})
 		}
 	}
 	for _, tc := range []struct {
 		name string
 		s, t float64 // s->t's dummies and in-port, before and after
+		tw   float64 // t's width
 		am   []model.Point
 	}{
-		{"in text_control", 20, 20, pts(10.5, 14, 10.5, 12, 17.5, 12, 17.5, 1.5, 14, 1.5)},
-		{"in text", 19, 19.5, pts(10.5, 14, 10.5, 12, 17.5, 12, 17.5, 1.5, 14, 1.5)},
+		{"in text_control", 20, 20, 8, pts(10.5, 14, 10.5, 12, 17.5, 12, 17.5, 1.5, 14, 1.5)},
+		{"in text", 19, 19.5, 8, pts(10.5, 14, 10.5, 12, 17.5, 12, 17.5, 1.5, 14, 1.5)},
+		{"in text, t too narrow to slide", 19, 19, 2, pts(10.5, 15, 10.5, 13, 15.5, 13, 15.5, 5, 17.5, 5, 17.5, 1.5, 14, 1.5)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lv := lgraphtest.Level(t, "m", "a", "a->m", "s->t", "n")
 			for i := range lv.Nodes {
 				lv.Nodes[i].W, lv.Nodes[i].H = 8, 3
 			}
-			lv.Nodes[4].W = 4 // n
+			lv.Nodes[4].W, lv.Nodes[3].W = 4, tc.tw // n, t
 			// layers: m, s and n 0, a and t 3; a->m reversed, through two dummies
 			g, err := lgraph.Build(lv, []int{0, 3, 0, 3, 0}, []bool{true, false}, 1)
 			require.NoError(t, err)

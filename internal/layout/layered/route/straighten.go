@@ -255,7 +255,12 @@ func (r *router) slideEnds(ctx context.Context) {
 				continue
 			}
 			from := stops[j]
-			if n, room := r.pullRun(w, e, i, j); n > 0 {
+			switch n, room, off := r.pullRun(w, e, i, j); {
+			case n > 0 && off:
+				layoutdbg.Decision(ctx, "run_moved_off",
+					"phase", "route", "module", "diago", "spec_ref", "S8",
+					"edge", g.Level.Edges[e].ID, "end", endName(which), "stops", n, "from", from, "to", stops[j], "column", stops[i])
+			case n > 0:
 				gave := ""
 				if room >= 0 {
 					gave = g.Level.Edges[room].ID
@@ -272,9 +277,11 @@ func (r *router) slideEnds(ctx context.Context) {
 // stop j, next to end stop i, and holds one x onto stop i's x, when the
 // stop past the run lies more than Span from it and each stop of the run
 // is free to move there, or is once the one wire that holds it off gives
-// way (giveRoom) (S8, Stops). It returns how many stops moved and the edge
-// that gave way, -1 for none.
-func (r *router) pullRun(w wire, e, i, j int) (moved, room int) {
+// way (giveRoom) (S8, Stops). A run held off where no wire gives way moves
+// off the column instead, where it may (moveOff). It returns how many
+// stops moved, the edge that gave way (-1 for none), and whether the run
+// moved off.
+func (r *router) pullRun(w wire, e, i, j int) (moved, room int, off bool) {
 	stops, last := w.stops, len(w.stops)-1
 	step := 1
 	if j < i {
@@ -286,14 +293,17 @@ func (r *router) pullRun(w wire, e, i, j int) (moved, room int) {
 	}
 	x := stops[i]
 	if k == j || math.Abs(stops[k]-x) <= r.o.Span {
-		return 0, -1
+		return 0, -1, false
 	}
 	room = -1
 	for m := j; m != k; m += step {
 		if !r.free(w, m, x, e) {
 			var ok bool
 			if room, ok = r.giveRoom(w, e, j, k, step, x); !ok {
-				return 0, -1
+				if r.moveOff(w, e, j, k, step, x) {
+					return (k - j) * step, -1, true
+				}
+				return 0, -1, false
 			}
 			break
 		}
@@ -302,7 +312,51 @@ func (r *router) pullRun(w wire, e, i, j int) (moved, room int) {
 		stops[m] = x
 		r.hold(e, m, x)
 	}
-	return (k - j) * step, room
+	return (k - j) * step, room, false
+}
+
+// jogFloor is Q2's floor in the router's units: an interior segment
+// shorter than it is a micro-jog. It is the node clearance, as for S9's
+// flat Z: 12 px on screen, and in the text profile a whole number of
+// cells (two across the flow under DOWN and UP, one row under RIGHT and
+// LEFT) the art draws 16 px long.
+func (r *router) jogFloor() float64 { return r.o.Clearance }
+
+// moveOff moves the run of dummy stops j up to k (k excluded, in direction
+// step) of edge e's wire w off the side column x it meets, away from it,
+// where the run is held off the column and no wire gives way (pullRun;
+// S8, Stops) and its jog is shorter than Q2's floor (jogFloor): onto the x
+// that floor off the column, or onto the stop past the run where that lies
+// beyond the column on the run's side less than the floor past that x, so
+// that the jog there is none or at least the floor, when each stop of the
+// run may move there (free) and keeps its row clear there as a back
+// edge's dummy on its column does (dummyRoom). It reports whether the run
+// moved; nothing moves where one may not, nor where the stop past the run
+// lies within the floor of the column on the run's side.
+func (r *router) moveOff(w wire, e, j, k, step int, x float64) bool {
+	stops, floor := w.stops, r.jogFloor()
+	off := stops[j] - x
+	if math.Abs(off) >= floor-noise {
+		return false
+	}
+	to := x + math.Copysign(floor, off)
+	if past := stops[k]; (past-x)*off > 0 && math.Abs(past-to) < floor {
+		if math.Abs(past-x) < floor {
+			return false
+		}
+		to = past
+	}
+	chain := r.g.Chains[e]
+	for m := j; m != k; m += step {
+		if !r.free(w, m, to, e) || !r.dummyRoom(chain[m], to) {
+			return false
+		}
+	}
+	for m := j; m != k; m += step {
+		stops[m] = to
+		r.hold(e, m, to)
+	}
+	return true
 }
 
 // giveRoom makes room on x, a side column, for the held run of dummy stops
