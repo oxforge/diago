@@ -11,6 +11,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/lgraph/lgraphtest"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -470,31 +471,6 @@ func TestPlace_ABlockedSecondaryGetsRoom(t *testing.T) {
 	assert.ElementsMatch(t, []string{"a->b#0", "b->ok#0"}, forcedEdges(got), "both primaries forced and realized")
 }
 
-// TestPlace_AnUnforcedPrimaryIsForcedForItsBlockedSecondary pins S7's
-// room beside a primary that nothing forces: n0's primary, n0->n3, ends on
-// n0's axis on the baseline, and its secondary's port, n4's first in-port
-// (n4's center less 20), lies beyond n0's right column, where n1, above n4
-// in n0's row, blocks the column's way out. Found blocked so, the primary
-// is forced where it lies (round 0), so that a forcing holds it, and the
-// next round gives n0->n4 its room: n1 keeps the node clearance (12)
-// beyond the port, and n3 stays under n0.
-func TestPlace_AnUnforcedPrimaryIsForcedForItsBlockedSecondary(t *testing.T) {
-	widths := map[string]float64{"n0": 120}
-	specs := []string{"n0:diamond", "n0->n3", "n0->n4", "n1->n4", "n2->n4", "n3->n5"}
-	_, x := placed1(t, screen, widths, specs...)
-	assert.InDelta(t, x("n0"), x("n3"), 1e-9, "n0's main line")
-	assert.InDelta(t, 40+12, x("n1")-(x("n4")-20), 1e-9, "n1 the node clearance beyond n0->n4's port")
-	_, got := decisions(t, screen, widths, specs...)
-	assert.Equal(t, []string{"secondary_room n0 n0->n4#0 n1 1"}, primaryChanges(t, got))
-	var forced []string
-	for _, d := range got {
-		if d["decision"] == "side_exit_forced" {
-			forced = append(forced, fmt.Sprint(d["edge"], " ", d["round"], " ", d["primary"]))
-		}
-	}
-	assert.Equal(t, []string{"n0->n3#0 0 true"}, forced, "the primary forced in the round that found its secondary blocked")
-}
-
 // gaveWay is the fixture of a room that gives way to a forcing: n1's and
 // n2's "no" branches share their target, n4, in the row below, and n1
 // stands in n2's row between n2 and n4's port.
@@ -716,15 +692,38 @@ func TestPlace_ARoundChangesEveryBlockedDiamondAtOnce(t *testing.T) {
 	assert.Equal(t, []string{"secondary_room b b->eb#0 ea 1", "secondary_room d d->ed#0 ec 1"}, primaryChanges(t, got))
 	assert.Equal(t, float64(0), restarts(t, got), "rooms take no restart")
 
-	undone := slices.Clone(gaveWay)
+	// gaveWay and its copy, each in the order S6 gives gaveWay alone (S6
+	// orders the copy beside the original otherwise)
 	copied := strings.NewReplacer("n0", "m0", "n1", "m1", "n2", "m2", "n3", "m3", "n4", "m4", "n6", "m6", "n7", "m7", "n8", "m8")
+	undone := slices.Clone(gaveWay)
 	for _, spec := range gaveWay {
 		undone = append(undone, copied.Replace(spec))
 	}
-	_, x = placed1(t, screen, nil, undone...)
-	assert.InDelta(t, x("n2"), x("n6"), 1e-9, "the main line under n2")
-	assert.InDelta(t, x("m2"), x("m6"), 1e-9, "the main line under m2")
-	_, got = decisions(t, screen, nil, undone...)
+	lv := level(t, nil, undone...)
+	rank := map[string]int{"0": 0, "1": 0, "2": 0, "3": 1, "4": 1, "6": 1, "7": 2, "8": 2}
+	ls := make([]int, len(lv.Nodes))
+	for i, n := range lv.Nodes {
+		ls[i] = rank[n.ID[1:]]
+	}
+	g, err := lgraph.Build(lv, ls, make([]bool, len(lv.Edges)), 8)
+	require.NoError(t, err)
+	for l, ids := range [][]string{{"n0", "n1", "n2", "m0", "m1", "m2"}, {"n4", "n3", "n6", "m4", "m3", "m6"}, {"n7", "n8", "m7", "m8"}} {
+		g.Layers[l] = g.Layers[l][:0]
+		for _, id := range ids {
+			g.Layers[l] = append(g.Layers[l], vertexOf(t, g, id))
+		}
+	}
+	ctx, buf := layoutdbgtest.Capture()
+	xs := Place(ctx, g, screen)
+	at := func(id string) float64 { return xs[vertexOf(t, g, id)] }
+	assert.InDelta(t, at("n2"), at("n6"), 1e-9, "the main line under n2")
+	assert.InDelta(t, at("m2"), at("m6"), 1e-9, "the main line under m2")
+	got = nil
+	for _, e := range layoutdbgtest.Records(t, buf) {
+		if e["phase"] == "place" {
+			got = append(got, e)
+		}
+	}
 	var changes []string
 	for _, c := range primaryChanges(t, got) {
 		if !strings.HasPrefix(c, "secondary_room") {
@@ -733,7 +732,7 @@ func TestPlace_ARoundChangesEveryBlockedDiamondAtOnce(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"primary_denied n2 n2->n4#0 2", "primary_denied m2 m2->m4#0 2",
-		"primary_restored n2 n2->n4#0 2", "primary_restored m2 m2->m4#0 2",
+		"primary_restored n2 n2->n4#0 3", "primary_restored m2 m2->m4#0 3",
 	}, changes)
 	assert.Equal(t, float64(2), restarts(t, got), "both denials in one restart, both give-backs in another")
 }

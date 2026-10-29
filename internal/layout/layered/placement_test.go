@@ -284,12 +284,7 @@ func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
 // whose secondary a node of the diamond's row blocks, in every direction:
 // the primary runs straight on from the flow-axis vertex and the
 // secondary leaves a side vertex as an L, where it jogged before its next
-// node (five points). Unforced: n0's primary, n0->n3, already ends on n0's
-// axis, so that nothing forces it, and n1, straight above n4 in n0's row,
-// blocks the column of n0->n4, which ends at n4's first in-port. Found
-// blocked so, the primary is forced where it lies, and in the next round
-// n0->n4 gets its room past n1, whose wire into n4 then takes the jog.
-// Undone: n3, in n1's row, blocks the column of n1's secondary, n1->n5,
+// node (five points). Undone: n3, in n1's row, blocks the column of n1's secondary, n1->n5,
 // and n2's forced exit puts n3 beside n2's other branch, whose chain runs
 // straight into n5: aligned, that chain would hold n3 and n5 in one block
 // whose offsets break n1->n5's room, the room would not hold, and n1's
@@ -297,7 +292,6 @@ func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
 // open, the room holds, and n2->n5 takes the jog.
 func TestLayout_ABlockedSecondaryRoutesAsAnL(t *testing.T) {
 	for _, c := range []struct{ name, file, diamond, primary, secondary string }{
-		{"unforced", "testdata/a-secondary-blocked-beside-an-unforced-primary.json", "n0", "n0->n3#0", "n0->n4#0"},
 		{"undone", "testdata/a-room-beside-a-diamonds-straight-wire.json", "n1", "n1->n4#0", "n1->n5#0"},
 	} {
 		raw, err := os.ReadFile(c.file)

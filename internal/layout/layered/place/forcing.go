@@ -211,8 +211,7 @@ type exitJudge struct {
 // replay (Options.Side): the recorded side vertex, the bottom for the
 // others. A diamond with two exits of which exactly one leads on takes
 // them by the primary clause instead (primary): the primary on the
-// bottom, forced straight under it while its port lies off the axis (or,
-// on the axis, once its secondary is found blocked, judgeSecondary), and
+// bottom, forced straight under it while its port lies off the axis, and
 // the other, its secondary, on the side its port lies of the primary's,
 // its sides judged only in a round after the primary's forcing. A diamond
 // with a counter-flow end, judged in the second pass only, takes no
@@ -349,10 +348,7 @@ func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool 
 // does, the router moves the column out over the port, and the column
 // keeps the row clear in packing too (clearBeyond). The secondary
 // gets a room, or costs its diamond the primary, only while a forcing
-// holds primary prim and the diamond has not given it back (clauseHeld):
-// a primary that nothing forces, its port already on the axis, is forced
-// where it lies once its secondary is found blocked, and the next round
-// judges the secondary beside it.
+// holds primary prim and the diamond has not given it back (clauseHeld).
 // With prim realized, every blocking node keeps the node clearance beyond
 // the port, counted from its box plus its reach on its side facing the
 // port as blocking counts it, which act 2 holds from the next rerun on,
@@ -375,13 +371,6 @@ func (j *exitJudge) judgeSecondary(v int, sign float64, prim, sec int) {
 	blocking := j.blocking(v, sign, ex[sec].Toward)
 	if len(blocking) == 0 {
 		j.clearBeyond(v, sign, e, next, facing)
-		return
-	}
-	if prim >= 0 && !j.straight[v] && p.clause[v] == primaryHeld {
-		// a primary already on the axis, which nothing forces: forced now,
-		// so that a forcing holds it while its secondary gets its room or
-		// its denial, judged in the next round
-		j.forced = append(j.forced, forcedExit{edge: ex[prim].Edge, round: j.round, primary: true})
 		return
 	}
 	clauseHeld := prim >= 0 && j.straight[v] && p.clause[v] == primaryHeld
