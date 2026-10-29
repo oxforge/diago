@@ -655,7 +655,14 @@ func TestLayout_TheRailClauseCountsASelfLoopOnTheRail(t *testing.T) {
 // dummy's column and turn into its target: three bends. The face link
 // moves the dummy onto the port once act 2 is done (logged as moved), and
 // the back edge runs from the face straight on to its target's row: one
-// bend, as under RIGHT and LEFT, where act 1 already puts the dummy there.
+// bend. Under RIGHT and LEFT act 1 leaves the dummy within Span of the
+// port: the face link moves log->parse's the rest of the way, and holds
+// edit->draft's, the decision beside it in its layer, where the router
+// slides the port onto the dummy's column instead (S8, Stops); one bend
+// either way. In the text profile, under DOWN and UP, the back edge takes
+// one bend too, its dummy within a cell of the port; under RIGHT and LEFT
+// its end on its target stays on a face there, with no side to attach at,
+// so it has no face link.
 func TestLayout_BackEdgeRunsStraightFromItsFace(t *testing.T) {
 	for _, c := range []struct{ file, edge, from string }{
 		{"testdata/back-edge-from-a-branch.json", "edit->draft#0", "edit"},
@@ -665,31 +672,41 @@ func TestLayout_BackEdgeRunsStraightFromItsFace(t *testing.T) {
 		require.NoError(t, err)
 		g, err := schema.ParseFlow(raw)
 		require.NoError(t, err)
-		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
-			t.Run(strings.TrimSuffix(strings.TrimPrefix(c.file, "testdata/"), ".json")+"_"+dir.String(), func(t *testing.T) {
-				pg, recs := layLogged(t, *g, dir, false)
-				back := edge(t, pg, c.edge).Points
-				require.Len(t, back, 3, "%s takes one bend: %v", c.edge, back)
-				n := positioned(t, pg, c.from)
-				extent := n.Height
-				if dir == model.Right || dir == model.Left {
-					extent = n.Width
+		for _, text := range []bool{false, true} {
+			for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+				sideways := dir == model.Right || dir == model.Left
+				if text && sideways {
+					continue // no face link: the end on the target stays on a face
 				}
-				assert.InDelta(t, along(center(n), dir)-extent/2, along(back[0], dir), 1e-6, "%s leaves %s's in-face", c.edge, c.from)
-				_, a0 := flowAxis(back[0], dir)
-				_, a1 := flowAxis(back[1], dir)
-				assert.InDelta(t, a0, a1, 1e-6, "%s runs from its port along the flow: %v", c.edge, back)
-				if dir == model.Right || dir == model.Left {
-					return
+				name := strings.TrimSuffix(strings.TrimPrefix(c.file, "testdata/"), ".json") + "_" + dir.String()
+				if text {
+					name += "_text"
 				}
-				moved := false
-				for _, r := range recs {
-					if r["decision"] == "face_linked" && r["edge"] == c.edge {
-						moved = r["moved"] == true
+				t.Run(name, func(t *testing.T) {
+					pg, recs := layLogged(t, *g, dir, text)
+					back := edge(t, pg, c.edge).Points
+					require.Len(t, back, 3, "%s takes one bend: %v", c.edge, back)
+					n := positioned(t, pg, c.from)
+					extent := n.Height
+					if sideways {
+						extent = n.Width
 					}
-				}
-				assert.True(t, moved, "the face link moves %s's dummy onto its port", c.edge)
-			})
+					assert.InDelta(t, along(center(n), dir)-extent/2, along(back[0], dir), 1e-6, "%s leaves %s's in-face", c.edge, c.from)
+					_, a0 := flowAxis(back[0], dir)
+					_, a1 := flowAxis(back[1], dir)
+					assert.InDelta(t, a0, a1, 1e-6, "%s runs from its port along the flow: %v", c.edge, back)
+					if sideways || text {
+						return
+					}
+					moved := false
+					for _, r := range recs {
+						if r["decision"] == "face_linked" && r["edge"] == c.edge {
+							moved = r["moved"] == true
+						}
+					}
+					assert.True(t, moved, "the face link moves %s's dummy onto its port", c.edge)
+				})
+			}
 		}
 	}
 }

@@ -151,3 +151,81 @@ func TestPlace_AFaceLinkMovesOnlyDummiesOnOneX(t *testing.T) {
 	assert.Equal(t, false, recs[0]["moved"])
 	assert.Equal(t, "", recs[0]["blocking"])
 }
+
+// TestPlace_AFaceLinkMovesARunOfDummiesAsOne pins S7's face links on a
+// back edge with two dummies, d->a, whose run lies over d's port, beside b
+// in its first layer and c in its second. Moved off the port together by
+// hand, on one x, they move back as one, logged as moved. With c too close
+// to the second dummy for its minimum separation, while b leaves the first
+// room, neither moves, and the record names c.
+func TestPlace_AFaceLinkMovesARunOfDummiesAsOne(t *testing.T) {
+	g, o, chain := faceFixture(t, map[string]float64{"d": 400}, "a->b", "b->c", "c->d", "d->a")
+	require.Len(t, chain, 4, "a back edge with two dummies")
+	p := newPlacer(g, o)
+	x := Place(context.Background(), g, o)
+	d1, d2 := chain[1], chain[2]
+	require.InDelta(t, x[d1], x[d2], 1e-9, "the dummies lie on one x")
+
+	// each dummy's neighbor in its layer, and the side away from it
+	neighbor := func(d int) (int, float64) {
+		layer := g.Layers[g.Vertices[d].Layer]
+		require.Len(t, layer, 2, "dummy %s shares its layer with one node", g.Vertices[d].ID)
+		i := slices.Index(layer, d)
+		if i == 0 {
+			return layer[1], -1
+		}
+		return layer[0], 1
+	}
+	b, away := neighbor(d1)
+	c, away2 := neighbor(d2)
+	require.Equal(t, "b", g.Vertices[b].ID)
+	require.Equal(t, "c", g.Vertices[c].ID)
+	require.Equal(t, away, away2, "b and c lie on one side of the run")
+
+	t.Run("moves back", func(t *testing.T) {
+		off := slices.Clone(x)
+		off[d1] += away * 30
+		off[d2] += away * 30
+		ctx, buf := layoutdbgtest.Capture()
+		p.faceLinks(ctx, off)
+		for v := range x {
+			assert.InDelta(t, x[v], off[v], 1e-9, "vertex %s", g.Vertices[v].ID)
+		}
+		recs := faceLinked(t, layoutdbgtest.Records(t, buf))
+		require.Len(t, recs, 1)
+		assert.Equal(t, true, recs[0]["aligned"])
+		assert.Equal(t, true, recs[0]["moved"])
+		assert.InDelta(t, -away*30, recs[0]["shift"], 1e-9)
+	})
+	t.Run("held in its second layer", func(t *testing.T) {
+		held := slices.Clone(x)
+		held[d1] += away * 30
+		held[d2] += away * 30
+		if away < 0 { // c right of the run
+			held[c] = x[d2] + p.sep(d2, c) - 10
+		} else {
+			held[c] = x[d2] - p.sep(c, d2) + 10
+		}
+		require.Equal(t, -1, p.holds(held, chain[1:2], layerIndex(g), -away*30), "b leaves the first dummy its room")
+		want := slices.Clone(held)
+		ctx, buf := layoutdbgtest.Capture()
+		p.faceLinks(ctx, held)
+		assert.Equal(t, want, held, "nothing moves")
+		recs := faceLinked(t, layoutdbgtest.Records(t, buf))
+		require.Len(t, recs, 1)
+		assert.Equal(t, true, recs[0]["aligned"])
+		assert.Equal(t, false, recs[0]["moved"])
+		assert.Equal(t, "c", recs[0]["blocking"])
+	})
+}
+
+// layerIndex is each vertex's place in its layer.
+func layerIndex(g *lgraph.Graph) []int {
+	out := make([]int, len(g.Vertices))
+	for _, layer := range g.Layers {
+		for i, v := range layer {
+			out[v] = i
+		}
+	}
+	return out
+}

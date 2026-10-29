@@ -202,7 +202,8 @@ func TestArrange_DeterministicPackedParts(t *testing.T) {
 // which its face link moves, and edit->draft beside two more back edges,
 // edit->start out of the same node and done->draft into the same one, whose
 // face links find one another's dummies in the way. It confirms both a
-// moved and a held face link (face_linked decisions) before checking that
+// moved face link and one a neighbor holds (face_linked decisions, the
+// held one naming its blocking vertex) before checking that
 // the layout repeats byte-identically, 50 times, under DOWN and RIGHT, in
 // both profiles.
 func TestLayout_DeterministicFaceLinks(t *testing.T) {
@@ -216,19 +217,25 @@ func TestLayout_DeterministicFaceLinks(t *testing.T) {
 	}
 	graphs[1].Edges = append(graphs[1].Edges,
 		model.Edge{ID: "edit->start#0", From: "edit", To: "start"}, model.Edge{ID: "done->draft#0", From: "done", To: "draft"})
-	moved := map[bool]int{}
+	moved, held := 0, 0
 	for _, g := range graphs {
 		ctx, buf := layoutdbgtest.Capture()
 		_, err := Layout(ctx, g, screen(), nil)
 		require.NoError(t, err)
 		for _, entry := range layoutdbgtest.Records(t, buf) {
-			if entry["decision"] == "face_linked" {
-				moved[entry["moved"] == true]++
+			if entry["decision"] != "face_linked" {
+				continue
+			}
+			if entry["moved"] == true {
+				moved++
+			}
+			if entry["blocking"] != "" {
+				held++
 			}
 		}
 	}
-	require.Positive(t, moved[true], "the fixtures must move a back edge's dummies")
-	require.Positive(t, moved[false], "and hold one")
+	require.Positive(t, moved, "the fixtures must move a back edge's dummies")
+	require.Positive(t, held, "and hold one, a neighbor in the way")
 	for _, g := range graphs {
 		for _, dir := range []model.Direction{model.Down, model.Right} {
 			for _, text := range []bool{false, true} {

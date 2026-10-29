@@ -28,7 +28,11 @@ import (
 
 // The random-graph probe: a dev tool, not a gate. It lays out random
 // graphs, of shapes no hand-written fixture covers, and counts their
-// contract violations.
+// contract violations. -probe.pinned makes at least half the nodes
+// circles or diamonds, which S7 pins on screen only: in the text profile
+// every shape is a box, so there the mode only reshapes the boxes.
+// -probe.decisions lays out flowcharts of its own, which -probe.pinned
+// leaves as they are.
 //
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -v
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.flat -probe.rule C9.1 -v
@@ -47,7 +51,7 @@ var (
 	probeCong      = flag.Bool("probe.congruent", false, "copy a group beside itself, fed by one new node (S12)")
 	probeFlatEdges = flag.Bool("probe.flatedges", false, "mark a random tenth of the edges flat (S9, Flat edges)")
 	probeDecisions = flag.Bool("probe.decisions", false, "lay out random flowcharts of decisions instead (S7, Side-exit forcing)")
-	probePinned    = flag.Bool("probe.pinned", false, "make at least half the nodes circles or diamonds, the nodes S7 pins")
+	probePinned    = flag.Bool("probe.pinned", false, "make at least half the nodes circles or diamonds, the nodes S7 pins on screen (in text every shape is a box; ignored with -probe.decisions)")
 	probeRule      = flag.String("probe.rule", "", "print every violation of this rule")
 	probeSeed      = flag.Int64("probe.seed", -1, "TestProbe_Dump: the graph to dump")
 	probeDir       = flag.String("probe.dir", "DOWN", "TestProbe_Dump: the direction")
@@ -251,11 +255,12 @@ func flatEdgesGraph(g model.Graph, seed int64) model.Graph {
 	return g
 }
 
-// pinnedGraph is g with at least half its nodes pinned (S7, C8): each node
-// becomes a circle or a diamond, at even odds, with probability 3/4; then,
-// while fewer than half are pinned, those g already pinned counted, the
-// next unpinned node in a random order becomes one too. Edges and groups
-// are unchanged.
+// pinnedGraph is g with at least half its nodes circles or diamonds, the
+// shapes S7 pins on screen (C8; in the text profile every shape is a box):
+// with probability 3/4 each node becomes one, a circle or a diamond at
+// even odds; then, while fewer than half the nodes are circles or diamonds
+// (those g has already counted), the next other node in a random order
+// becomes one too. Edges and groups are unchanged.
 func pinnedGraph(g model.Graph, seed int64) model.Graph {
 	rng := rand.New(rand.NewSource(seed + 1<<32)) // apart from randomGraph's and flatEdgesGraph's draws
 	shapes := []model.Shape{model.ShapeCircle, model.ShapeDiamond}

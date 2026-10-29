@@ -1010,7 +1010,7 @@ func TestPlace_APinnedLoopKeepsItsRoomOnItsSide(t *testing.T) {
 // forced and n lands exactly under the column. The control: without the
 // loop the column is m->n's alone, n's port has reached it, and nothing
 // is forced. In the second pass the replay's sides put the loop there
-// too.
+// too, and the control holds there as well.
 func TestPlace_AnExitBesideASelfLoopIsForcedOntoItsColumn(t *testing.T) {
 	widths := map[string]float64{"z": 80, "k": 160}
 	specs := []string{"m:diamond->k", "m->n:circle", "z->n", "m->m"}
@@ -1028,6 +1028,13 @@ func TestPlace_AnExitBesideASelfLoopIsForcedOntoItsColumn(t *testing.T) {
 	assert.Greater(t, x("n")-x("m"), 60+1.0, "without the loop: n beyond m's right column")
 	_, got = decisions(t, screen, widths, specs[:3]...)
 	assert.Empty(t, forcedEdges(got), "without the loop: nothing forced")
+
+	noLoop := second
+	noLoop.Side = second.Side[:3]
+	_, x = placed1(t, noLoop, widths, specs[:3]...)
+	assert.Greater(t, x("n")-x("m"), 60+1.0, "the second pass without the loop: n beyond m's right column")
+	_, got = decisions(t, noLoop, widths, specs[:3]...)
+	assert.Empty(t, forcedEdges(got), "the second pass without the loop: nothing forced")
 }
 
 // TestPlace_TheRailClauseFindsALoopWhereTheRouterPutsIt pins the side
