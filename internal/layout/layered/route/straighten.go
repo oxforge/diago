@@ -255,20 +255,26 @@ func (r *router) slideEnds(ctx context.Context) {
 				continue
 			}
 			from := stops[j]
-			if n := r.pullRun(w, e, i, j); n > 0 {
+			if n, room := r.pullRun(w, e, i, j); n > 0 {
+				gave := ""
+				if room >= 0 {
+					gave = g.Level.Edges[room].ID
+				}
 				layoutdbg.Decision(ctx, "run_pulled",
 					"phase", "route", "module", "diago", "spec_ref", "S8",
-					"edge", g.Level.Edges[e].ID, "end", endName(which), "stops", n, "from", from, "to", stops[i])
+					"edge", g.Level.Edges[e].ID, "end", endName(which), "stops", n, "from", from, "to", stops[i], "gave_way", gave)
 			}
 		}
 	}
 }
 
 // pullRun moves the run of dummy stops of edge e's wire w that starts at
-// stop j, next to end stop i, and holds one x onto stop i's x, when each
-// stop of the run is free to move there and the stop past the run lies
-// more than Span from it (S8, Stops). It returns how many stops moved.
-func (r *router) pullRun(w wire, e, i, j int) int {
+// stop j, next to end stop i, and holds one x onto stop i's x, when the
+// stop past the run lies more than Span from it and each stop of the run
+// is free to move there, or is once the one wire that holds it off gives
+// way (giveRoom) (S8, Stops). It returns how many stops moved and the edge
+// that gave way, -1 for none.
+func (r *router) pullRun(w wire, e, i, j int) (moved, room int) {
 	stops, last := w.stops, len(w.stops)-1
 	step := 1
 	if j < i {
@@ -276,17 +282,112 @@ func (r *router) pullRun(w wire, e, i, j int) int {
 	}
 	k := j
 	for k > 0 && k < last && stops[k] == stops[j] {
-		if !r.free(w, k, stops[i], e) {
-			return 0
-		}
 		k += step
 	}
-	if k == j || math.Abs(stops[k]-stops[i]) <= r.o.Span {
-		return 0
+	x := stops[i]
+	if k == j || math.Abs(stops[k]-x) <= r.o.Span {
+		return 0, -1
+	}
+	room = -1
+	for m := j; m != k; m += step {
+		if !r.free(w, m, x, e) {
+			var ok bool
+			if room, ok = r.giveRoom(w, e, j, k, step, x); !ok {
+				return 0, -1
+			}
+			break
+		}
 	}
 	for m := j; m != k; m += step {
-		stops[m] = stops[i]
-		r.hold(e, m, stops[i])
+		stops[m] = x
+		r.hold(e, m, x)
 	}
-	return (k - j) * step
+	return (k - j) * step, room
+}
+
+// giveRoom makes room on x, a side column, for the held run of dummy stops
+// j up to k (k excluded, in direction step) of edge e's wire w (pullRun;
+// S8, Stops): where no self-loop leg holds the run off x and only one
+// other edge's stops do, all on one x within InLaneGap of it but not on
+// it, every stop of that edge's wire on that x in the run's channels
+// moves to InLaneGap from x, on its side of x, each as it may: a dummy
+// stop where it is free to (free), a port where it slides (slides), a
+// side column where it shifts (shifts). No other stop of that wire may lie
+// on that x beside them, so that the wire gains no jog. It returns the
+// edge that gave way, and false, moving nothing, where none may.
+func (r *router) giveRoom(w wire, e, j, k, step int, x float64) (int, bool) {
+	var channels []int
+	for m := j; m != k; m += step {
+		if r.nearLoop(w.start+m, x) {
+			return -1, false
+		}
+		for _, c := range w.channels(m) {
+			if !slices.Contains(channels, c) {
+				channels = append(channels, c)
+			}
+		}
+	}
+	f, at := -1, 0.0
+	for _, c := range channels {
+		for _, cl := range r.claims[c] {
+			if cl.edge == e || math.Abs(cl.x-x) >= r.o.InLaneGap {
+				continue
+			}
+			if f >= 0 && (cl.edge != f || cl.x != at) {
+				return -1, false
+			}
+			f, at = cl.edge, cl.x
+		}
+	}
+	if f < 0 || at == x {
+		return -1, false
+	}
+	to := x + math.Copysign(r.o.InLaneGap, at-x)
+	wf := r.wires[f]
+	last := len(wf.stops) - 1
+	end := func(q int) (which int, ok bool) {
+		switch q {
+		case 0:
+			return ports.Head, true
+		case last:
+			return ports.Tail, true
+		}
+		return 0, false
+	}
+	var moving []int
+	for q, sx := range wf.stops {
+		if sx == at && slices.ContainsFunc(wf.channels(q), func(c int) bool { return slices.Contains(channels, c) }) {
+			moving = append(moving, q)
+		}
+	}
+	for _, q := range moving {
+		for _, n := range [2]int{q - 1, q + 1} {
+			if n >= 0 && n <= last && wf.stops[n] == at && !slices.Contains(moving, n) {
+				return -1, false
+			}
+		}
+		var ok bool
+		switch which, isEnd := end(q); {
+		case !isEnd:
+			ok = r.free(wf, q, to, f)
+		case r.attach[f][which] != nil:
+			ok = r.shifts(wf, f, q, which, to)
+		default:
+			ok = r.slides(wf, f, q, which, to)
+		}
+		if !ok {
+			return -1, false
+		}
+	}
+	for _, q := range moving {
+		wf.stops[q] = to
+		r.hold(f, q, to)
+		if which, isEnd := end(q); isEnd {
+			if a := r.attach[f][which]; a != nil {
+				a.vx = to
+				r.port[f][which] = to
+			}
+		}
+	}
+	return f, true
 }
