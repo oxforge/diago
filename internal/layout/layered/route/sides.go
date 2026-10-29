@@ -117,7 +117,9 @@ func (r *router) indexRails() {
 		}
 	}
 	for _, lj := range r.loopAt {
-		r.rails[lj.node][slot(lj.side)].loop = true
+		if lj.side != ports.Bottom {
+			r.rails[lj.node][slot(lj.side)].loop = true
+		}
 	}
 }
 
@@ -288,12 +290,13 @@ func (r *router) column(v int, side ports.Vertex, aim float64) float64 {
 // takes the clearance as computed, noise lets a vertex exactly at it,
 // where S7 solves a room to, keep the row clear. A node with self-loops
 // reaches as far out as its outermost loop leg: a node with faces that
-// far right of its right face (ports.LoopOut), a pinned node Reach beyond
-// the side vertex its loop leaves from (S8, one or both sides when it
-// loops both ways). At a pinned node, whose side attachments always
-// happen, and for a dummy's own column (dummyRoom), a dummy of the row is
-// a wire: the stub and the column keep InLaneGap from its column, not the
-// node clearance from its box.
+// far right of its right face (ports.LoopOut), a pinned node as far
+// beyond each side vertex as its loops' columns rise there (S8,
+// ports.Loops): Reach beside a side vertex a loop leaves, InLaneGap
+// farther for each loop that leaves its out-vertex. At a pinned node,
+// whose side attachments always happen, and for a dummy's own column
+// (dummyRoom), a dummy of the row is a wire: the stub and the column keep
+// InLaneGap from its column, not the node clearance from its box.
 func (r *router) blocked(v int, vx, vertex, slack float64) bool {
 	g := r.g
 	lo, hi := math.Min(vx, vertex), math.Max(vx, vertex)
@@ -308,12 +311,8 @@ func (r *router) blocked(v int, vx, vertex, slack float64) bool {
 		case wires && g.Dummy(o):
 			left, right = r.x[o]-r.o.InLaneGap, r.x[o]+r.o.InLaneGap
 		case r.pinned(o):
-			if r.loopWide[o][slot(ports.Right)] {
-				right += r.o.Reach
-			}
-			if r.loopWide[o][slot(ports.Left)] {
-				left -= r.o.Reach
-			}
+			right += r.loopReach[o][slot(ports.Right)]
+			left -= r.loopReach[o][slot(ports.Left)]
 		case !g.Dummy(o) && len(r.loops[o]) > 0:
 			right += ports.LoopOut(r.o.Reach, r.o.InLaneGap, 0, len(r.loops[o]), r.o.Text)
 		}

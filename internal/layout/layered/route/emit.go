@@ -104,19 +104,29 @@ func (r *router) faceLoop(v, j int) []model.Point {
 
 // vertexLoop is a self-loop on a diamond or circle (S8): it leaves its
 // side vertex, rises along the column Reach outside it into its lane in
-// the channel above the node, and runs across to enter the in-vertex.
+// the channel above the node, and runs across to enter the in-vertex. One
+// that leaves the out-vertex first runs down into its lane in the channel
+// below the node and across to its own column, a lane outside the first
+// loop's, and rises along that.
 func (r *router) vertexLoop(lj loopJog) []model.Point {
 	v := lj.node
-	_, top, _, _ := r.box(v)
-	y := r.laneY(r.g.Vertices[v].Layer-1, lj.lane)
+	_, top, _, h := r.box(v)
+	layer := r.g.Vertices[v].Layer
+	y := r.laneY(layer-1, lj.lane)
 	cx := r.x[v]
-	return []model.Point{
+	up := []model.Point{{X: lj.sx, Y: y}, {X: cx, Y: y}, {X: cx, Y: top}}
+	if lj.side == ports.Bottom {
+		below := r.laneY(layer, lj.below)
+		return append([]model.Point{
+			{X: cx, Y: top + h - r.inset(v, ports.FaceOut, 0)},
+			{X: cx, Y: below},
+			{X: lj.sx, Y: below},
+		}, up...)
+	}
+	return append([]model.Point{
 		{X: r.vertexX(v, lj.side), Y: r.midY(v)},
 		{X: lj.sx, Y: r.midY(v)},
-		{X: lj.sx, Y: y},
-		{X: cx, Y: y},
-		{X: cx, Y: top},
-	}
+	}, up...)
 }
 
 // Simplify drops repeated points and the middle point of three collinear

@@ -340,15 +340,11 @@ func (p *placer) reaches() [][2]float64 {
 			out[v][1] = ports.LoopOut(o.Reach, o.InLaneGap, 0, n, o.Text)
 			continue
 		}
-		// each loop takes a side vertex as the router picks it, from the
-		// sides the attachments and the loops before it hold
-		for range n {
-			k := 0
-			if ports.LoopSide(held[v][0], held[v][1]) == ports.Right {
-				k = 1
-			}
-			out[v][k] = max(out[v][k], o.Reach)
-			held[v][k] = true
+		// each loop's column rises beside a side vertex as the router picks
+		// it, from the sides the attachments hold
+		loops := ports.LoopReach(ports.Loops(held[v], n, o.Reach, o.InLaneGap))
+		for k := range loops {
+			out[v][k] = max(out[v][k], loops[k])
 		}
 	}
 	return out

@@ -390,22 +390,25 @@ func (r *router) rectSide(e, which int, ax float64, forced bool) ports.Vertex {
 	return side
 }
 
-// loopSides picks the side vertex of every self-loop on a diamond or
-// circle: the right one, unless another end holds it and the left one is
-// free (S8).
+// loopSides picks the vertex every self-loop on a diamond or circle
+// leaves from and the column it rises along (ports.Loops, S8): for the
+// first two a side vertex, the right one unless another end or a loop
+// before it holds it and the left one is free, and for every further one
+// the out-vertex, its column InLaneGap outside the first loop's.
 func (r *router) loopSides() {
 	for v, es := range r.loops {
 		if !r.pinned(v) {
 			continue
 		}
-		for _, e := range es {
-			side := ports.LoopSide(r.taken[v][0] != 0, r.taken[v][1] != 0)
-			if r.taken[v][slot(side)] == 0 {
-				r.taken[v][slot(side)] = e + 1
+		held := [2]bool{r.taken[v][0] != 0, r.taken[v][1] != 0}
+		for j, l := range ports.Loops(held, len(es), r.o.Reach, r.o.InLaneGap) {
+			e := es[j]
+			if l.At != ports.Bottom && r.taken[v][slot(l.At)] == 0 {
+				r.taken[v][slot(l.At)] = e + 1
 			}
-			r.loopWide[v][slot(side)] = true
-			vertex := r.vertexX(v, side)
-			r.loopAt = append(r.loopAt, loopJog{edge: e, node: v, side: side, sx: vertex + sign(side)*r.o.Reach})
+			k := slot(l.Rise)
+			r.loopReach[v][k] = max(r.loopReach[v][k], l.Out)
+			r.loopAt = append(r.loopAt, loopJog{edge: e, node: v, side: l.At, sx: r.vertexX(v, l.Rise) + sign(l.Rise)*l.Out})
 		}
 	}
 }

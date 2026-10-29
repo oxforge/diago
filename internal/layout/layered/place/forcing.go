@@ -310,11 +310,12 @@ func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, pr
 }
 
 // loopOn reports whether a self-loop of pinned vertex v leaves its side
-// vertex side, as the router picks the loops' side vertices once v's
-// exits hold the vertices sides puts them on, and in the second pass its
-// counter-flow ends the replayed ones (S8, Self-loops): each loop the
-// right one, unless an end or a loop before it holds it and the left one
-// is free.
+// vertex side, as the router picks the loops' vertices once v's exits
+// hold the vertices sides puts them on, and in the second pass its
+// counter-flow ends the replayed ones (S8, Self-loops; ports.Loops): each
+// of the first two loops the right one, unless an end or a loop before it
+// holds it and the left one is free, and every further one the
+// out-vertex.
 func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool {
 	if j.loops[v] == 0 {
 		return false
@@ -328,18 +329,7 @@ func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool 
 			held[1] = true
 		}
 	}
-	for range j.loops[v] {
-		at := ports.LoopSide(held[0], held[1])
-		if at == side {
-			return true
-		}
-		k := 0
-		if at == ports.Right {
-			k = 1
-		}
-		held[k] = true
-	}
-	return false
+	return slices.ContainsFunc(ports.Loops(held, j.loops[v], 0, 0), func(l ports.Loop) bool { return l.At == side })
 }
 
 // judgeSecondary judges secondary exit sec of diamond v, whose port has
@@ -484,12 +474,9 @@ func (j *exitJudge) reach(o int) [2]float64 {
 			out[k] = ports.Reach(p.o.Reach, p.o.Text) // the exit's column, at least Reach out (S8)
 		}
 	}
-	for range j.loops[o] {
-		k := 0
-		if ports.LoopSide(held[0], held[1]) == ports.Right {
-			k = 1
-		}
-		out[k], held[k] = max(out[k], p.o.Reach), true
+	loops := ports.LoopReach(ports.Loops(held, j.loops[o], p.o.Reach, p.o.InLaneGap))
+	for k := range out {
+		out[k] = max(out[k], loops[k])
 	}
 	return out
 }

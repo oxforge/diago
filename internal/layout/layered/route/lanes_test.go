@@ -42,7 +42,7 @@ func TestPack_SideBySideVerticalsTakeTheOtherOrder(t *testing.T) {
 		{edge: 0, from: 40, to: -20, toRail: -1, fromRail: -1, head: -1},  // leaves its lane down at -20
 		{edge: 1, from: -20, to: 100, toRail: -1, fromRail: -1, head: -1}, // reaches its lane from above at -20
 	}
-	assert.Equal(t, 2, r.pack(context.Background(), 0, jogs, nil))
+	assert.Equal(t, 2, r.pack(context.Background(), 0, jogs, nil, nil))
 	assert.Equal(t, 0, r.lanes[[2]int{1, 0}], "edge 1 above, though edge 0's column then crosses its run")
 	assert.Equal(t, 1, r.lanes[[2]int{0, 0}])
 }
@@ -64,7 +64,7 @@ func TestPack_ACycleReleasesACrossingBeforeSideBySideVerticals(t *testing.T) {
 		{edge: 2, from: 39.5, to: 34.5, toRail: -1, fromRail: -1, head: -1}, // c
 		{edge: 3, from: 32.5, to: 39.5, toRail: -1, fromRail: -1, head: -1}, // d, reaches its lane from above at 32.5
 	}
-	assert.Equal(t, 4, r.pack(context.Background(), 0, jogs, nil))
+	assert.Equal(t, 4, r.pack(context.Background(), 0, jogs, nil, nil))
 	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}], r.lanes[[2]int{3, 0}]}
 	assert.Equal(t, []int{0, 3, 1, 2}, lanes, "a, c, d, b from the top: b crosses c")
 }
@@ -84,7 +84,7 @@ func TestPack_ACycleReleasesACrossingBeforeTwoVerticalsSideBySide(t *testing.T) 
 		{edge: 1, from: 11, to: 3, toRail: -1, fromRail: -1, head: -1}, // b
 		{edge: 2, from: 4, to: 7, toRail: -1, fromRail: -1, head: -1},  // c
 	}
-	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs, nil))
+	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs, nil, nil))
 	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}]}
 	assert.Equal(t, []int{2, 1, 0}, lanes, "c, b, a from the top")
 }
@@ -102,7 +102,7 @@ func TestPack_BothOrdersSideBySideRuleOutTheOneOnOneColumn(t *testing.T) {
 		{edge: 0, from: 1.5, to: -4.5, toRail: -1, fromRail: -1, head: -1},
 		{edge: 1, from: -4.5, to: 0.5, toRail: -1, fromRail: -1, head: -1},
 	}
-	assert.Equal(t, 2, r.pack(context.Background(), 0, jogs, nil))
+	assert.Equal(t, 2, r.pack(context.Background(), 0, jogs, nil, nil))
 	assert.Equal(t, 0, r.lanes[[2]int{1, 0}], "edge 1 above")
 	assert.Equal(t, 1, r.lanes[[2]int{0, 0}])
 }
@@ -122,7 +122,7 @@ func TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn(t *testing.T) {
 		{edge: 1, from: 0, to: 10, toRail: -1, fromRail: -1, head: -1},  // q
 		{edge: 2, from: 11, to: 20, toRail: -1, fromRail: -1, head: -1}, // r
 	}
-	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs, nil))
+	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs, nil, nil))
 	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}]}
 	assert.Equal(t, []int{1, 0, 2}, lanes, "q, p, r from the top")
 }
@@ -172,7 +172,7 @@ func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 			}
 			r := &router{g: &lgraph.Graph{Level: lv}, o: tc.o, lanes: laneMap{}}
 			ctx, buf := layoutdbgtest.Capture()
-			r.pack(ctx, 0, tc.jogs, nil)
+			r.pack(ctx, 0, tc.jogs, nil, nil)
 			assert.Equal(t, tc.want, named(t, buf, "lane_cycle_released"))
 		})
 	}
@@ -194,12 +194,12 @@ func TestPack_AFanPairThatCannotAgreeIsReleased(t *testing.T) {
 	o.InLaneGap = 30
 	wires := []wire{{stops: []float64{100, 90}}, {stops: []float64{105, 200}}}
 	alone := &router{o: o, wires: wires, lanes: laneMap{}}
-	want := alone.pack(context.Background(), 0, jogs(), nil)
+	want := alone.pack(context.Background(), 0, jogs(), nil, nil)
 	require.Equal(t, 2, want, "unpaired, edge 1 above edge 0")
 
 	o.Fans = [][]int{{0, 1}}
 	r := &router{o: o, wires: wires, lanes: laneMap{}}
-	assert.Equal(t, want, r.pack(context.Background(), 0, jogs(), nil), "as many lanes as unpaired")
+	assert.Equal(t, want, r.pack(context.Background(), 0, jogs(), nil, nil), "as many lanes as unpaired")
 	used := make([]bool, want)
 	for _, e := range []int{0, 1} {
 		lane := r.lanes[[2]int{e, 0}]
@@ -240,13 +240,13 @@ func TestPack_AFanPairsItsSecondRankToo(t *testing.T) {
 		return out
 	}
 	alone := &router{o: screen, wires: wires, lanes: laneMap{}}
-	require.Equal(t, 3, alone.pack(context.Background(), 0, jogs(), nil))
+	require.Equal(t, 3, alone.pack(context.Background(), 0, jogs(), nil, nil))
 	require.Equal(t, []int{0, 2, 1, 0, 1}, lanes(alone), "unpaired, the second rank on two lanes")
 
 	o := screen
 	o.Fans = [][]int{{0, 1, 2, 3}}
 	r := &router{o: o, wires: wires, lanes: laneMap{}}
-	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs(), nil), "as many lanes")
+	assert.Equal(t, 3, r.pack(context.Background(), 0, jogs(), nil, nil), "as many lanes")
 	assert.Equal(t, []int{0, 2, 2, 0, 1}, lanes(r), "each rank on one lane")
 }
 
@@ -264,7 +264,7 @@ func TestPack_AFanPairsOnlyLoneJogsHeadingApart(t *testing.T) {
 		o := screen
 		o.Fans = [][]int{{0, 1}}
 		r := &router{o: o, wires: wires, lanes: laneMap{}}
-		return r.fanPairs(jogs, r.units(jogs, nil))
+		return r.fanPairs(jogs, r.units(jogs, nil, nil, false))
 	}
 	assert.Equal(t, [][2]int{{0, 1}}, pairs([]jog{
 		{edge: 0, from: 100, to: 0, toRail: -1, fromRail: -1, head: 0},

@@ -108,8 +108,10 @@ func TestPlace_ASelfLoopKeepsItsRoom(t *testing.T) {
 // TestPlace_NestedSelfLoopsKeepTheirRoom pins S7's separation: right of a
 // node with self-loops the gap is at least its outermost loop leg's
 // distance out plus the clearance. n loops nest on a node with faces, the
-// outermost Reach + (n - 1) InLaneGap out (S8); a diamond's loops share the
-// column Reach out.
+// outermost Reach + (n - 1) InLaneGap out (S8); a diamond's first two
+// loops take its side vertices, each with its column Reach out, and the
+// third, from its out-vertex, rises InLaneGap outside the first one's, on
+// its right.
 func TestPlace_NestedSelfLoopsKeepTheirRoom(t *testing.T) {
 	narrow := Options{Gap: 10, Span: 16, Reach: 20, Clearance: 12, InLaneGap: 8, Dir: model.Down}
 	// a and b are both x's parents, so they squeeze to their minimum
@@ -117,7 +119,7 @@ func TestPlace_NestedSelfLoopsKeepTheirRoom(t *testing.T) {
 	assert.InDelta(t, 80+20+2*8+12, x("b")-x("a"), 1e-6, "three nested loops right of a")
 
 	_, _, x = placed(t, narrow, nil, "a:diamond->a", "a->a", "a->a", "a->x", "b->x")
-	assert.InDelta(t, 80+20+12, x("b")-x("a"), 1e-6, "a diamond's loops run on one column")
+	assert.InDelta(t, 80+20+8+12, x("b")-x("a"), 1e-6, "a diamond's third loop rises a lane outside its first one")
 }
 
 // TestPlace_AVertexWithoutNeighborsRidesWithItsRow pins S7's act 1: a

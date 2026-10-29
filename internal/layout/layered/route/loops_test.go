@@ -114,6 +114,23 @@ func TestRoute_ASelfLoopOnADiamondRisesToTheInVertex(t *testing.T) {
 	assertRoute(t, pts(160, 20, 140, 20, 140, -24, 200, -24, 200, 0), route("m->m#0"))
 }
 
+// TestRoute_APinnedNodesThirdLoopLeavesItsOutVertex pins S8's self-loops
+// on a diamond: its first two loops take its side vertices, so the third
+// leaves the out-vertex beside m->a, runs down into the channel below the
+// row (a lane, half a channel's pad below it) and across to the column
+// InLaneGap outside the first loop's (268), rises along it into the
+// farthest lane above the row and enters the in-vertex. Above layer 0 the
+// lane nearest the row is the first: the first loop, whose column the
+// third's run passes over, takes it.
+func TestRoute_APinnedNodesThirdLoopLeavesItsOutVertex(t *testing.T) {
+	g := graph(t, nil, "m:diamond->m", "m->m", "m->m", "m->a")
+	_, route := routed(t, g, screen, map[string]float64{"m": 200, "a": 200})
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	assertRoute(t, pts(160, 20, 140, 20, 140, -32, 200, -32, 200, 0), route("m->m#1"))
+	assertRoute(t, pts(200, 40, 200, 64, 268, 64, 268, -40, 200, -40, 200, 0), route("m->m#2"))
+	assertRoute(t, pts(200, 40, 200, 88), route("m->a#0"))
+}
+
 func TestRoute_ABackEdgeTakesTheSideAwayFromASelfLoop(t *testing.T) {
 	g := graph(t, nil, "a->a", "a->b", "b->a")
 	// b sits right of a, but a's right face is its loop's: a one-hop back

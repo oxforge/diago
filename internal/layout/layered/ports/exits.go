@@ -127,12 +127,55 @@ func Heading(cx, band, x float64) Vertex {
 	return Bottom
 }
 
-// LoopSide is the side vertex the next self-loop on a diamond or circle
-// leaves from, given the side vertices other ends already hold (S8): the
-// right one, unless it is held and the left one is free.
-func LoopSide(leftHeld, rightHeld bool) Vertex {
-	if rightHeld && !leftHeld {
-		return Left
+// Loop is where a self-loop of a diamond or circle runs (S8, Self-loops):
+// the vertex it leaves, a side vertex or the out-vertex (Bottom), and the
+// side vertex its column rises beside, Out outside that vertex.
+type Loop struct {
+	At, Rise Vertex
+	Out      float64
+}
+
+// Loops places the n self-loops of a diamond or circle, in edge order,
+// given the side vertices other ends hold, left and right (S8,
+// Self-loops). The first two leave side vertices: each the right one,
+// unless an end or a loop before it holds it and the left one is free,
+// and rises beside it reach out. Every further one leaves the out-vertex
+// rather than share a side vertex with a loop, and rises beside the first
+// loop's side vertex, inLaneGap outside the loop column there and each
+// further one inLaneGap farther out, each on a column of its own.
+func Loops(held [2]bool, n int, reach, inLaneGap float64) []Loop {
+	first, second := Right, Right
+	switch {
+	case held[1] && !held[0]:
+		first = Left
+	case !held[0]:
+		second = Left
 	}
-	return Right
+	out := make([]Loop, n)
+	for j := range out {
+		switch j {
+		case 0:
+			out[j] = Loop{At: first, Rise: first, Out: reach}
+		case 1:
+			out[j] = Loop{At: second, Rise: second, Out: reach}
+		default:
+			out[j] = Loop{At: Bottom, Rise: first, Out: reach + float64(j-1)*inLaneGap}
+		}
+	}
+	return out
+}
+
+// LoopReach is how far outside its left and right side vertex the loops
+// ls of a diamond or circle run (Loops): the farthest column on each side,
+// 0 where none runs.
+func LoopReach(ls []Loop) [2]float64 {
+	var out [2]float64
+	for _, l := range ls {
+		k := 0
+		if l.Rise == Right {
+			k = 1
+		}
+		out[k] = max(out[k], l.Out)
+	}
+	return out
 }

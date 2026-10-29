@@ -152,6 +152,158 @@ func TestLayout_NestedSelfLoopsLegsAreAtLeast12px(t *testing.T) {
 	}
 }
 
+// TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn pins S8's
+// self-loops on a diamond or a circle, m, with three loops, on screen in
+// every direction: every loop ends on m's vertices, its in-end on the
+// in-vertex, and no two loops share a segment (a collinear overlap) but
+// their runs into the in-vertex, a rail (C9.1). The first two loops leave
+// the side vertices, and the third, with no side vertex left that no loop
+// leaves, the out-vertex, beside m's exits, rising on a column of its own.
+// m lies in the first layer, where the loops' upper runs stack above its
+// row, or in the last, where the third loop's lower run stacks below it;
+// or a back edge holds a side vertex of m, so that the first loop takes
+// the other one and the third rises beside that. The controls: m with two
+// loops and one exit, on its side vertices; a back edge that holds a side
+// vertex of m keeps it beside three loops, as beside one, the second loop
+// joining its rail; and in the text profile, where every shape is a box,
+// the three loops nest on m's right face, each on a column of its own.
+func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
+	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
+	// vertices are m's four vertices (C8): its in-vertex, its out-vertex
+	// and its two side vertices.
+	vertices := func(n model.PositionedNode, dir model.Direction) [4]model.Point {
+		rx, ry := n.Width/2, n.Height/2
+		if n.Shape == model.ShapeCircle {
+			rx = min(n.Width, n.Height) / 2
+			ry = rx
+		}
+		top, bottom := model.Point{X: n.X, Y: n.Y - ry}, model.Point{X: n.X, Y: n.Y + ry}
+		left, right := model.Point{X: n.X - rx, Y: n.Y}, model.Point{X: n.X + rx, Y: n.Y}
+		switch dir {
+		case model.Up:
+			return [4]model.Point{bottom, top, left, right}
+		case model.Right:
+			return [4]model.Point{left, right, top, bottom}
+		case model.Left:
+			return [4]model.Point{right, left, top, bottom}
+		}
+		return [4]model.Point{top, bottom, left, right}
+	}
+	const in, out = 0, 1
+	vertexOf := func(vs [4]model.Point, p model.Point) int {
+		return slices.IndexFunc(vs[:], func(v model.Point) bool { return math.Hypot(v.X-p.X, v.Y-p.Y) < 1e-6 })
+	}
+	// shared is how far segments ab and cd run along one track.
+	shared := func(a, b, c, d model.Point) float64 {
+		switch {
+		case math.Abs(a.Y-b.Y) < 1e-9 && math.Abs(c.Y-d.Y) < 1e-9 && math.Abs(a.Y-c.Y) < 1e-6:
+			return min(max(a.X, b.X), max(c.X, d.X)) - max(min(a.X, b.X), min(c.X, d.X))
+		case math.Abs(a.X-b.X) < 1e-9 && math.Abs(c.X-d.X) < 1e-9 && math.Abs(a.X-c.X) < 1e-6:
+			return min(max(a.Y, b.Y), max(c.Y, d.Y)) - max(min(a.Y, b.Y), min(c.Y, d.Y))
+		}
+		return 0
+	}
+	// loops checks m's n loops and returns the vertex each leaves.
+	loops := func(t *testing.T, pg *model.PositionedGraph, dir model.Direction, n int) []int {
+		t.Helper()
+		m := pg.Nodes[slices.IndexFunc(pg.Nodes, func(p model.PositionedNode) bool { return p.ID == "m" })]
+		vs := vertices(m, dir)
+		routes := make([][]model.Point, n)
+		from := make([]int, n)
+		for j := range n {
+			routes[j] = edge(t, pg, fmt.Sprintf("m->m#%d", j)).Points
+			r := routes[j]
+			from[j] = vertexOf(vs, r[0])
+			assert.True(t, from[j] >= 0 && from[j] != in, "loop %d leaves a vertex but the in-vertex: %v, vertices %v", j, r, vs)
+			assert.Equal(t, in, vertexOf(vs, r[len(r)-1]), "loop %d enters the in-vertex: %v, vertices %v", j, r, vs)
+		}
+		for i := range n {
+			for j := i + 1; j < n; j++ {
+				a, b := routes[i], routes[j]
+				for s := 0; s+1 < len(a); s++ {
+					for u := 0; u+1 < len(b); u++ {
+						if s == len(a)-2 && u == len(b)-2 {
+							continue // both run into the in-vertex, a rail
+						}
+						assert.LessOrEqual(t, shared(a[s], a[s+1], b[u], b[u+1]), 1e-6,
+							"loops %d and %d share a segment: %v and %v", i, j, a, b)
+					}
+				}
+			}
+		}
+		return from
+	}
+	for _, tc := range []struct {
+		name  string
+		specs []string
+	}{
+		{"a diamond", []string{"m:diamond->m", "m->m", "m->m", "m->a"}},
+		{"a circle", []string{"m:circle->m", "m->m", "m->m", "m->a"}},
+		{"a diamond in the last layer", []string{"a->m:diamond", "m->m", "m->m", "m->m"}},
+		{"a diamond beside a back edge", []string{"m:diamond->m", "m->m", "m->m", "m->a", "a->b", "b->m"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dir := range dirs {
+				t.Run(dir.String(), func(t *testing.T) {
+					g := graph(t, nil, tc.specs...)
+					g.Direction = dir
+					from := loops(t, lay(t, g, screen(), dir), dir, 3)
+					assert.ElementsMatch(t, []int{2, 3, out}, from, "the side vertices, then the out-vertex")
+					assert.Equal(t, out, from[2], "the third loop leaves the out-vertex")
+				})
+			}
+		})
+	}
+	t.Run("two loops, the control", func(t *testing.T) {
+		for _, dir := range dirs {
+			g := graph(t, nil, "m:diamond->m", "m->m", "m->a")
+			g.Direction = dir
+			assert.ElementsMatch(t, []int{2, 3}, loops(t, lay(t, g, screen(), dir), dir, 2), "%s: the side vertices", dir)
+		}
+	})
+	t.Run("a back edge keeps its vertex, the control", func(t *testing.T) {
+		for _, dir := range dirs {
+			// b->m is a back edge: it holds a side vertex of m
+			end := func(specs ...string) (int, *model.PositionedGraph) {
+				g := graph(t, nil, append(specs, "m->a", "a->b", "b->m")...)
+				g.Direction = dir
+				pg := lay(t, g, screen(), dir)
+				m := pg.Nodes[slices.IndexFunc(pg.Nodes, func(p model.PositionedNode) bool { return p.ID == "m" })]
+				bm := edge(t, pg, "b->m#0").Points
+				return vertexOf(vertices(m, dir), bm[len(bm)-1]), pg
+			}
+			one, _ := end("m:diamond->m")
+			three, pg := end("m:diamond->m", "m->m", "m->m")
+			assert.Contains(t, []int{2, 3}, one, "%s: b->m ends on a side vertex beside one loop", dir)
+			assert.Equal(t, one, three, "%s: and keeps it beside three", dir)
+			mm := edge(t, pg, "m->m#1").Points
+			bm := edge(t, pg, "b->m#0").Points
+			assert.Equal(t, bm[len(bm)-1], mm[0], "%s: the second loop joins b->m's rail: %v %v", dir, mm, bm)
+		}
+	})
+	t.Run("text, the control", func(t *testing.T) {
+		for _, dir := range dirs {
+			g := graph(t, nil, "m:diamond->m", "m->m", "m->m", "m->a")
+			g.Direction = dir
+			pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
+			require.NoError(t, err)
+			var legs []float64
+			for j := range 3 {
+				r := edge(t, pg, fmt.Sprintf("m->m#%d", j)).Points
+				require.Len(t, r, 4, "%s: loop %d nests on a face: %v", dir, j, r)
+				_, leg := flowAxis(r[1], dir)
+				legs = append(legs, leg)
+			}
+			assert.Len(t, slices.Compact(slices.Sorted(slices.Values(legs))), 3, "%s: each loop on a column of its own: %v", dir, legs)
+			if dir == model.Down {
+				assert.Equal(t, []model.Point{{X: 96, Y: 56}, {X: 156, Y: 56}, {X: 156, Y: 136}, {X: 96, Y: 136}}, edge(t, pg, "m->m#0").Points)
+				assert.Equal(t, []model.Point{{X: 96, Y: 72}, {X: 140, Y: 72}, {X: 140, Y: 120}, {X: 96, Y: 120}}, edge(t, pg, "m->m#1").Points)
+				assert.Equal(t, []model.Point{{X: 96, Y: 88}, {X: 124, Y: 88}, {X: 124, Y: 104}, {X: 96, Y: 104}}, edge(t, pg, "m->m#2").Points)
+			}
+		}
+	})
+}
+
 func TestLayout_Auto(t *testing.T) {
 	g := graph(t, nil, "a->b", "c", "d") // four nodes, one edge: RIGHT (S11)
 	g.Direction = model.Auto
