@@ -167,7 +167,7 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 		if len(e.Points) < 2 || e.Label.W <= 0 || copied[i] {
 			continue
 		}
-		rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(e), func(e Edge) Size { return e.Label })
+		rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(i, e), func(e Edge) Size { return e.Label })
 		for k, r := range rects {
 			out[k].Label, out[k].LabelUnresolved = r, unresolved
 		}
