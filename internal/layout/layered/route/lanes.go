@@ -121,7 +121,8 @@ func (r *router) packLanes(ctx context.Context) {
 // swapMove is how two jogs that swap columns break the swap (unswap): the
 // run of stops of edge e's wire that starts at stop s and runs away from
 // the channel (step) moves to x; run counts its stops, gain the jogs the
-// move removes from e's wire, and dist how far it moves.
+// move removes from e's wire (the one past the run, where the run lands on
+// its stop), and dist how far it moves.
 type swapMove struct {
 	e, s, step, run, gain int
 	x, dist               float64
@@ -226,10 +227,11 @@ func (r *router) swapOff(e, s, other int, partner float64) (swapMove, bool) {
 	for k >= 0 && k <= last && st[k] == st[s] {
 		k += step
 	}
+	// The move removes the jog past the run where it lands on that stop. It
+	// never removes the jog in the channel: landing on other would put the
+	// stop within Snap of the other wire's stop that other meets, which free
+	// (a dummy or a side column) and clear (a port, through slides) refuse.
 	gain := 0
-	if math.Abs(st[other]-x) <= noise {
-		gain++
-	}
 	if k >= 0 && k <= last {
 		d := math.Abs(st[k] - x)
 		if d > noise && d < floor {

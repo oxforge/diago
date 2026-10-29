@@ -304,28 +304,49 @@ func TestRoute_JogsExactlyTheInLaneGapApartShareALane(t *testing.T) {
 // under dir, in cells: U above L, both with three ports on the face that
 // meets the channel, as crowded as a port that would give way finds no
 // spot (S8, Ports). U->Q leaves U's right port for a dummy column at 108
-// in L's layer; P->L comes down a dummy column at 108 in U's layer to
-// L's right port, which lies on U->Q's out-port column. Each wire reaches
-// its lane on the column the other leaves its lane on, so either lane
-// order shares a run (C9.1). Y->L and U->X fill the left of the faces; Q
-// sits at q, p at P's x.
-func swapped(t *testing.T, dir model.Direction, p, q float64) (*Result, func(id string) []model.Point, []map[string]any) {
+// in L's layer; P->L comes down a dummy column at P's x, p, in U's layer
+// to L's right port, which lies on U->Q's out-port column. Each wire
+// reaches its lane on the column the other leaves its lane on, so either
+// lane order shares a run (C9.1). Y->L and U->X fill the left of the
+// faces; Q sits at q. With third, T0->T3 runs from layer 0 to layer 3
+// down dummy columns at third[0] in U's layer and third[1] in L's.
+func swapped(t *testing.T, dir model.Direction, p, q float64, third ...float64) (*Result, func(id string) []model.Point, []map[string]any) {
 	t.Helper()
 	o, w, h := text, 8.0, 3.0
 	if dir == model.Right || dir == model.Left {
 		o, w, h = Options{Clearance: 1, Span: 1, Reach: 2, BaseGap: 4, LaneGap: 2, InLaneGap: 1, Snap: 0.5, Text: true}, 4, 8
 	}
 	o.Dir = dir
-	lv := lgraphtest.Level(t, "Y", "U", "X", "L", "P", "Q", "U->L", "U->X", "Y->L", "U->Q", "P->L")
+	xs := map[string]float64{"Y": 92, "U": 100, "X": 92, "L": 100, "P": p, "P->L#0@1": p, "U->Q#0@2": 108, "Q": q}
+	if len(third) == 2 {
+		xs["T0"], xs["T3"], xs["T0->T3#0@1"], xs["T0->T3#0@2"] = 92, 124, third[0], third[1]
+	}
+	return swap(t, o, w, h, xs)
+}
+
+// swap routes swapped's channel under o, its nodes w by h, its vertices at
+// xs; with xs["T0"] set, T0->T3 too, declared before U->Q and P->L so that
+// its dummies come first in their layers.
+func swap(t *testing.T, o Options, w, h float64, xs map[string]float64) (*Result, func(id string) []model.Point, []map[string]any) {
+	t.Helper()
+	specs := []string{"Y", "U", "X", "L", "P", "Q", "U->L", "U->X", "Y->L", "U->Q", "P->L"}
+	layers := []int{1, 1, 2, 2, 0, 3}
+	if _, ok := xs["T0"]; ok {
+		specs = []string{"Y", "U", "X", "L", "P", "Q", "T0", "T3", "U->L", "U->X", "Y->L", "T0->T3", "U->Q", "P->L"}
+		layers = append(layers, 0, 3)
+	}
+	lv := lgraphtest.Level(t, specs...)
 	for i := range lv.Nodes {
 		lv.Nodes[i].W, lv.Nodes[i].H = w, h
 	}
-	g, err := lgraph.Build(lv, []int{1, 1, 2, 2, 0, 3}, nil, 1)
+	dummyW := 8.0 // S14's DummyWidth: 8 px on screen, a cell in text
+	if o.Text {
+		dummyW = 1
+	}
+	g, err := lgraph.Build(lv, layers, nil, dummyW)
 	require.NoError(t, err)
 	ctx, buf := layoutdbgtest.Capture()
-	res := Route(ctx, g, positions(t, g, map[string]float64{
-		"Y": 92, "U": 100, "X": 92, "L": 100, "P": p, "P->L#0@1": p, "U->Q#0@2": 108, "Q": q,
-	}), o)
+	res := Route(ctx, g, positions(t, g, xs), o)
 	route := func(id string) []model.Point {
 		for e, ed := range g.Level.Edges {
 			if ed.ID == id {
@@ -372,11 +393,16 @@ func sharedRuns(edges [][]model.Point, snap float64) [][2]int {
 // swap columns in one text channel (swapped): one of their stops moves off
 // the column it shares, to InLaneGap from the other wire's, toward its
 // own wire's other column, and the lane order then keeps the two apart.
-// The move of fewest jogs wins: U->Q's dummy run, with Q's port on its x,
-// moves off P->L's column; with Q's port where the move lands (DOWN and UP,
-// the probe's seed 57 under DOWN and UP), the dummy alone moves, onto it,
-// and U->Q keeps one jog. The control: P->L a few cells farther out, where
-// the lane order alone keeps the wires apart and nothing moves.
+// U->Q's dummy run, with Q's port on its x, moves off P->L's column, in
+// every direction and on screen (20 px wide nodes, 60 px apart). The move
+// that removes the most jogs wins: with Q's port where the move lands
+// (DOWN and UP, the probe's seed 57 under DOWN and UP), the dummy alone
+// moves, onto it, and U->Q keeps one jog. A later stop moves where the
+// first may not: with P->L's column on U->Q's dummy column (108), U->Q's
+// move, first of two that tie, would leave a one-cell jog beside Q's port
+// (under Q2's floor), so P->L's dummy run, with P's port, moves instead.
+// The control: P->L a few cells farther out, where the lane order alone
+// keeps the wires apart and nothing moves.
 func TestRoute_NoSharedRunBetweenTwoJogs(t *testing.T) {
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		gap := text.InLaneGap
@@ -398,7 +424,27 @@ func TestRoute_NoSharedRunBetweenTwoJogs(t *testing.T) {
 			assert.Empty(t, recs, "no swap")
 		})
 	}
+	t.Run("a dummy run moves off/screen", func(t *testing.T) {
+		res, route, recs := swap(t, screen, 20, 40, map[string]float64{
+			"Y": 40, "U": 100, "X": 40, "L": 100, "P": 160, "P->L#0@1": 160, "U->Q#0@2": 160, "Q": 160,
+		})
+		assert.Empty(t, sharedRuns(res.Edges, screen.Snap))
+		uq, pl := route("U->Q#0"), route("P->L#0")
+		assert.Equal(t, pl[0].X-screen.InLaneGap, uq[len(uq)-1].X, "U->Q ends InLaneGap inside P->L's column: %v", uq)
+		require.Len(t, recs, 1)
+		assert.Equal(t, "U->Q#0", recs[0]["moved"])
+		assert.Equal(t, 2.0, recs[0]["stops"])
+	})
 	for _, dir := range []model.Direction{model.Down, model.Up} {
+		t.Run("a later stop moves where the first may not/"+dir.String(), func(t *testing.T) {
+			res, route, recs := swapped(t, dir, 107.5, 106.5)
+			assert.Empty(t, sharedRuns(res.Edges, text.Snap))
+			assert.Contains(t, route("U->Q#0"), model.Point{X: 108, Y: route("U->Q#0")[1].Y}, "U->Q keeps its dummy column")
+			require.Len(t, recs, 1)
+			assert.Equal(t, "P->L#0", recs[0]["moved"])
+			assert.Equal(t, 2.0, recs[0]["stops"], "P->L's dummy and P's port")
+			assert.Equal(t, 106.0, recs[0]["to"])
+		})
 		t.Run("a dummy moves onto its next stop/"+dir.String(), func(t *testing.T) {
 			res, route, recs := swapped(t, dir, 108, 106)
 			assert.Empty(t, sharedRuns(res.Edges, text.Snap))
@@ -407,6 +453,29 @@ func TestRoute_NoSharedRunBetweenTwoJogs(t *testing.T) {
 			require.Len(t, recs, 1)
 			assert.Equal(t, "U->Q#0", recs[0]["moved"])
 			assert.Equal(t, 1.0, recs[0]["stops"])
+		})
+	}
+}
+
+// TestRoute_ASwapStaysWhereAThirdWireHoldsEveryLanding pins S8's lanes
+// where no stop of two swapping jogs may move for another wire: T0->T3
+// runs down column 106 through U's and L's layers (swapped), where U->Q's
+// dummy run would land (106.5) and P->L's would too (106), within
+// InLaneGap of it, and the two ports' moves run off their faces. The jogs
+// keep their columns, sharing their run, and columns_swapped logs the
+// pair with no edge moved.
+func TestRoute_ASwapStaysWhereAThirdWireHoldsEveryLanding(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up} {
+		t.Run(dir.String(), func(t *testing.T) {
+			res, route, recs := swapped(t, dir, 108, 108, 106, 106)
+			uq, pl := route("U->Q#0"), route("P->L#0")
+			assert.Equal(t, 108.0, uq[len(uq)-1].X, "U->Q keeps its column")
+			assert.Equal(t, 108.5, pl[0].X, "P->L keeps its column")
+			assert.NotEmpty(t, sharedRuns(res.Edges, text.Snap), "the swap stays")
+			require.Len(t, recs, 1)
+			assert.Equal(t, []any{"U->Q#0", "P->L#0"}, recs[0]["edges"])
+			assert.Equal(t, "", recs[0]["moved"])
+			assert.Equal(t, 0.0, recs[0]["stops"])
 		})
 	}
 }
