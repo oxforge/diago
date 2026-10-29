@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -274,6 +275,71 @@ func TestMinimize_ACascadeIsItsOwnAnchoredOrdering(t *testing.T) {
 	t.Logf("%d of 300 trials take a cascade move", moved)
 }
 
+// longCascade returns a cascade of n decisions, d0 to d(n-1), linked by
+// their "yes" exits to a last box, end, each "no" ending at a leaf of its
+// own, x0 to x(n-1), declared before or after the next decision at
+// random, so the seed puts it left or right of its "yes" and leaves many
+// decisions off their cascade's side; and links from leaf to leaf, about
+// one for every two decisions, which cross.
+func longCascade(n int, rng *rand.Rand) []string {
+	nodes, edges, late := []string{"start"}, []string{"start->d0"}, []string{}
+	for i := range n {
+		yes := fmt.Sprintf("d%d->d%d", i, i+1)
+		if i == n-1 {
+			yes = fmt.Sprintf("d%d->end", i)
+		}
+		nodes = append(append(nodes, fmt.Sprintf("d%d:diamond", i)), late...)
+		late = []string{fmt.Sprintf("x%d", i)}
+		if rng.IntN(2) == 0 {
+			nodes, late = append(nodes, late...), nil
+		}
+		edges = append(edges, yes, fmt.Sprintf("d%d->x%d", i, i))
+	}
+	for range n / 2 {
+		if a, b := rng.IntN(n), rng.IntN(n); a != b {
+			edges = append(edges, fmt.Sprintf("x%d->x%d", a, b))
+		}
+	}
+	return slices.Concat(nodes, []string{"end"}, late, edges)
+}
+
+// TestMinimize_BoundsTheCascadeMovesSweeps pins S6's budget on the
+// cascade moves: a level's moves run at most cascadeSweeps sweeps in all,
+// a move tried only while its run, anchoredSweeps each way, fits. On a
+// long cascade whose leaves cross, which leaves more decisions off their
+// cascade's side than two moves reach, the moves sweep at most that, and
+// the level sweeps no more than the text profile's, which takes no
+// cascade move, plus the budget and one run after each move taken.
+func TestMinimize_BoundsTheCascadeMovesSweeps(t *testing.T) {
+	specs := longCascade(60, rand.New(rand.NewPCG(5, 8)))
+	_, text := ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return Minimize(ctx, g, Options{Text: true}) }, specs...)
+	require.Positive(t, text["order_chosen"]["crossings"], "the leaves cross")
+	require.Greater(t, text["order_chosen"]["offside"], 4.0, "more decisions off their side than two moves reach")
+	_, got := ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return Minimize(ctx, g, Options{}) }, specs...)
+	chosen := got["order_chosen"]
+	require.Equal(t, text["order_chosen"]["crossings"], chosen["crossings"], "a cascade move costs no crossing")
+	most := text["order_chosen"]["sweeps"].(float64) + cascadeSweeps + chosen["cascade_moves"].(float64)*2*anchoredSweeps
+	assert.LessOrEqual(t, chosen["sweeps"], most, "the sweeps beyond the text profile's")
+	require.Contains(t, chosen, "cascade_sweeps")
+	assert.Positive(t, chosen["cascade_sweeps"], "the level tries a move")
+	assert.LessOrEqual(t, chosen["cascade_sweeps"], float64(cascadeSweeps))
+}
+
+// TestMinimize_ACascadeWithoutCrossingsTakesEveryMove is the budget's
+// control: where no crossing remains a run sweeps nothing, so the budget
+// never runs out, and a long cascade with no link between its leaves
+// takes every move it needs, every decision ending on its cascade's side.
+func TestMinimize_ACascadeWithoutCrossingsTakesEveryMove(t *testing.T) {
+	specs := longCascade(40, rand.New(rand.NewPCG(5, 8)))
+	specs = slices.DeleteFunc(specs, func(s string) bool { return strings.HasPrefix(s, "x") && strings.Contains(s, "->") })
+	_, text := ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return Minimize(ctx, g, Options{Text: true}) }, specs...)
+	require.Zero(t, text["order_chosen"]["crossings"])
+	off := text["order_chosen"]["offside"].(float64)
+	require.Greater(t, off, 4.0, "more decisions off their side than two moves reach")
+	_, got := ordered(t, func(ctx context.Context, g *lgraph.Graph) [][]int { return Minimize(ctx, g, Options{}) }, specs...)
+	assert.Equal(t, []any{off, 0.0, 0.0}, []any{got["order_chosen"]["cascade_moves"], got["order_chosen"]["offside"], got["order_chosen"]["sweeps"]})
+}
+
 // TestCascades pins what S6 counts as a cascade: decisions, each a
 // diamond whose two forward exits take S7's primary clause, linked by
 // their primaries, two or more; a decision two primaries end at joins
@@ -336,18 +402,34 @@ func TestOneSide_TakesNoRunWithFewerCrossings(t *testing.T) {
 	g := graph(t, slices.Concat(cascade[:9], []string{"p", "q", "s", "r"}, cascade[9:], []string{"p->r", "q->s"})...)
 	require.Equal(t, []string{"valid", "s", "r"}, ids(g)[1], "r right of s")
 	require.Equal(t, 1, g.Crossings(), "p->r crosses q->s")
-	got, c, _, moved := oneSide(context.Background(), g, 1)
+	got, c, _, moved := oneSide(context.Background(), g, 1, cascadeSweeps)
 	assert.False(t, moved)
 	assert.Equal(t, g.Layers, got)
 	assert.Equal(t, 1, c)
 
 	setLayers(t, g, [][]string{{"start", "p", "q"}, {"valid", "r", "s"}, {"authorized", "invalid"}, {"stock", "forbidden"}, {"backorder", "ship"}, {"done"}})
 	require.Zero(t, g.Crossings())
-	got, c, _, moved = oneSide(context.Background(), g, 0)
+	got, c, _, moved = oneSide(context.Background(), g, 0, cascadeSweeps)
 	require.True(t, moved, "without the crossing")
 	g.Layers = got
 	assert.Equal(t, []string{"ship", "backorder"}, ids(g)[4])
 	assert.Zero(t, c)
+}
+
+// TestOneSide_StopsWhenItsBudgetRunsOut pins the check before each
+// cascade move: a move is tried only while its run's most sweeps,
+// anchoredSweeps each way, fit in the budget, so one sweep short oneSide
+// tries none and returns g's order, though with the run's sweeps it
+// moves Backorder.
+func TestOneSide_StopsWhenItsBudgetRunsOut(t *testing.T) {
+	g := graph(t, cascade...)
+	_, _, _, moved := oneSide(context.Background(), g, 0, 2*anchoredSweeps)
+	require.True(t, moved, "the run's sweeps fit: oneSide moves Backorder")
+	got, c, ran, moved := oneSide(context.Background(), g, 0, 2*anchoredSweeps-1)
+	assert.False(t, moved)
+	assert.Equal(t, g.Layers, got)
+	assert.Zero(t, c)
+	assert.Zero(t, ran)
 }
 
 // TestOneSide_StopsWhenTheContextIsDone pins the check before each cascade
@@ -355,9 +437,9 @@ func TestOneSide_TakesNoRunWithFewerCrossings(t *testing.T) {
 // moves Backorder.
 func TestOneSide_StopsWhenTheContextIsDone(t *testing.T) {
 	g := graph(t, cascade...)
-	_, _, _, moved := oneSide(context.Background(), g, 0)
+	_, _, _, moved := oneSide(context.Background(), g, 0, cascadeSweeps)
 	require.True(t, moved, "a live context moves Backorder")
-	got, c, ran, moved := oneSide(&lgraphtest.Countdown{Context: context.Background()}, g, 0)
+	got, c, ran, moved := oneSide(&lgraphtest.Countdown{Context: context.Background()}, g, 0, cascadeSweeps)
 	assert.False(t, moved)
 	assert.Equal(t, g.Layers, got)
 	assert.Zero(t, c)

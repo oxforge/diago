@@ -18,6 +18,13 @@ const (
 	anchoredSweeps = 2
 )
 
+// cascadeSweeps caps the sweeps a level's cascade moves run in all (S6,
+// Cascades on one side), a run from the seed's budget each way: a move
+// is tried only while its run, anchoredSweeps each way, fits in what is
+// left. Where no crossing remains a run sweeps nothing, so there every
+// move is tried.
+const cascadeSweeps = 8
+
 // transposeRounds caps the passes of one crossing transposition; the
 // loop transposition (keepLoops) runs to its own fixed point.
 const transposeRounds = 4
@@ -48,13 +55,13 @@ type Options struct {
 // A first run from the seed (run) finds the best ordering; a run of
 // anchoredSweeps seeded from it, then a counter-flow side move (sides),
 // then the loop transposition (keepLoops), then on screen a cascade move
-// (oneSide) may replace it, each replacement seeding the next round,
-// until none replaces it, so the ordering is its own anchored ordering
-// (S13), or until maxReplacements did. A vertex in a band
-// (lgraph.Graph.Bands) stays in it (S6, Bands). A done ctx stops it at
-// the next sweep, transposition round, side move, loop transposition pass
-// or cascade move, with the best ordering so far: every vertex once, on
-// its own layer.
+// (oneSide) within the level's cascadeSweeps may replace it, each
+// replacement seeding the next round, until none replaces it, so the
+// ordering is its own anchored ordering (S13), or until maxReplacements
+// did. A vertex in a band (lgraph.Graph.Bands) stays in it (S6, Bands).
+// A done ctx stops it at the next sweep, transposition round, side move,
+// loop transposition pass or cascade move, with the best ordering so
+// far: every vertex once, on its own layer.
 func Minimize(ctx context.Context, g *lgraph.Graph, o Options) [][]int {
 	return settle(ctx, g, o, maxReplacements)
 }
@@ -67,6 +74,7 @@ func settle(ctx context.Context, g *lgraph.Graph, o Options, most int) [][]int {
 	}
 	best, crossings, ran := run(ctx, g, sweeps)
 	restarts, moves, loops, flips := 0, 0, 0, 0
+	left := cascadeSweeps // the sweeps the cascade moves may still run
 	// out of time: keep the best ordering so far; the caller stops the layout
 	for ctx.Err() == nil {
 		if restarts+moves+loops+flips == most {
@@ -103,11 +111,12 @@ func settle(ctx context.Context, g *lgraph.Graph, o Options, most int) [][]int {
 			best, crossings = next, work.Crossings()
 			continue
 		}
-		if o.Text {
+		if o.Text || left < 2*anchoredSweeps {
 			break
 		}
-		next, c, r, moved := oneSide(ctx, &work, crossings)
+		next, c, r, moved := oneSide(ctx, &work, crossings, left)
 		ran += r
+		left -= r
 		if !moved {
 			break
 		}
@@ -118,7 +127,7 @@ func settle(ctx context.Context, g *lgraph.Graph, o Options, most int) [][]int {
 		layoutdbg.Decision(ctx, "order_chosen",
 			"phase", "order", "module", "diago", "spec_ref", "S6",
 			"crossings", crossings, "sweeps", ran, "restarts", restarts, "side_moves", moves, "loop_moves", loops,
-			"cascade_moves", flips, "offside", offsideOf(g, best), "seed_distance", distance(best, g.Index()))
+			"cascade_moves", flips, "cascade_sweeps", cascadeSweeps-left, "offside", offsideOf(g, best), "seed_distance", distance(best, g.Index()))
 	}
 	return best
 }
