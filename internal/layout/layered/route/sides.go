@@ -15,9 +15,10 @@ import (
 // moves out over the x it aims at (columnAim) when that column keeps the
 // row clear. So an end attached early never takes a column that a later
 // end's column, Reach out, leaves no room for. The ends of a side rail
-// land Reach out and move only as one. Last, in edge order, every column
-// that has landed beside another edge's vertical in its channel gives way
-// (S8, Ports).
+// land Reach out and move only as one: onto the trunk it lands beside,
+// where it may (joinTrunk). Last, in edge order, every column that has
+// landed beside another edge's vertical in its channel gives way (S8,
+// Ports).
 func (r *router) columns(ctx context.Context) {
 	for e := range r.attach {
 		for which, a := range r.attach[e] {
@@ -31,6 +32,13 @@ func (r *router) columns(ctx context.Context) {
 		for which, a := range r.attach[e] {
 			if a != nil {
 				r.moveOut(ctx, e, which)
+			}
+		}
+	}
+	for e := range r.attach {
+		for which, a := range r.attach[e] {
+			if a != nil {
+				r.joinTrunk(ctx, e, which)
 			}
 		}
 	}
@@ -123,6 +131,55 @@ func (r *router) indexRails() {
 	}
 }
 
+// joinTrunk moves the side rail whose first end is edge e's onto the
+// trunk it lands beside (S8, Ports): the x of the pinned in-vertex that
+// the first of its ends, in edge order, that is a forward one-hop edge's
+// into a pinned node's in-vertex ends on, where that x lies outward of the
+// rail's column within Span, the row stays clear there and no other
+// edge's port or dummy column in a channel its ends enter lies within
+// InLaneGap of it, the in-ports on that trunk aside (hemmed). Its wires
+// into the vertex then run straight on the trunk instead of stepping onto
+// it beside the wires converging there (C9.2), and the move is logged.
+func (r *router) joinTrunk(ctx context.Context, e, which int) {
+	a := r.attach[e][which]
+	v := r.end(e, which)
+	if !r.pinned(v) {
+		return
+	}
+	rail := r.rails[v][slot(a.side)]
+	if len(rail.ends) < 2 || rail.loop || rail.ends[0] != (endRef{e, which}) {
+		return
+	}
+	x, ok := r.railTrunk(rail.ends, a)
+	if !ok || !r.rowClear(e, which, x) || r.hemmed(rail.ends, x, true) {
+		return
+	}
+	for _, en := range rail.ends {
+		r.attach[en.edge][en.which].vx = x
+		r.port[en.edge][en.which] = x
+	}
+	r.trunkJoined(ctx, e, "rail", x, len(rail.ends))
+}
+
+// railTrunk is the trunk a side rail of ends, at attachment a, lands
+// beside (joinTrunk): the in-vertex x of the first of its ends, in edge
+// order, that is a forward one-hop edge's head into a pinned node's
+// in-vertex (not a side attachment there), whose x lies outward of the
+// rail's column, beyond float noise, within Span.
+func (r *router) railTrunk(ends []endRef, a *attachment) (float64, bool) {
+	for _, en := range ends {
+		chain := r.g.Chains[en.edge]
+		if en.which != ports.Head || len(chain) != 2 || r.reversed(en.edge) || !r.pinnedEnd(en.edge, ports.Tail) {
+			continue
+		}
+		x := r.x[chain[1]]
+		if d := sign(a.side) * (x - a.vx); d > noise && d <= r.o.Span {
+			return x, true
+		}
+	}
+	return 0, false
+}
+
 // giveWay moves edge e's side column outward when it lies within
 // InLaneGap of another edge's port or dummy column in the channel it
 // enters (S8, Ports): by InLaneGap, up to four times, to the first spot
@@ -176,8 +233,8 @@ func (r *router) columnGaveWay(ctx context.Context, e, which int, from, to float
 // none, and its dummy's column elsewhere. On a side rail, a stop within
 // Snap of x on the wire of another of ends is the rail's own run, not
 // another edge's; nor, with trunks, does the in-port of a wire that ends
-// on the pinned in-vertex an end's edge ends on hold x, that vertex's
-// trunk (trunk).
+// on the pinned in-vertex one of ends' edges ends on hold x, that
+// vertex's trunk (trunk): for no end of a side rail, which keeps whole.
 func (r *router) hemmed(ends []endRef, x float64, trunks bool) bool {
 	g := r.g
 	onRail := func(f int) bool {
@@ -213,7 +270,7 @@ func (r *router) hemmed(ends []endRef, x float64, trunks bool) bool {
 				if onRail(f) && math.Abs(stop-x) <= r.o.Snap {
 					continue
 				}
-				if trunks && fw == ports.Tail && r.trunk(en.edge, f, stop, x) {
+				if trunks && fw == ports.Tail && slices.ContainsFunc(ends, func(o endRef) bool { return r.trunk(o.edge, f, stop, x) }) {
 					continue
 				}
 				if math.Abs(stop-x) < r.o.InLaneGap {

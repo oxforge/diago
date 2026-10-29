@@ -445,3 +445,56 @@ func TestRoute_TextSideColumnsSitOnCellMiddles(t *testing.T) {
 		assert.Equal(t, 0.5, col-math.Floor(col), "%s: a cell's middle: %v", tc.name, back)
 	}
 }
+
+// TestRoute_ASideRailJoinsTheTrunkItLandsBeside pins S8's ports on a side
+// rail beside a trunk: diamond m's two edges into diamond d share m's
+// right vertex, a side rail on the column Reach out at 260, and d's
+// in-vertex, where s's edge converges too, lies 2.5 px outside it. The
+// rail moves out onto the vertex's x as one, before any column gives way,
+// and both wires run straight into d on the trunk instead of jogging
+// 2.5 px beside s->d's run into it (C9.2); trunk_joined logs the rail's
+// first end, by rail, and its two ends. The controls: d 20 px out, beyond
+// Span, where the rail stays on 260, and d 2.5 px inside the column, where
+// the rail never moves inward and gives way from s->d's in-port as before,
+// by InLaneGap to 268: both wires jog into d. Each runs under every
+// direction.
+func TestRoute_ASideRailJoinsTheTrunkItLandsBeside(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, tc := range []struct {
+			name    string
+			d, rail float64
+		}{
+			{"2.5 px out", 262.5, 262.5},
+			{"beyond Span_control", 280, 260},
+			{"inside the rail_control", 257.5, 268},
+		} {
+			t.Run(fmt.Sprintf("%s, %v", tc.name, dir), func(t *testing.T) {
+				g := graph(t, nil, "m:diamond->a", "m->b", "m->d:diamond", "m->d", "s->d")
+				o := screen
+				o.Dir = dir
+				xs := map[string]float64{"m": 200, "a": 20, "b": 200, "d": tc.d, "s": 400}
+				_, route := routed(t, g, o, xs)
+				for _, id := range []string{"m->d#0", "m->d#1"} {
+					got := route(id)
+					require.Equal(t, model.Point{X: 240, Y: 20}, got[0], "%s leaves m's right vertex: %v", id, got)
+					assert.Equal(t, tc.rail, got[1].X, "%s on the rail's column: %v", id, got)
+					assert.Equal(t, tc.d, got[len(got)-1].X, "%s ends on d's in-vertex: %v", id, got)
+					if tc.rail == tc.d {
+						assert.Len(t, got, 3, "%s straight down the trunk: %v", id, got)
+					}
+				}
+				var joined []map[string]any
+				for _, r := range logged(t, g, o, xs, "trunk_joined") {
+					if r["by"] == "rail" {
+						joined = append(joined, r)
+					}
+				}
+				if tc.rail != tc.d {
+					assert.Empty(t, joined, "no rail joins")
+					return
+				}
+				assert.Equal(t, []map[string]any{rec("trunk_joined", map[string]any{"edge": "m->d#0", "by": "rail", "x": tc.d, "stops": 2.0})}, joined)
+			})
+		}
+	}
+}

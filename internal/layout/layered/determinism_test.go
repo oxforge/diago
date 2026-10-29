@@ -415,9 +415,11 @@ func TestArrange_DeterministicLoops(t *testing.T) {
 // S10 and S11's: side attachments and the replayed second pass, lane
 // packing with a released cycle, rails into one in-vertex, wires that
 // join the trunk of a pinned in-vertex, in edge order (a side exit's
-// stops moving onto it, a port and a side column staying on it), two
-// text wires that swap columns, one of whose stops moves off the column
-// they share,
+// stops moving onto it, a port and a side column staying on it, side
+// rails moving out onto it, one with an end that goes elsewhere), a near
+// jog that keeps off its trunk's rail for a lane of its own, two text
+// wires that swap columns, one of whose stops moves off the column they
+// share,
 // self-loops on a rect and on a diamond, labels competing for one spot,
 // cardinalities and adornments, crossings, the text adapter with nodes
 // grown for their ports, text labels snapped to whole cells and tested
@@ -444,6 +446,12 @@ func TestLayout_Deterministic(t *testing.T) {
 		{"labels in one spot", []string{"a->b", "a->b", "a->b", "b->c", "a->c"}, model.Left, false},
 		{"text", []string{"start->check:diamond", "check->ok", "check->retry", "retry->start", "ok->ok", "check->check"}, model.Down, true},
 		{"text sideways", []string{"a->b", "a->c", "b->d", "c->d", "d->a", "a->d"}, model.Left, true},
+		{"side rails joining their trunks", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n3->n2", "n3->n1", "n3->n1", "n3->n2"}, model.Right, false},
+		{"a side rail with an end elsewhere joining a trunk", []string{"n0", "n1:parallelogram", "n2:circle", "n3:circle", "n4:diamond", "n5:diamond", "n6:circle",
+			"n1->n3", "n5->n0", "n5->n2", "n5->n0", "n3->n2", "n4->n2", "n5->n6", "n0->n1", "n5->n2", "n5->n3", "n0->n1", "n2->n1"}, model.Left, false},
+		{"a near jog off its trunk's rail", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, model.Up, false},
 		{"text wires that swap columns", []string{"n5->n3", "n4->n3", "n4->n2", "n2->n3", "n4->n5", "n3->n4", "n1->n2", "n1->n4"}, model.Down, true},
 		{"text faces grown for their ports", []string{"h->a", "h->b", "h->c", "h->d", "h->e", "h->f", "a->z", "b->z", "c->z", "d->z"}, model.Right, true},
 		{"text labels on turned cells", []string{"a->b", "a->c", "a->d", "b->e", "c->e", "d->e", "a->e"}, model.Up, true},

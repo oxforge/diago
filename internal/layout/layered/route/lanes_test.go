@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"testing"
 
@@ -502,4 +503,54 @@ func TestRoute_FourAnchoredPortsKeepTheirSwap(t *testing.T) {
 	assert.Equal(t, []map[string]any{rec("columns_swapped", map[string]any{
 		"channel": 0.0, "edges": []any{"a->b#0", "a->b#1"}, "moved": "", "stops": 0.0, "from": 110.0, "to": 110.0,
 	})}, named(t, buf, "columns_swapped"))
+}
+
+// TestRoute_ANearJogKeepsOffTheTrunksRail pins S8's lanes at a pinned
+// in-vertex: group g's two wires into diamond d, below it, leave anchored
+// ports that never move, one 4 px beside d's in-vertex and one 60 px off
+// it. On the rail's one lane the near wire's column would come down 4 px
+// beside the trunk the far wire's run feeds (C9.2); so the near jog keeps
+// off the rail and takes the lane above it, joining the trunk a lane
+// before the far one, and rail_parted logs the vertex, its x and both
+// jogs. Mirrored, the near wire 4 px on the other side. The control: the
+// near port 8 px off, exactly InLaneGap, where both share the rail's lane.
+// Each runs under every direction.
+func TestRoute_ANearJogKeepsOffTheTrunksRail(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, tc := range []struct {
+			name      string
+			near, far float64
+			parts     bool
+		}{
+			{"4 px right", 4, -60, true},
+			{"4 px left", -4, 60, true},
+			{"8 px right_control", 8, -60, false},
+		} {
+			t.Run(fmt.Sprintf("%s, %v", tc.name, dir), func(t *testing.T) {
+				g := shaped(t, func(lv *lgraph.Level) {
+					lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 300, 200
+					lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: tc.near}
+					lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: tc.far}
+				}, "g->d:diamond", "g->d")
+				o := screen
+				o.Dir = dir
+				xs := map[string]float64{"g": 0, "d": 0}
+				res, route := routed(t, g, o, xs)
+				near, far := route("g->d#0"), route("g->d#1")
+				parted := logged(t, g, o, xs, "rail_parted")
+				if !tc.parts {
+					assertRoute(t, pts(tc.near, 200, tc.near, 224, 0, 224, 0, 248), near)
+					assertRoute(t, pts(tc.far, 200, tc.far, 224, 0, 224, 0, 248), far)
+					assert.Empty(t, parted)
+					return
+				}
+				assert.Equal(t, []int{2}, res.Lanes, "two lanes")
+				assertRoute(t, pts(tc.near, 200, tc.near, 224, 0, 224, 0, 256), near)
+				assertRoute(t, pts(tc.far, 200, tc.far, 232, 0, 232, 0, 256), far)
+				assert.Equal(t, []map[string]any{rec("rail_parted", map[string]any{
+					"channel": 0.0, "node": "d", "x": 0.0, "near": []any{"g->d#0"}, "far": []any{"g->d#1"},
+				})}, parted)
+			})
+		}
+	}
 }

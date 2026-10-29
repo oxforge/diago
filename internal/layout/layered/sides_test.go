@@ -946,3 +946,81 @@ func TestLayout_ATextFaceLinkMovesNothingUnderOneCell(t *testing.T) {
 		})
 	}
 }
+
+// TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap pins S8's trunk on
+// the finished layout, on screen, in every direction: a wire that reaches
+// a pinned node's in-vertex by a jog of a few px never comes down beside
+// the trunk the other wires into the vertex feed, within the track gap
+// (C9.2). A side rail that lands beside the trunk moves out onto it as one
+// (Ports), its wires into the vertex straight on it, an end of it that
+// goes elsewhere leaving it a lane above the converging jogs (Lanes); a
+// jog whose column may not move onto the trunk keeps off the vertex's rail
+// and joins the trunk a lane above it (Lanes). Each case is a random small
+// graph, minimal for its defect (no node or edge could go without losing
+// it): diamond n0's side exit into circle n2 leaves group g0 on an
+// anchored port 4 px beside n2's in-vertex, where n3's exit converges
+// (DOWN and UP); diamond n1's side column into circle n0, which diamond
+// n3's facing column holds back, lands 4 px beside n0's in-vertex, where
+// n1's other exit and n3's converge (every direction); diamond n3's two
+// pairs of edges into n1 and n2 leave two side rails 2.68 and 13.32 px
+// inside the in-vertices (RIGHT and LEFT); and diamond n5's side rail,
+// two ends into circle n2 and two into rect n0, lands 4.84 px inside n2's
+// in-vertex, where n4's exit converges (RIGHT and LEFT). Each logs, where
+// it had its defect, the rail that parts or the rail that joins its
+// trunk. The controls, in every direction: the first two cases without
+// the exit their near jog converges with.
+func TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap(t *testing.T) {
+	cases := []struct {
+		name    string
+		specs   []string
+		group   []string          // g0's nodes, if any
+		control string            // the edge the control drops
+		record  string            // the decision the case logs where it had its defect: rail_parted or trunk_joined
+		dirs    []model.Direction // where it had its defect
+	}{
+		{"an anchored port beside a trunk", []string{"n0:diamond", "n1:diamond", "n2:circle", "n3:circle",
+			"n2->n1", "n0->n2", "n3->n2", "n0->n1", "n3->n1"}, []string{"n0", "n3"}, "n3->n2", "rail_parted", []model.Direction{model.Down, model.Up}},
+		{"a held column beside a trunk", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, nil, "n3->n0", "rail_parted", []model.Direction{model.Down, model.Up, model.Right, model.Left}},
+		{"side rails beside two trunks", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n3->n2", "n3->n1", "n3->n1", "n3->n2"}, nil, "", "trunk_joined", []model.Direction{model.Right, model.Left}},
+		{"a side rail with an end elsewhere", []string{"n0", "n1:parallelogram", "n2:circle", "n3:circle", "n4:diamond", "n5:diamond", "n6:circle",
+			"n1->n3", "n5->n0", "n5->n2", "n5->n0", "n3->n2", "n4->n2", "n5->n6", "n0->n1", "n5->n2", "n5->n3", "n0->n1", "n2->n1"}, nil, "", "trunk_joined", []model.Direction{model.Right, model.Left}},
+	}
+	lay := func(t *testing.T, specs, group []string, dir model.Direction) []map[string]any {
+		t.Helper()
+		g := graph(t, nil, specs...)
+		if group != nil {
+			g.Groups = []model.Group{{ID: "g0", Label: "G0", Contains: group}}
+		}
+		g.Direction = dir
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+			t.Errorf("%s %s %s: %s", dir, v.Rule, v.Subject, v.Detail)
+		}
+		return layoutdbgtest.Records(t, buf)
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				recs := lay(t, c.specs, c.group, dir)
+				if !slices.Contains(c.dirs, dir) {
+					return
+				}
+				assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+					return r["decision"] == c.record && (c.record != "trunk_joined" || r["by"] == "rail")
+				}), "%s: the case logs %s", dir, c.record)
+			})
+			if c.control == "" {
+				continue
+			}
+			t.Run(c.name+" without "+c.control+"/"+dir.String(), func(t *testing.T) {
+				specs := slices.Clone(c.specs)
+				specs = slices.Delete(specs, slices.Index(specs, c.control), slices.Index(specs, c.control)+1)
+				lay(t, specs, c.group, dir)
+			})
+		}
+	}
+}

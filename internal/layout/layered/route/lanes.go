@@ -3,6 +3,7 @@ package route
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 	"slices"
 
@@ -296,6 +297,9 @@ func (r *router) applySwap(m swapMove) {
 // 1 below the last layer.
 func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int) int {
 	units := r.units(jogs, loops, lows, c < 0)
+	if layoutdbg.Armed(ctx) {
+		r.railParted(ctx, c, jogs)
+	}
 	above, beside, column := r.constraints(units)
 	topo, rels := stackOrder(units, above, beside, column)
 	if len(rels) > 0 && layoutdbg.Armed(ctx) {
@@ -549,7 +553,10 @@ func (r *router) assign(units []unit, topo []int, above [][]int, floor []int) []
 
 // units groups the jogs of one channel: jogs into one in-vertex form a
 // rail, then jogs out of one bottom vertex; every other jog and every
-// self-loop's run is a unit of its own. A loop's run above its node
+// self-loop's run is a unit of its own. The jogs into an in-vertex whose
+// rail parts (parted), those that reach their lane within InLaneGap of
+// it, form a rail of their own, which the lane order puts above the rest
+// (S8, Lanes). A loop's run above its node
 // leaves its lane downward on the loop's column and on the in-vertex's,
 // and one below it, from the out-vertex, reaches its lane from above on
 // both. Above layer 0 (up), where the lanes stack upward from the row, a
@@ -583,14 +590,27 @@ func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 			units = append(units, r.unitOf(jogs, members, en, ex))
 		}
 	}
-	rail(func(j jog) int { return j.toRail },
-		func(ms []int) ([]float64, []float64) {
-			var en []float64
-			for _, m := range ms {
-				en = append(en, jogs[m].from)
-			}
-			return en, []float64{jogs[ms[0]].to}
-		})
+	parted := r.parted(jogs)
+	near := func(j jog) bool { return parted[j.toRail] && r.nearTrunk(j) }
+	into := func(ms []int) ([]float64, []float64) {
+		var en []float64
+		for _, m := range ms {
+			en = append(en, jogs[m].from)
+		}
+		return en, []float64{jogs[ms[0]].to}
+	}
+	rail(func(j jog) int {
+		if near(j) {
+			return -1
+		}
+		return j.toRail
+	}, into)
+	rail(func(j jog) int {
+		if near(j) {
+			return j.toRail
+		}
+		return -1
+	}, into)
 	rail(func(j jog) int { return j.fromRail },
 		func(ms []int) ([]float64, []float64) {
 			var ex []float64
@@ -631,6 +651,62 @@ func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 	}
 	slices.SortStableFunc(units, func(a, b unit) int { return cmp.Compare(a.key, b.key) })
 	return units
+}
+
+// nearTrunk reports whether jog j, a last jog into a pinned in-vertex
+// (toRail), reaches its lane within InLaneGap of the vertex's x, exactly
+// InLaneGap fitting within float noise: its column comes down beside the
+// trunk the other jogs into the vertex feed (S8, Lanes).
+func (r *router) nearTrunk(j jog) bool {
+	return j.toRail >= 0 && math.Abs(j.from-j.to) < r.o.InLaneGap-noise
+}
+
+// parted returns the pinned in-vertices of one channel whose rail parts
+// (S8, Lanes): a jog into it reaches its lane within InLaneGap of its x
+// (nearTrunk), and another farther out.
+func (r *router) parted(jogs []jog) map[int]bool {
+	near, far := map[int]bool{}, map[int]bool{}
+	for _, j := range jogs {
+		switch {
+		case j.toRail < 0:
+		case r.nearTrunk(j):
+			near[j.toRail] = true
+		default:
+			far[j.toRail] = true
+		}
+	}
+	out := map[int]bool{}
+	for v := range near {
+		if far[v] {
+			out[v] = true
+		}
+	}
+	return out
+}
+
+// railParted logs each in-vertex whose rail parts in channel c (parted):
+// the jogs into it that keep off the rail and the rail's own, in edge
+// order.
+func (r *router) railParted(ctx context.Context, c int, jogs []jog) {
+	parted := r.parted(jogs)
+	for _, v := range slices.Sorted(maps.Keys(parted)) {
+		var near, far []string
+		for _, j := range jogs {
+			if j.toRail != v {
+				continue
+			}
+			if id := r.g.Level.Edges[j.edge].ID; r.nearTrunk(j) {
+				near = append(near, id)
+			} else {
+				far = append(far, id)
+			}
+		}
+		slices.Sort(near)
+		slices.Sort(far)
+		layoutdbg.Decision(ctx, "rail_parted",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"channel", c, "node", r.node(v).ID, "x", r.x[v], "near", near, "far", far)
+	}
 }
 
 func (r *router) unitOf(jogs []jog, members []int, entries, exits []float64) unit {
