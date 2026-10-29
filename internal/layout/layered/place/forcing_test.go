@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
@@ -494,22 +495,53 @@ func TestPlace_AnUnforcedPrimaryIsForcedForItsBlockedSecondary(t *testing.T) {
 	assert.Equal(t, []string{"n0->n3#0 0 true"}, forced, "the primary forced in the round that found its secondary blocked")
 }
 
+// gaveWay is the fixture of a room that gives way to a forcing: n1's and
+// n2's "no" branches share their target, n4, in the row below, and n1
+// stands in n2's row between n2 and n4's port.
+var gaveWay = []string{"n0->n4", "n1:diamond", "n2:diamond", "n1->n4", "n1->n3", "n2->n4", "n2->n6", "n3->n7", "n6->n8"}
+
 // TestPlace_ARoomThatDoesNotHoldFallsBackToTheDenial pins the denial as
-// the room's fallback, and its undoing: m's primary puts main under m,
-// and end, which z in m's row also feeds, lands beyond m's right column,
-// where z blocks the column's way out, so end gets room. But z, 40 wide,
-// runs straight into end, one block with it, which leaves z within the
-// node clearance of m->end's port: the room does not hold, and the next
-// round denies m its primary. Denied, m's exits still leave end's port
-// beyond the right column with z in the way: the denial bought no L, so
-// m gets its primary back, for good, and main runs under m again.
+// the room's fallback, and its undoing: n2's primary puts n6 under n2,
+// and its secondary's port, on n4, lies beyond n2's left column, where
+// n1 blocks the column's way out, so n2->n4 gets room. But the room would
+// put n4 right of n3, under n1, against the order n1's forced primary
+// needs: the forcing outranks the room, which gives way, and the next
+// round denies n2 its primary. Denied, n2's exits still leave n4's port
+// beyond the column with n1 in the way: the denial bought no L, so n2
+// gets its primary back, for good, and n6 runs under n2 again.
 func TestPlace_ARoomThatDoesNotHoldFallsBackToTheDenial(t *testing.T) {
+	_, x := placed1(t, screen, nil, gaveWay...)
+	assert.InDelta(t, x("n1"), x("n3"), 1e-9, "n1's main line")
+	assert.InDelta(t, x("n2"), x("n6"), 1e-9, "n2's main line")
+	_, got := decisions(t, screen, nil, gaveWay...)
+	assert.Equal(t, []string{
+		"secondary_room n1 n1->n4#0 n0 1", "secondary_room n2 n2->n4#0 n1 1",
+		"primary_denied n2 n2->n4#0 2",
+		"secondary_room n1 n1->n4#0 n0 1",
+		"primary_restored n2 n2->n4#0 2",
+		"secondary_room n1 n1->n4#0 n0 1",
+	}, primaryChanges(t, got))
+}
+
+// TestPlace_ARoomHoldsOverTheWireIntoItsNextNode pins S7's act 2 on a
+// room against an unforced link: m's primary puts main under m, and end,
+// which z in m's row also feeds, lands beyond m's right column, where z
+// blocks the column's way out, so end gets room. z, 40 wide, would run
+// straight into end, one block with it, which would leave z within the
+// node clearance of m->end's port; that link would break the room, so
+// alignment leaves it open, the room holds, and z keeps the node
+// clearance (12) beyond the port: m keeps its primary with no denial, and
+// z's wire into end takes the jog.
+func TestPlace_ARoomHoldsOverTheWireIntoItsNextNode(t *testing.T) {
 	widths := map[string]float64{"z": 40}
 	specs := []string{"s->m:diamond", "m->main", "m->end", "z->end", "main->next"}
-	_, x := placed1(t, screen, widths, specs...)
+	g, x := placed1(t, screen, widths, specs...)
 	assert.InDelta(t, x("m"), x("main"), 1e-9, "the main line under m")
+	p := newPlacer(g, screen)
+	port := p.offset(vertexOf(t, g, "end"), 2, ports.Tail) // m->end, edge 2
+	assert.InDelta(t, 20+12, x("z")-(x("end")+port), 1e-9, "z the node clearance beyond m->end's port")
 	_, got := decisions(t, screen, widths, specs...)
-	assert.Equal(t, []string{"secondary_room m m->end#0 z 1", "primary_denied m m->end#0 2", "primary_restored m m->end#0 1"}, primaryChanges(t, got))
+	assert.Equal(t, []string{"secondary_room m m->end#0 z 1"}, primaryChanges(t, got), "a room, and no denial")
 }
 
 // TestPlace_ANodeAtTheClearanceKeepsTheRowClear pins S7's row test on
@@ -669,10 +701,10 @@ func restarts(t *testing.T, got []map[string]any) float64 {
 // changes on two copies of each fixture above, side by side. The round
 // that finds b's and d's secondaries blocked gives both their rooms, with
 // no restart, and each cascade lays out as it does alone; the round that
-// finds m's and m2's rooms did not hold denies both in one restart, and
-// the settled round that finds those denials did not clear their rows
-// gives both primaries back in another. So the restarts do not grow with
-// the number of diamonds blocked side by side.
+// finds n2's and m2's rooms gave way (gaveWay and its copy) denies both in
+// one restart, and the settled round that finds those denials did not
+// clear their rows gives both primaries back in another. So the restarts
+// do not grow with the number of diamonds blocked side by side.
 func TestPlace_ARoundChangesEveryBlockedDiamondAtOnce(t *testing.T) {
 	two := append(slices.Clone(cascade), "s->c:diamond", "c->d:diamond", "c->ec", "d->ok2", "d->ed", "ok2->done2")
 	_, x := placed1(t, screen, nil, two...)
@@ -684,18 +716,25 @@ func TestPlace_ARoundChangesEveryBlockedDiamondAtOnce(t *testing.T) {
 	assert.Equal(t, []string{"secondary_room b b->eb#0 ea 1", "secondary_room d d->ed#0 ec 1"}, primaryChanges(t, got))
 	assert.Equal(t, float64(0), restarts(t, got), "rooms take no restart")
 
-	widths := map[string]float64{"z": 40, "z2": 40}
-	undone := []string{"s->m:diamond", "m->main", "m->end", "z->end", "main->next",
-		"s->m2:diamond", "m2->main2", "m2->end2", "z2->end2", "main2->next2"}
-	_, x = placed1(t, screen, widths, undone...)
-	assert.InDelta(t, x("m"), x("main"), 1e-9, "the main line under m")
-	assert.InDelta(t, x("m2"), x("main2"), 1e-9, "the main line under m2")
-	_, got = decisions(t, screen, widths, undone...)
+	undone := slices.Clone(gaveWay)
+	copied := strings.NewReplacer("n0", "m0", "n1", "m1", "n2", "m2", "n3", "m3", "n4", "m4", "n6", "m6", "n7", "m7", "n8", "m8")
+	for _, spec := range gaveWay {
+		undone = append(undone, copied.Replace(spec))
+	}
+	_, x = placed1(t, screen, nil, undone...)
+	assert.InDelta(t, x("n2"), x("n6"), 1e-9, "the main line under n2")
+	assert.InDelta(t, x("m2"), x("m6"), 1e-9, "the main line under m2")
+	_, got = decisions(t, screen, nil, undone...)
+	var changes []string
+	for _, c := range primaryChanges(t, got) {
+		if !strings.HasPrefix(c, "secondary_room") {
+			changes = append(changes, c)
+		}
+	}
 	assert.Equal(t, []string{
-		"secondary_room m m->end#0 z 1", "secondary_room m2 m2->end2#0 z2 1",
-		"primary_denied m m->end#0 2", "primary_denied m2 m2->end2#0 2",
-		"primary_restored m m->end#0 1", "primary_restored m2 m2->end2#0 1",
-	}, primaryChanges(t, got))
+		"primary_denied n2 n2->n4#0 2", "primary_denied m2 m2->m4#0 2",
+		"primary_restored n2 n2->n4#0 2", "primary_restored m2 m2->m4#0 2",
+	}, changes)
 	assert.Equal(t, float64(2), restarts(t, got), "both denials in one restart, both give-backs in another")
 }
 
@@ -716,21 +755,20 @@ func TestPlace_TheSecondPassGivesRoomAndDeniesNoPrimary(t *testing.T) {
 }
 
 // TestPlace_TheSecondPassDeniesNoPrimaryWhenARoomFails pins the second
-// pass's hold on the denial where the room does not hold: replayed with
-// m's primary on its bottom vertex and m->end on its right, as the router
-// draws them once the first pass gave m its primary back, the narrow z
-// still runs straight into end, within the clearance of m->end's port.
-// end gets its room again, which does not hold, and m keeps its primary:
-// the replay fixes the vertices, so no denial follows, and m->end jogs.
+// pass's hold on the denial where the room does not hold: gaveWay replayed
+// with each diamond's primary on its bottom vertex and its "no" branch
+// into n4 on its left, as the router draws them once the first pass gave
+// n2 its primary back. n2->n4 gets its room again, which gives way to n1's
+// forced primary again, and n2 keeps its primary: the replay fixes the
+// vertices, so no denial follows, and n2->n4 jogs past n1.
 func TestPlace_TheSecondPassDeniesNoPrimaryWhenARoomFails(t *testing.T) {
-	widths := map[string]float64{"z": 40}
-	specs := []string{"s->m:diamond", "m->main", "m->end", "z->end", "main->next"}
 	second := screen
-	second.Side = [][2]ports.Vertex{{}, {ports.Bottom, ports.Bottom}, {ports.Right, ports.Bottom}, {}, {}}
-	_, x := placed1(t, second, widths, specs...)
-	assert.InDelta(t, x("m"), x("main"), 1e-9, "the main line under m")
-	_, got := decisions(t, second, widths, specs...)
-	assert.Equal(t, []string{"secondary_room m m->end#0 z 1"}, primaryChanges(t, got), "a room, and no denial")
+	second.Side = [][2]ports.Vertex{{}, {ports.Left, ports.Bottom}, {ports.Bottom, ports.Bottom}, {ports.Left, ports.Bottom}, {ports.Bottom, ports.Bottom}, {}, {}}
+	_, x := placed1(t, second, nil, gaveWay...)
+	assert.InDelta(t, x("n2"), x("n6"), 1e-9, "the main line under n2")
+	assert.Less(t, x("n4"), x("n1"), "n4 stays left of n1: the room gave way")
+	_, got := decisions(t, second, nil, gaveWay...)
+	assert.Equal(t, []string{"secondary_room n1 n1->n4#0 n0 1", "secondary_room n2 n2->n4#0 n1 1"}, primaryChanges(t, got), "rooms, and no denial")
 }
 
 func TestPlace_ACounterFlowEndCancelsTheForcing(t *testing.T) {

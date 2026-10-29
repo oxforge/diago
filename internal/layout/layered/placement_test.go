@@ -279,9 +279,16 @@ func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
 // blocks the column of n0->n4, which ends at n4's first in-port. Found
 // blocked so, the primary is forced where it lies, and in the next round
 // n0->n4 gets its room past n1, whose wire into n4 then takes the jog.
+// Undone: n3, in n1's row, blocks the column of n1's secondary, n1->n5,
+// and n2's forced exit puts n3 beside n2's other branch, whose chain runs
+// straight into n5: aligned, that chain would hold n3 and n5 in one block
+// whose offsets break n1->n5's room, the room would not hold, and n1's
+// denial, clearing no row, would be undone. Alignment leaves that link
+// open, the room holds, and n2->n5 takes the jog.
 func TestLayout_ABlockedSecondaryRoutesAsAnL(t *testing.T) {
-	for _, c := range []struct{ name, file, primary string }{
-		{"unforced", "testdata/a-secondary-blocked-beside-an-unforced-primary.json", "n0->n3#0"},
+	for _, c := range []struct{ name, file, diamond, primary, secondary string }{
+		{"unforced", "testdata/a-secondary-blocked-beside-an-unforced-primary.json", "n0", "n0->n3#0", "n0->n4#0"},
+		{"undone", "testdata/a-room-beside-a-diamonds-straight-wire.json", "n1", "n1->n4#0", "n1->n5#0"},
 	} {
 		raw, err := os.ReadFile(c.file)
 		require.NoError(t, err)
@@ -291,7 +298,13 @@ func TestLayout_ABlockedSecondaryRoutesAsAnL(t *testing.T) {
 			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
 				g.Direction = dir
 				pg, _ := layLogged(t, *g, dir, false)
-				assertCascade(t, pg, *g, dir, []string{c.primary})
+				d := positioned(t, pg, c.diamond)
+				main := edge(t, pg, c.primary).Points
+				require.Len(t, main, 2, "%s runs straight on: %v", c.primary, main)
+				near(t, outVertex(d, dir), main[0], c.primary+" from the flow-axis vertex")
+				no := edge(t, pg, c.secondary).Points
+				require.Len(t, no, 3, "%s is an L: %v", c.secondary, no)
+				assert.True(t, sideVertex(d, no[0], dir), "%s leaves a side vertex: %v", c.secondary, no)
 			})
 		}
 	}
@@ -327,29 +340,28 @@ func TestLayout_ARoomGivesWayToAForcing(t *testing.T) {
 	}
 }
 
-// TestLayout_ADenialThatBuysNoLIsGivenBack pins the undo of S7's denial
-// on the finished layout, where the placement test stops at synthetic
-// widths: under DOWN and UP, z, as wide as its label makes it, also feeds
-// endendeeee and blocks m's right column; m's secondary gets room, the
-// room does not hold, and m is denied its primary; denied,
-// m->endendeeee still cannot leave as an L, so m gets its primary back,
-// and its main line runs straight on from its out-vertex into
-// mainmainmainmain. endendeeee's width is what keeps the room from
-// holding: as endendee, the room holds and m->endendee is an L.
-func TestLayout_ADenialThatBuysNoLIsGivenBack(t *testing.T) {
-	for _, dir := range []model.Direction{model.Down, model.Up} {
+// TestLayout_ARoomHoldsBesideAWireIntoItsNextNode pins S7's room on the
+// finished layout, in every direction, where the placement test stops at
+// synthetic widths: z, as wide as its label makes it, also feeds
+// endendeeee and stands in m's row, where it blocks m's right column, so
+// m's secondary gets room. z's wire would run straight into endendeeee,
+// one block with it whose offsets break the room; alignment leaves that
+// link open, so the room holds: m keeps its primary, with no denial, its
+// main line runs straight on, and m->endendeeee is an L. endendeeee is
+// wide enough that under DOWN and UP z still runs straight into its own
+// port; before, the room did not hold, m was denied its primary and given
+// it back, and m->endendeeee jogged.
+func TestLayout_ARoomHoldsBesideAWireIntoItsNextNode(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		g := graph(t, nil, "s->m:diamond", "m->mainmainmainmain", "m->endendeeee", "z->endendeeee", "mainmainmainmain->next")
 		pg, recs := layLogged(t, g, dir, false)
-		var changes []string
+		assertCascade(t, pg, g, dir, []string{"m->mainmainmainmain#0"})
 		for _, rec := range recs {
-			if d := rec["decision"]; d == "primary_denied" || d == "primary_restored" {
-				changes = append(changes, fmt.Sprint(d, " ", rec["node"], " ", rec["edge"]))
-			}
+			assert.NotContains(t, []any{"primary_denied", "primary_restored"}, rec["decision"], "%s", dir)
 		}
-		assert.Equal(t, []string{"primary_denied m m->endendeeee#0", "primary_restored m m->endendeeee#0"}, changes, "%s", dir)
-		pts := edge(t, pg, "m->mainmainmainmain#0").Points
-		require.Len(t, pts, 2, "%s: the main line runs straight on: %v", dir, pts)
-		near(t, outVertex(positioned(t, pg, "m"), dir), pts[0], dir.String()+" m's main line from its out-vertex")
+		if dir == model.Down || dir == model.Up {
+			assert.Len(t, edge(t, pg, "z->endendeeee#0").Points, 2, "%s: z runs straight into endendeeee", dir)
+		}
 	}
 }
 

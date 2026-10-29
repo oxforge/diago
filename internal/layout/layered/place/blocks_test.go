@@ -156,3 +156,25 @@ func TestAlign_AForcedBatchOutranksTheRooms(t *testing.T) {
 	x = align(in)
 	assert.GreaterOrEqual(t, x[at["o"]]-x[at["n"]], 15-1e-9)
 }
+
+// TestAlign_ALinkThatWouldBreakARoomInOneBlockStaysOpen pins act 2's
+// feasibility on a room's two vertices: the room keeps o 15 right of n,
+// and the exempt link o->n, a candidate at any residual, would join them
+// in one block with o straight over n, whose offsets break the room. The
+// batch is rejected, the link stays open, and the room holds. A forced
+// link outranks the room: forced, o->n runs straight, and the room gives
+// way.
+func TestAlign_ALinkThatWouldBreakARoomInOneBlockStaysOpen(t *testing.T) {
+	g, at := flat(30, []string{"o"}, []string{"n"})
+	l := hop(at, 0, "o", "n", 0)
+	l.exempt = true
+	in := fixture(g, at, map[string]float64{"o": 0, "n": 0}, l)
+	in.rooms = []room{{next: at["n"], other: at["o"], sign: 1}}
+	x := align(in)
+	assert.InDelta(t, 15, x[at["o"]]-x[at["n"]], 1e-9, "o the room's 15 right of n: the link stays open")
+
+	in.links = []link{forcedLink(hop(at, 0, "o", "n", 0))}
+	x = align(in)
+	assert.InDelta(t, 0, x[at["o"]]-x[at["n"]], 1e-9, "forced, n runs straight under o: the room gave way")
+	assert.Empty(t, keptRooms(in, blocks{root: []int{0, 0}, offset: []float64{0, 0}}, in.rooms), "a room one block's offsets break is no longer kept")
+}

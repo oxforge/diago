@@ -64,9 +64,11 @@ type candidate struct {
 // forced ones are candidates, sorted by residual, then edge, then upper
 // vertex, and tried in tie batches (equal residuals sharing an endpoint),
 // each accepted all or nothing when it stays consistent and feasible with
-// the rooms kept so far. A forced batch outranks the rooms: one that only
-// they make infeasible is accepted, and the rooms its order contradicts
-// give way. After a round that accepts a batch, the blocks are compacted
+// the rooms kept so far, which a batch also breaks when it joins a room's
+// two vertices in one block whose offsets break it. A forced batch
+// outranks the rooms: one that only they make infeasible is accepted, and
+// the rooms its order or its offsets contradict give way. After a round
+// that accepts a batch, the blocks are compacted
 // toward the reference under the minimum separations and the kept rooms.
 func align(in alignInput) []float64 {
 	g := in.g
@@ -132,9 +134,10 @@ func align(in alignInput) []float64 {
 
 // keptRooms returns the rooms, in order, that agree with the blocks b and
 // with the rooms kept before them (S7): a room whose two blocks the order
-// of b and of the kept rooms already puts the other way round gives way.
-// A room whose two vertices share a block is kept, though it orders no
-// two blocks: its offsets meet it or not, and S7 finds out on the result.
+// of b and of the kept rooms already puts the other way round gives way,
+// and so does a room whose two vertices share a block whose offsets break
+// it (a forced batch put them there); one whose offsets meet it is kept,
+// though it orders no two blocks.
 func keptRooms(in alignInput, b blocks, rooms []room) []room {
 	g := in.g
 	succ := make([][]int, len(g.Vertices))
@@ -147,10 +150,12 @@ func keptRooms(in alignInput, b blocks, rooms []room) []room {
 	}
 	var kept []room
 	for _, r := range rooms {
-		left, right, _ := in.space.roomSep(g, r)
+		left, right, gap := in.space.roomSep(g, r)
 		a, c := b.root[left], b.root[right]
 		if a == c {
-			kept = append(kept, r)
+			if b.offset[right]-b.offset[left] >= gap-realizedTolerance {
+				kept = append(kept, r)
+			}
 			continue
 		}
 		if leadsTo(succ, c, a) {
@@ -279,8 +284,9 @@ func build(g *lgraph.Graph, chosen []link) (blocks, bool) {
 // vertex in one layer, however much space there is, two blocks that swap
 // sides between layers, and a room the order contradicts all make it
 // cyclic, and with it the separation constraints. A room whose two
-// vertices share a block is no order between blocks: its offsets keep it
-// or not, and S7 finds out on the result.
+// vertices share a block is no order between blocks: the placement is
+// infeasible when the block's offsets break the room (S7), and the batch
+// that joined them, unless forced, stays open.
 func feasible(in alignInput, prefix [][]float64, b blocks, rooms []room) bool {
 	g := in.g
 	for l, layer := range g.Layers {
@@ -309,9 +315,15 @@ func feasible(in alignInput, prefix [][]float64, b blocks, rooms []room) bool {
 		}
 	}
 	for _, r := range rooms {
-		left, right, _ := in.space.roomSep(g, r)
+		left, right, gap := in.space.roomSep(g, r)
 		a, c := b.root[left], b.root[right]
-		if a == c || joined[[2]int{a, c}] {
+		if a == c {
+			if b.offset[right]-b.offset[left] < gap-realizedTolerance {
+				return false // one block whose offsets break the room
+			}
+			continue
+		}
+		if joined[[2]int{a, c}] {
 			continue
 		}
 		joined[[2]int{a, c}] = true
