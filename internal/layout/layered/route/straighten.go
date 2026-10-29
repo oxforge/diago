@@ -331,8 +331,11 @@ func (r *router) jogFloor() float64 { return r.o.Clearance }
 // that the jog there is none or at least the floor, when each stop of the
 // run may move there (free) and keeps its row clear there as a back
 // edge's dummy on its column does (dummyRoom). It reports whether the run
-// moved; nothing moves where one may not, nor where the stop past the run
-// lies within the floor of the column on the run's side.
+// moved; nothing moves where one may not, where another edge holds an x
+// between the run and that x in the run's channels (sweeps), since the
+// run would cross its wire and a crossing (Q1) outweighs a micro-jog, nor
+// where the stop past the run lies within the floor of the column on the
+// run's side.
 func (r *router) moveOff(w wire, e, j, k, step int, x float64) bool {
 	stops, floor := w.stops, r.jogFloor()
 	off := stops[j] - x
@@ -348,7 +351,7 @@ func (r *router) moveOff(w wire, e, j, k, step int, x float64) bool {
 	}
 	chain := r.g.Chains[e]
 	for m := j; m != k; m += step {
-		if !r.free(w, m, to, e) || !r.dummyRoom(chain[m], to) {
+		if !r.free(w, m, to, e) || !r.dummyRoom(chain[m], to) || r.sweeps(w, m, e, to) {
 			return false
 		}
 	}
@@ -357,6 +360,21 @@ func (r *router) moveOff(w wire, e, j, k, step int, x float64) bool {
 		r.hold(e, m, to)
 	}
 	return true
+}
+
+// sweeps reports whether another edge holds an x strictly between stop i
+// of edge e's wire w and x in the stop's channels: moving there, the stop
+// would cross that edge's wire (moveOff; S8, Stops).
+func (r *router) sweeps(w wire, i, e int, x float64) bool {
+	lo, hi := min(w.stops[i], x), max(w.stops[i], x)
+	for _, c := range w.channels(i) {
+		for _, cl := range r.claims[c] {
+			if cl.edge != e && cl.x > lo && cl.x < hi {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // giveRoom makes room on x, a side column, for the held run of dummy stops

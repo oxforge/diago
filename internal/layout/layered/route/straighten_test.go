@@ -789,10 +789,15 @@ func TestRoute_AMovedStopFreesItsOldX(t *testing.T) {
 // that port: when t is a diamond, whose in-vertex never moves; and when s
 // lies 12.5 px out, where s->t's jog from it would come out 11.5 px long.
 // When u->w beside a's port holds that x too, the run may not move off,
-// and the 1 px step stays. The control: with s->t at 269 a->m runs
-// straight on the column, a's port sliding under it
-// (TestRoute_ABackEdgeRunsOnItsPinnedSideColumn). Every screen case runs
-// under DOWN and RIGHT. In the text profile, where every shape is a box,
+// and the 1 px step stays. When u->w runs through the run's rows on two
+// dummies at 250, from u and w at 100, between the run and a's port, the
+// run does not move off either: it would cross u->w twice, and a crossing
+// outweighs a micro-jog, so the 1 px step stays; with those dummies at
+// 228, past a's port, the run moves off onto it, crossing nothing. The
+// control: with s->t at 269 a->m runs straight on the column, a's port
+// sliding under it (TestRoute_ABackEdgeRunsOnItsPinnedSideColumn). No
+// screen case crosses a wire, and each runs under DOWN and RIGHT. In the
+// text profile, where every shape is a box,
 // the back edge leaves rect m's right face, its column Reach out at 17.5,
 // the run a cell inside it; s->t's two dummies and its in-port, a cell and
 // a half from the column (InLaneGap 2), move half a cell out, its first jog
@@ -806,45 +811,58 @@ func TestRoute_AHeldDummyRunMeetsItsSideColumnWithoutAStep(t *testing.T) {
 	right.Dir = model.Right
 	for _, o := range []Options{screen, right} {
 		for _, tc := range []struct {
-			name   string
-			st     string
-			s, d   float64 // s's x, and s->t's dummies' and t's
-			beside bool    // u->w beside a's port, in the run's rows
-			am     []model.Point
-			sto    float64 // where s->t's dummies and t's port end
-			stops  int     // s->t's route points
+			name  string
+			st    string
+			s, d  float64 // s's x, and s->t's dummies' and t's
+			uw    string  // u->w, if any: "beside" a's port, or "through" the run's rows
+			ud    float64 // u->w's dummies' x, through the run's rows
+			step  bool    // the 1 px step stays
+			am    []model.Point
+			sto   float64 // where s->t's dummies and t's port end
+			stops int     // s->t's route points
 		}{
-			{"control", "s->t", 269, 269, false, pts(260, 160, 260, 20, 240, 20), 269, 2},
-			{"held", "s->t", 267, 267, false, pts(240, 168, 240, 144, 260, 144, 260, 20, 240, 20), 268, 2},
-			{"t a diamond", "s->t:diamond", 267, 267, false, pts(240, 168, 240, 64, 260, 64, 260, 20, 240, 20), 267, 2},
-			{"s far out", "s->t", 279.5, 267, false, pts(240, 176, 240, 64, 260, 64, 260, 20, 240, 20), 267, 4},
-			{"t a diamond, u->w beside a's port", "s->t:diamond", 267, 267, true,
+			{"control", "s->t", 269, 269, "", 0, false, pts(260, 160, 260, 20, 240, 20), 269, 2},
+			{"held", "s->t", 267, 267, "", 0, false, pts(240, 168, 240, 144, 260, 144, 260, 20, 240, 20), 268, 2},
+			{"t a diamond", "s->t:diamond", 267, 267, "", 0, false, pts(240, 168, 240, 64, 260, 64, 260, 20, 240, 20), 267, 2},
+			{"s far out", "s->t", 279.5, 267, "", 0, false, pts(240, 176, 240, 64, 260, 64, 260, 20, 240, 20), 267, 4},
+			{"t a diamond, u->w beside a's port", "s->t:diamond", 267, 267, "beside", 0, true,
 				pts(240, 256, 240, 232, 259, 232, 259, 64, 260, 64, 260, 20, 240, 20), 267, 2},
+			{"t a diamond, u->w between the run and a's port", "s->t:diamond", 267, 267, "through", 250, true,
+				pts(240, 184, 240, 160, 259, 160, 259, 64, 260, 64, 260, 20, 240, 20), 267, 2},
+			{"t a diamond, u->w past a's port_control", "s->t:diamond", 267, 267, "through", 228, false,
+				pts(240, 176, 240, 64, 260, 64, 260, 20, 240, 20), 267, 2},
 		} {
 			t.Run(fmt.Sprintf("%s, %v", tc.name, o.Dir), func(t *testing.T) {
 				specs, ranks, reversed := []string{"m:diamond", "a", "a->m", tc.st}, []int{0, 3, 0, 3}, []bool{true, false}
 				xs := map[string]float64{
 					"m": 200, "a->m#0@1": 259, "a->m#0@2": 259, "a": 240,
 					"s": tc.s, "s->t#0@1": tc.d, "s->t#0@2": tc.d, "t": tc.d}
-				if tc.beside {
+				switch tc.uw {
+				case "beside": // layers: u 1 and w 2, one hop
 					specs, ranks, reversed = append(specs, "u->w"), append(ranks, 1, 2), append(reversed, false)
 					xs["u"], xs["w"] = 235, 235
+				case "through": // layers: u 0 and w 3, through two dummies
+					specs, ranks, reversed = append(specs, "u->w"), append(ranks, 0, 3), append(reversed, false)
+					xs["u"], xs["u->w#0@1"], xs["u->w#0@2"], xs["w"] = 100, tc.ud, tc.ud, 100
 				}
 				lv := lgraphtest.Level(t, specs...)
 				for i := 2; i < len(lv.Nodes); i++ {
 					lv.Nodes[i].W = 8 // s, t, u, w
 				}
-				// layers: m and s 0, a and t 3, u 1 and w 2; a->m reversed, through two dummies
+				// layers: m and s 0, a and t 3; a->m reversed, through two dummies
 				g, err := lgraph.Build(lv, ranks, reversed, 8)
 				require.NoError(t, err)
-				_, route := twice(t, g, o, xs)
+				res, route := twice(t, g, o, xs)
 				am := route("a->m#0")
-				for i := 1; i+2 < len(am); i++ {
-					if !tc.beside {
-						assert.GreaterOrEqual(t, math.Hypot(am[i+1].X-am[i].X, am[i+1].Y-am[i].Y), 12-1e-6, "a->m's segment %d: %v", i, am)
-					}
+				for i := 1; i+2 < len(am) && !tc.step; i++ {
+					assert.GreaterOrEqual(t, math.Hypot(am[i+1].X-am[i].X, am[i+1].Y-am[i].Y), 12-1e-6, "a->m's segment %d: %v", i, am)
 				}
 				assertRoute(t, tc.am, am)
+				crossings := 0
+				for _, c := range Crossings(res.Edges, 5) {
+					crossings += len(c)
+				}
+				assert.Zero(t, crossings, "no wire crosses another: %v", res.Edges)
 				st := route("s->t#0")
 				require.Len(t, st, tc.stops, "s->t: %v", st)
 				assert.Equal(t, tc.sto, st[len(st)-1].X, "s->t ends on t: %v", st)
