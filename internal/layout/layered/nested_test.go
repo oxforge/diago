@@ -800,7 +800,7 @@ func TestNesting_CorridorSeatsReachAGroupThroughTheKeys(t *testing.T) {
 func testNesting(t *testing.T, g model.Graph) *nesting {
 	t.Helper()
 	cfg := screen()
-	sizes := size.Measure(context.Background(), g.Nodes, cfg.Size)
+	sizes := size.Measure(context.Background(), g, cfg.Size)
 	n, err := arrangeNested(context.Background(), g, sizes, cfg, model.Down, nil)
 	require.NoError(t, err)
 	return n

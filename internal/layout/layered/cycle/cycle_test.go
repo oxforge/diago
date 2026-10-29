@@ -108,3 +108,29 @@ func acyclic(lv *lgraph.Level, reversed []bool) bool {
 	}
 	return len(queue) == len(lv.Nodes)
 }
+
+// Back is Break with no previous layout: on 200 random graphs it reverses
+// the edges Break reverses, and the graphs hold cycles for it to break.
+func TestBack_IsAFreshBreak(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 5))
+	reversals := 0
+	for trial := range 200 {
+		n := 2 + rng.IntN(12)
+		specs := make([]string, 0, 3*n)
+		for i := range n {
+			specs = append(specs, fmt.Sprintf("n%d", i))
+		}
+		for range rng.IntN(3 * n) {
+			specs = append(specs, fmt.Sprintf("n%d->n%d", rng.IntN(n), rng.IntN(n)))
+		}
+		lv := lgraphtest.Level(t, specs...)
+		got := Back(lv)
+		assert.Equal(t, Break(context.Background(), lv, nil), got, "trial %d: %v", trial, specs)
+		for _, r := range got {
+			if r {
+				reversals++
+			}
+		}
+	}
+	assert.Positive(t, reversals, "the graphs must hold cycles")
+}

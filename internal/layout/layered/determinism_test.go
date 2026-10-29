@@ -436,6 +436,40 @@ func TestLayout_DeterministicCompactLabels(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicParallelLabels is C1 for S1's Parallel labels:
+// a cascade of "Accept 0?" to "Accept 2?", which wraps alike on two
+// lines, and a fan of two circles labelled "a b", whose counts tie on
+// MinW and so on their sum, keeping one line, laid out 50 times.
+func TestLayout_DeterministicParallelLabels(t *testing.T) {
+	g := graph(t, map[string]string{"d0": "Accept 0?", "d1": "Accept 1?", "d2": "Accept 2?", "c1": "a b", "c2": "a b"},
+		"s->d0:diamond", "d0->d1:diamond", "d1->d2:diamond", "d0->p", "p->c1:circle", "p->c2:circle", "d2->ok")
+	ctx, buf := layoutdbgtest.Capture()
+	pg, err := Layout(ctx, g, screen(), nil)
+	require.NoError(t, err)
+	lines := map[string][]string{}
+	for _, n := range pg.Nodes {
+		if n.Lines != nil || n.Shape != model.ShapeRect {
+			lines[n.ID] = n.Lines
+		}
+	}
+	require.Equal(t, map[string][]string{"d0": {"Accept", "0?"}, "d1": {"Accept", "1?"}, "d2": {"Accept", "2?"}, "c1": nil, "c2": nil},
+		lines, "the fixture must wrap alike and tie")
+	groups := 0
+	for _, rec := range layoutdbgtest.Records(t, buf) {
+		if rec["decision"] == "siblings_wrapped" {
+			groups++
+		}
+	}
+	require.Equal(t, 2, groups, "the cascade and the fan")
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		g.Direction = dir
+		first := runLayout(t, g, screen())
+		for range 49 {
+			require.Equal(t, first, runLayout(t, g, screen()))
+		}
+	}
+}
+
 // TestLayout_DeterministicClassDiagram is C1 for record boxes,
 // adornments and cardinalities, among them a cardinality that follows its
 // route around a turn (S10) under RIGHT.
