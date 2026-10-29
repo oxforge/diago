@@ -420,8 +420,9 @@ func TestArrange_DeterministicLoops(t *testing.T) {
 // jog that keeps off its trunk's rail for a lane of its own, two text
 // wires that swap columns, one of whose stops moves off the column they
 // share, two parallel wires that nearly swap columns, one of whose stops
-// moves off the column it faces where no lane cycle follows,
-// self-loops on a rect and on a diamond, labels competing for one spot,
+// moves off the column it faces where no lane cycle follows, ports that
+// no step clears taking a spot exactly beside other ports or refusing
+// one that leaves their lane order worse, self-loops on a rect and on a diamond, labels competing for one spot,
 // cardinalities and adornments, crossings, the text adapter with nodes
 // grown for their ports, text labels snapped to whole cells and tested
 // against the cells drawn on an axis the frame turns over, labels
@@ -455,6 +456,8 @@ func TestLayout_Deterministic(t *testing.T) {
 			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, model.Up, false},
 		{"text wires that swap columns", []string{"n5->n3", "n4->n3", "n4->n2", "n2->n3", "n4->n5", "n3->n4", "n1->n2", "n1->n4"}, model.Down, true},
 		{"parallel wires that nearly swap columns", []string{"n0:cylinder", "n2:diamond", "n3:circle", "n3->n2", "n2->n3", "n2->n0", "n3->n2", "n2->n3"}, model.Right, false},
+		{"ports that take a spot beside others or refuse one", []string{"n0", "n1", "n2:diamond", "n3:diamond", "n4:diamond", "n5:diamond",
+			"n0->n3", "n1->n3", "n0->n2", "n1->n2", "n1->n2", "n1->n4", "n1->n4", "n0->n4", "n0->n5", "n1->n5"}, model.Right, false},
 		{"text faces grown for their ports", []string{"h->a", "h->b", "h->c", "h->d", "h->e", "h->f", "a->z", "b->z", "c->z", "d->z"}, model.Right, true},
 		{"text labels on turned cells", []string{"a->b", "a->c", "a->d", "b->e", "c->e", "d->e", "a->e"}, model.Up, true},
 		{"labels sliding past their turns", []string{"gw->users", "gw->orders", "gw->billing", "gw->search"}, model.Right, false},

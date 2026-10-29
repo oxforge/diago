@@ -317,9 +317,11 @@ func (r *router) swapOff(e, s, other int, partner float64) (swapMove, bool) {
 
 // clean reports whether move m leaves the lane order of every channel its
 // stops run through releasing no more units from a cycle of constraints
-// than it does now (unswap; S8, Lanes): a unit released crosses another
-// wire, or runs beside one, to keep the two apart. It tries the stops
-// alone, which are all the lane order reads, and puts them back.
+// than it does now (unswap; S8, Lanes), as a port that gives way to a spot
+// beside other ends must too (besideSpot; S8, Ports): a unit released
+// crosses another wire, or runs beside one, to keep the two apart. It
+// tries the stops alone, which are all the lane order reads, and puts
+// them back.
 func (r *router) clean(m swapMove) bool {
 	w := r.wires[m.e]
 	var channels []int

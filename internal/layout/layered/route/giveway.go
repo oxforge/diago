@@ -20,6 +20,10 @@ import (
 // (S9) never move, nor does a side column here: it gave way already, in
 // columns, and a port moves off one that found no spot there; but the
 // column of the exit whose first hop ends on the port follows it (follow).
+// Where no step of the port's lands on a clear spot, it takes one exactly
+// InLaneGap beside the ends it must clear (besideSpot), unless it is a
+// terminal's, where the parent level anchors its wire (S9). Each port
+// that gives way is logged, found or not.
 func (r *router) deconflict(ctx context.Context) {
 	for e, chain := range r.g.Chains {
 		if len(chain) < 2 {
@@ -42,7 +46,16 @@ func (r *router) deconflict(ctx context.Context) {
 				continue
 			}
 			x, passes, ok := r.spot(c, e, v, which, x0)
+			beside, refused := false, 0
+			if !ok && !r.g.IsTerminal(v) {
+				x, refused, ok = r.besideSpot(c, e, v, which, i, x0)
+				beside = ok
+			}
 			if !ok {
+				layoutdbg.Decision(ctx, "port_gave_way",
+					"phase", "route", "module", "diago", "spec_ref", "S8",
+					"edge", r.g.Level.Edges[e].ID, "end", endName(which), "from", x0, "to", x0, "passes", false, "reordered", 0,
+					"column_followed", false, "found", false, "beside", false, "refused", refused)
 				continue
 			}
 			r.move(c, e, i, x)
@@ -54,7 +67,7 @@ func (r *router) deconflict(ctx context.Context) {
 			layoutdbg.Decision(ctx, "port_gave_way",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
 				"edge", r.g.Level.Edges[e].ID, "end", endName(which), "from", x0, "to", x, "passes", passes, "reordered", reordered,
-				"column_followed", followed)
+				"column_followed", followed, "found", true, "beside", beside, "refused", refused)
 		}
 	}
 }
@@ -106,6 +119,61 @@ func (r *router) spot(c, e, v, which int, x0 float64) (x float64, passes, ok boo
 		}
 	}
 	return x, passes, ok
+}
+
+// besideSpot is the spot a port of edge e on node v (which: its head or
+// its tail), stop i of its wire at x0 in channel c, gives way to where no
+// step of spot is clear (S8, Ports): of the spots exactly InLaneGap
+// beside another node's port or side column, or a dummy column, in
+// channel c, within four steps of x0, nearest first, right before left,
+// the first that lies over the middle nine tenths of its face's usable
+// span, is clear as a step's spot must be, passes no other end of v,
+// leaves its wire no jog shorter than Q2's floor (jogFloor) against the
+// stop next to it, and leaves the channel's lane order releasing no more
+// units from a cycle than it does now (clean); refused counts the spots
+// only that last condition turned down. Between two such ends 2 ×
+// InLaneGap apart the one clear spot lies exactly InLaneGap from both,
+// where a step lands only from a whole number of steps away. ok is false
+// when none is.
+func (r *router) besideSpot(c, e, v, which, i int, x0 float64) (x float64, refused int, ok bool) {
+	var spots []float64
+	for _, cl := range r.claims[c] {
+		if cl.edge == e || cl.node == v {
+			continue
+		}
+		for _, dir := range [2]float64{1, -1} {
+			at := cl.x + dir*r.o.InLaneGap
+			for math.Abs(at-cl.x) < r.o.InLaneGap {
+				at = math.Nextafter(at, at+dir)
+			}
+			if d := math.Abs(at - x0); d > noise && d <= 4*r.o.InLaneGap+noise {
+				spots = append(spots, at)
+			}
+		}
+	}
+	slices.SortStableFunc(spots, func(a, b float64) int {
+		if da, db := math.Abs(a-x0), math.Abs(b-x0); math.Abs(da-db) > noise {
+			return cmp.Compare(da, db)
+		}
+		return cmp.Compare(b, a) // right before left
+	})
+	next := r.wires[e].stops[1]
+	if which == ports.Tail {
+		next = r.wires[e].stops[i-1]
+	}
+	for _, at := range spots {
+		if !r.onSpan(v, which, at) || !r.clear(c, at, e, v, r.o.InLaneGap/2) || r.passes(c, e, v, x0, at) {
+			continue
+		}
+		if d := math.Abs(next - at); d > noise && d < r.jogFloor() {
+			continue
+		}
+		if r.clean(swapMove{e: e, s: i, step: 1, run: 1, x: at}) {
+			return at, refused, true
+		}
+		refused++
+	}
+	return 0, refused, false
 }
 
 // passes reports whether a port of edge e on node v that moves from x0 to

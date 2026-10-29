@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layout/layered/route"
 	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
@@ -1120,6 +1121,87 @@ func TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap(t *testing.T) {
 				specs := slices.Clone(c.specs)
 				specs = slices.Delete(specs, slices.Index(specs, c.control), slices.Index(specs, c.control)+1)
 				lay(t, specs, c.group, dir)
+			})
+		}
+	}
+}
+
+// TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear
+// pins S8's ports on the finished layout, on screen, in every direction:
+// a port that lands within InLaneGap of other ports and finds no clear
+// spot among its steps takes the nearest spot exactly InLaneGap beside
+// them, where it passes no other end of its node and the channel's lane
+// order then crosses no more pairs of jogs and releases no more units
+// than it does now. The cases are random small graphs, minimal for
+// their defect: group g1's terminals 16 apart feed cylinder n0, whose
+// in-ports n7->n0#0 and n7->n0#1 land 6.7 and 2.6 px beside the terminal
+// of back edge n0->n5#0, whose side column, Reach out and hemmed by a
+// terminal 5.6 px off, cannot give way; their steps all land beside
+// another terminal, the two take the spots between them and the side
+// column keeps the track gap (RIGHT and LEFT, the probe's congruent seed
+// 388 remade small); and rects n0 and n1 feeding diamonds, where
+// n1->n2#1's port keeps off the spot beside n2's trunk, which would leave
+// it a jog under Q2's floor into the trunk and part it from the rail
+// there, so that the lane order would run n0->n2#0 across n0->n4#0 twice,
+// and n1->n5#0's port takes its spot beside (RIGHT and LEFT). Each logs,
+// where it had its defect, a port taking a spot beside.
+func TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear(t *testing.T) {
+	cases := []struct {
+		name   string
+		specs  []string
+		groups []model.Group
+		beside []string          // the edges whose port takes a spot beside, where the case had its defect
+		stays  []string          // the edges whose port finds no spot there and stays
+		apart  [2]string         // two edges that must not cross there, if any
+		dirs   []model.Direction // where it had its defect
+	}{
+		{"terminals feeding a cylinder", []string{"n0:cylinder", "n1:hexagon", "n2:hexagon", "n5:cylinder", "n6:rounded", "n7:hexagon", "n8:cylinder",
+			"n7->n2", "n6->n0", "n1->n5", "n7->n0", "n7->n0", "n0->n5", "n1->n8", "n0->n8"},
+			[]model.Group{{ID: "g0", Label: "G0", Contains: []string{"n2", "n5", "n6"}}, {ID: "g1", Label: "G1", Contains: []string{"n0", "n1"}}},
+			[]string{"n7->n0#0", "n7->n0#1"}, nil, [2]string{}, []model.Direction{model.Right, model.Left}},
+		{"rects feeding diamonds", []string{"n0", "n1", "n2:diamond", "n3:diamond", "n4:diamond", "n5:diamond",
+			"n0->n3", "n1->n3", "n0->n2", "n1->n2", "n1->n2", "n1->n4", "n1->n4", "n0->n4", "n0->n5", "n1->n5"},
+			nil, []string{"n1->n5#0"}, []string{"n1->n2#1"}, [2]string{"n0->n2#0", "n0->n4#0"}, []model.Direction{model.Right, model.Left}},
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				g := graph(t, nil, c.specs...)
+				g.Groups = c.groups
+				g.Direction = dir
+				ctx, buf := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, g, screen(), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+					t.Errorf("%s %s %s: %s", dir, v.Rule, v.Subject, v.Detail)
+				}
+				if !slices.Contains(c.dirs, dir) {
+					return
+				}
+				recs := layoutdbgtest.Records(t, buf)
+				for _, e := range c.beside {
+					assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+						return r["decision"] == "port_gave_way" && r["edge"] == e && r["beside"] == true
+					}), "%s: %s's port takes a spot beside", dir, e)
+				}
+				for _, e := range c.stays {
+					assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+						return r["decision"] == "port_gave_way" && r["edge"] == e && r["found"] == false
+					}), "%s: %s's port finds no spot and stays", dir, e)
+				}
+				if c.apart[0] == "" {
+					return
+				}
+				var routes [][]model.Point
+				for _, id := range c.apart {
+					for _, e := range pg.Edges {
+						if e.ID == id {
+							routes = append(routes, e.Points)
+						}
+					}
+				}
+				require.Len(t, routes, 2)
+				assert.Empty(t, route.Crossings(routes, 0)[1], "%s: %s and %s do not cross", dir, c.apart[0], c.apart[1])
 			})
 		}
 	}

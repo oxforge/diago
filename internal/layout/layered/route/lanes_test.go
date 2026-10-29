@@ -292,9 +292,11 @@ func TestPack_AFanPairsOnlyLoneJogsHeadingApart(t *testing.T) {
 // takes a lane that keeps at least InLaneGap to every run already there,
 // a floor with no tolerance beyond float noise. a->c jogs from 100 to 120
 // and b->d from 128 to 148, exactly InLaneGap (8) apart: one lane. 0.1
-// nearer, they take two.
+// nearer, they take two. The four nodes have no width, so no port of
+// theirs gives way: a box's would, to exactly InLaneGap beside the other
+// wire's port (S8, Ports).
 func TestRoute_JogsExactlyTheInLaneGapApartShareALane(t *testing.T) {
-	widths := map[string]float64{"a": 8, "b": 8, "c": 8, "d": 8}
+	widths := map[string]float64{"a": 0, "b": 0, "c": 0, "d": 0}
 	r, _ := routed(t, graph(t, widths, "a->c", "b->d"), screen, map[string]float64{"a": 100, "b": 128, "c": 120, "d": 148})
 	assert.Equal(t, []int{1}, r.Lanes, "8 apart: one lane")
 	r, _ = routed(t, graph(t, widths, "a->c", "b->d"), screen, map[string]float64{"a": 100, "b": 127.9, "c": 120, "d": 147.9})
@@ -664,43 +666,74 @@ func TestRoute_ANearSwapMovesAStopOffTheColumnItFaces(t *testing.T) {
 
 // cycled routes a channel where a near swap's first move would make the
 // lane order release a cycle (S8, Lanes): group G above rect N, 24 px
-// wide, and node M, of shape. G->N#0 runs from an anchored port at 20 to
-// N's left port (-4), G->N#1 from one at 41 to its right port (4), and
-// G->M from one at -1 to M's in-port (40). G->N#1 and G->M nearly swap
-// columns (5 and 1 px). G->M's column from above lies within InLaneGap of
-// G->N#0's column down, so G->M sits above G->N#0, and G->N#0 above
-// G->N#1, which would otherwise cross it. N is too narrow for its ports
-// to give way. It returns the routes and the columns_swapped records.
-func cycled(t *testing.T, shape string, w float64) ([][]model.Point, []map[string]any) {
+// wide, and node M, of shape, in N's row, or with below in the row under
+// it through a dummy at 40. G->N#0 runs from an anchored port at 20 to N's
+// left port (-4), G->N#1 from one at 41 to its right port (4), and G->M
+// from one at -1 to M's in-port, or its dummy, at 40. G->N#1 and G->M
+// nearly swap columns (5 and 1 px). G->M's column from above lies within
+// InLaneGap of G->N#0's column down, so G->M sits above G->N#0, and
+// G->N#0 above G->N#1, which would otherwise cross it. With held, G->Y
+// runs straight down at -16 from an anchored port to Y, of no width, and
+// holds N's left port off the one spot it could give way to, exactly
+// InLaneGap beside G->M's column (-9; S8, Ports); N's right port's spot
+// there (7) would release the cycle, so neither gives way. It returns the
+// routes, the columns_swapped records and the port_gave_way ones.
+func cycled(t *testing.T, shape string, w float64, held, below bool) ([][]model.Point, []map[string]any, []map[string]any) {
 	t.Helper()
-	g := shaped(t, func(lv *lgraph.Level) {
-		lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 200, 100
-		lv.Nodes[1].W, lv.Nodes[2].W = 24, w
-		lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: 0}
-		lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: 21}
-		lv.Edges[2].Anchor[0] = lgraph.Anchor{On: true, At: -21}
-	}, "G->N", "G->N", "G->M:"+shape)
+	specs := []string{"G->N", "G->N", "G->M:" + shape}
+	xs := map[string]float64{"G": 20, "N": 0, "M": 40}
+	ranks := []int{0, 1, 1}
+	if held {
+		specs = append(specs, "G->Y")
+		xs["Y"] = -16
+		ranks = append(ranks, 1)
+	}
+	if below {
+		ranks[2] = 2
+		xs["G->M#0@1"] = 40
+	}
+	lv := lgraphtest.Level(t, specs...)
+	lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 200, 100
+	lv.Nodes[1].W, lv.Nodes[2].W = 24, w
+	lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: 0}
+	lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: 21}
+	lv.Edges[2].Anchor[0] = lgraph.Anchor{On: true, At: -21}
+	if held {
+		lv.Nodes[3].W = 0
+		lv.Edges[3].Anchor[0] = lgraph.Anchor{On: true, At: -36}
+	}
+	g, err := lgraph.Build(lv, ranks, nil, 8)
+	require.NoError(t, err)
 	ctx, buf := layoutdbgtest.Capture()
-	res := Route(ctx, g, positions(t, g, map[string]float64{"G": 20, "N": 0, "M": 40}), screen)
-	return res.Edges, named(t, buf, "columns_swapped")
+	res := Route(ctx, g, positions(t, g, xs), screen)
+	return res.Edges, named(t, buf, "columns_swapped"), named(t, buf, "port_gave_way")
 }
 
 // TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle pins S8's lanes on
 // a near swap whose move would make its channel's lane order release a
-// cycle (cycled): G->N#1's port moving out to InLaneGap from G->M's
+// cycle (cycled, held): G->N#1's port moving out to InLaneGap from G->M's
 // column above puts G->N#1 above G->M, above G->N#0, above G->N#1, and
 // the unit released would cross G->N#0 twice. With M a diamond, whose
 // in-vertex never moves, no other move is left: the jogs keep their
 // columns, G->N#0 and G->N#1 cross nowhere, and columns_swapped logs the
-// pair with no edge moved and the move refused. With M a rect 16 px wide,
-// whose port slides as far as the move needs but no farther (S8, Ports),
-// the next move is tried: M's port moves to InLaneGap inside G->N#1's
-// column above (33), which releases no cycle, and no two verticals run
-// side by side.
+// pair with no edge moved and the move refused. With M a rect 16 px wide
+// in the row below, the next move is tried: G->M's dummy and M's port,
+// which slides as far as the move needs but no farther, move to InLaneGap
+// inside G->N#1's column above (33), which releases no cycle, and no two
+// verticals run side by side (M's port in N's row would give way to that
+// spot itself first, exactly InLaneGap beside G's port there; S8, Ports).
+// Without G->Y no near swap is left (S8, Ports): N's left port takes the
+// spot beside G->M's column (-9), which ends the constraint on G->M and
+// G->N#0, so its right port then takes its own (7), no two verticals run
+// side by side, and G->N#0 and G->N#1 cross nowhere.
 func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 	t.Run("none left", func(t *testing.T) {
-		edges, recs := cycled(t, "diamond", 40)
+		edges, recs, gave := cycled(t, "diamond", 40, true, false)
 		assert.Equal(t, 4.0, edges[1][len(edges[1])-1].X, "G->N#1 keeps its port")
+		require.Len(t, gave, 2, "N's ports give way, finding no spot")
+		assert.Equal(t, "G->N#1", gave[1]["edge"])
+		assert.Equal(t, false, gave[1]["found"], "G->N#1's port finds no spot")
+		assert.Equal(t, 1.0, gave[1]["refused"], "its spot beside G->M's column would release the cycle")
 		assert.Empty(t, Crossings(edges[:2], model.HopRadius)[1], "G->N#0 and G->N#1 cross nowhere")
 		assert.Equal(t, []map[string]any{rec("columns_swapped", map[string]any{
 			"channel": 0.0, "edges": []any{"G->N#1", "G->M#0"}, "near": true,
@@ -708,13 +741,26 @@ func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 		})}, recs)
 	})
 	t.Run("the next move", func(t *testing.T) {
-		edges, recs := cycled(t, "rect", 16)
+		edges, recs, _ := cycled(t, "rect", 16, true, true)
 		assert.Empty(t, sideBySide(edges, screen.Snap, screen.InLaneGap), "no verticals side by side")
 		assert.Equal(t, 33.0, edges[2][len(edges[2])-1].X, "M's port InLaneGap inside G->N#1's column")
 		assert.Empty(t, Crossings(edges[:2], model.HopRadius)[1], "G->N#0 and G->N#1 cross nowhere")
 		assert.Equal(t, []map[string]any{rec("columns_swapped", map[string]any{
 			"channel": 0.0, "edges": []any{"G->N#1", "G->M#0"}, "near": true,
-			"moved": "G->M#0", "stops": 1.0, "from": 40.0, "to": 33.0, "refused": 1.0,
+			"moved": "G->M#0", "stops": 2.0, "from": 40.0, "to": 33.0, "refused": 1.0,
 		})}, recs)
+	})
+	t.Run("both ports give way", func(t *testing.T) {
+		edges, recs, gave := cycled(t, "diamond", 40, false, false)
+		assert.Empty(t, recs, "no near swap")
+		assert.Equal(t, -9.0, edges[0][len(edges[0])-1].X, "G->N#0's port InLaneGap beside G->M's column")
+		assert.Equal(t, 7.0, edges[1][len(edges[1])-1].X, "G->N#1's port InLaneGap beside it")
+		assert.Empty(t, sideBySide(edges, screen.Snap, screen.InLaneGap), "no verticals side by side")
+		assert.Empty(t, Crossings(edges[:2], model.HopRadius)[1], "G->N#0 and G->N#1 cross nowhere")
+		require.Len(t, gave, 2)
+		for k, e := range []string{"G->N#0", "G->N#1"} {
+			assert.Equal(t, e, gave[k]["edge"])
+			assert.Equal(t, true, gave[k]["beside"], "%s takes a spot beside", e)
+		}
 	})
 }
