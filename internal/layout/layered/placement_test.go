@@ -224,10 +224,11 @@ func TestLayout_ACascadesSecondariesRouteAsLs(t *testing.T) {
 // out to its port, with the rounds already settled. The room is a
 // separation between the parts too, so d's main line runs straight on and
 // d->c is an L. Under RIGHT and LEFT o leaves the row clear when the
-// rounds judge it, so c gets no room, and packing still closes up over the
-// column the router moves out. c's label, "The other branch", is what
-// gets it the room: as "Other branch" c gets none under DOWN and UP
-// either, and d->c jogs there too.
+// rounds judge it, so c gets no room, and packing keeps the column the
+// router moves out instead (TestLayout_PackingKeepsEveryMovedOutColumn).
+// c's label, "The other branch", is what gets it the room: as "Other
+// branch" c gets none under DOWN and UP either, and packing keeps its
+// moved-out column there too.
 func TestLayout_PackingKeepsARoom(t *testing.T) {
 	specs := []string{"s->d:diamond", "d->a", "a->b", "d->c", "x->o"}
 	labels := map[string]string{"c": "The other branch", "o": "Other node"}
@@ -250,23 +251,32 @@ func TestLayout_PackingKeepsARoom(t *testing.T) {
 // d->c would jog to its port (five points). The moved-out column is a
 // separation between the parts too, like a room, so d's main line runs
 // straight on and d->c is an L, as under DOWN and UP, where c gets a room.
-// The text profile pins no shape, so it has no side column to keep.
+// With c labelled "Other branch" it gets no room under DOWN and UP either,
+// and packing keeps its moved-out column there too. The text profile pins
+// no shape, so it has no side column to keep.
 func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
 	raw, err := os.ReadFile("testdata/a-moved-out-column-beside-another-part.json")
 	require.NoError(t, err)
-	g, err := schema.ParseFlow(raw)
-	require.NoError(t, err)
-	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
-		t.Run(dir.String(), func(t *testing.T) {
-			g.Direction = dir
-			pg, recs := layLogged(t, *g, dir, false)
-			assertCascade(t, pg, *g, dir, []string{"d->a#0"})
-			for _, r := range recs {
-				if r["decision"] == "parts_packed" {
-					assert.Equal(t, false, r["interleaved"], "the parts pack")
-				}
+	for _, label := range []string{"The other branch", "Other branch"} {
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		for i := range g.Nodes {
+			if g.Nodes[i].ID == "c" {
+				g.Nodes[i].Label = label
 			}
-		})
+		}
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(label+"/"+dir.String(), func(t *testing.T) {
+				g.Direction = dir
+				pg, recs := layLogged(t, *g, dir, false)
+				assertCascade(t, pg, *g, dir, []string{"d->a#0"})
+				for _, r := range recs {
+					if r["decision"] == "parts_packed" {
+						assert.Equal(t, false, r["interleaved"], "the parts pack")
+					}
+				}
+			})
+		}
 	}
 }
 
