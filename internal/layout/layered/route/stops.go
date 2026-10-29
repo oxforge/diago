@@ -2,6 +2,7 @@ package route
 
 import (
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 )
@@ -43,10 +44,12 @@ func (r *router) pinnedEnd(e, which int) bool {
 // fixedEnd reports whether edge e's end keeps its x (S8): a pinned node's
 // vertex, which never moves, a side column, which keeps Reach outside its
 // side, or an anchored port on a group's face, which meets its terminal
-// inside the group (S9). A stop within Snap that meets such an end moves
-// onto it (buildWires); the end never gives way as a port (deconflict),
-// slides along its face (slides) or attaches at a side face
-// (attachRect).
+// inside the group (S9). The stops snap toward such an end (buildWires):
+// the stop within Snap that meets it moves onto it where that stop may
+// (yields), and where it may not, or where two such ends meet (meetEnds),
+// the end moves only where it may itself, or the jog stays. The end never
+// gives way as a port (deconflict), slides along its face (slides) or
+// attaches at a side face (attachRect).
 func (r *router) fixedEnd(e, which int) bool {
 	return r.pinnedEnd(e, which) || r.attach[e][which] != nil || r.ranks[e][which].Anchored
 }
@@ -65,33 +68,30 @@ func (r *router) anchoredIn(e, lo, hi, last int) bool {
 	return (lo == 0 && r.ranks[e][ports.Head].Anchored) || (hi == last && r.ranks[e][ports.Tail].Anchored)
 }
 
-// stuckIn reports whether stops lo..hi of edge e's wire hold an end that
-// never moves: an anchored port or a pinned node's vertex.
-func (r *router) stuckIn(e, lo, hi, last int) bool {
-	return r.anchoredIn(e, lo, hi, last) || (lo == 0 && r.pinnedEnd(e, ports.Head)) || (hi == last && r.pinnedEnd(e, ports.Tail))
-}
-
 // anchoredJog reports, for the jog between the run of stops lo..i and the
 // run i+1..hi of edge e's wire, whether each run holds an end anchored on
 // a group's face (upper, lower), and whether the jog stays (S8, Stops;
-// S9): beyond float noise, one run holds an anchored end and the other an
-// end that never moves (stuckIn) or a side column the move would take
-// inward (inward).
+// S9): beyond float noise, one run holds an anchored end and the other may
+// not move onto it (yields).
 func (r *router) anchoredJog(e int, stops []float64, lo, i, hi int) (upper, lower, stays bool) {
 	last := len(stops) - 1
 	a, b := stops[i], stops[i+1]
 	upper, lower = r.anchoredIn(e, lo, i, last), r.anchoredIn(e, i+1, hi, last)
-	stays = math.Abs(a-b) > noise && ((upper && (r.stuckIn(e, i+1, hi, last) || r.inward(e, stops, hi, a))) ||
-		(lower && (r.stuckIn(e, lo, i, last) || r.inward(e, stops, lo, b))))
+	stays = math.Abs(a-b) > noise && ((upper && !r.yields(e, stops, i+1, hi, a)) || (lower && !r.yields(e, stops, lo, i, b)))
 	return upper, lower, stays
 }
 
 // buildWires lays every edge's stops and snaps consecutive stops within
-// Snap onto one x, toward a fixed end: the head's x runs forward, unless
-// the tail is fixed and the head is not (or the edge is reversed, whose
-// arrowhead is its head). An anchored end's x always runs (S9), but never
-// moves a side column inward; there, and between two ends that never
-// move, the jog stays, beyond float noise.
+// Snap onto one x, toward a fixed end (S8, Stops): the head's x runs
+// forward, stop by stop, and a fixed tail's x back onto the stop before
+// it. Where a one-hop edge's two fixed ends meet, the one that may move
+// onto the other does so (yields), and when both may, the one without
+// the arrowhead: a forward edge's head, a reversed edge's tail. A port
+// moves only over the middle nine tenths of its face's usable span: where
+// it may not, the stop it meets moves onto it instead, where that may.
+// When neither may, the jog stays, beyond float noise: no snap moves a
+// pinned node's vertex, an anchored port (S9) or a column on a side rail,
+// nor a side column inward or out where its row is not clear.
 func (r *router) buildWires() {
 	g := r.g
 	for e, chain := range g.Chains {
@@ -109,15 +109,16 @@ func (r *router) buildWires() {
 			if math.Abs(stops[i]-stops[i+1]) > r.o.Snap {
 				continue
 			}
-			upper, lower, stays := r.anchoredJog(e, stops, i, i, i+1)
-			if stays {
+			tailWins := i+1 == last && tailFixed
+			if tailWins && i == 0 && headFixed {
+				var meets bool
+				if tailWins, meets = r.meetEnds(e, stops); !meets {
+					continue
+				}
+			} else if moves, stays := r.snapMover(e, stops, i, tailWins); stays {
 				continue
-			}
-			tailWins := i+1 == last && tailFixed && (!r.reversed(e) || i != 0 || !headFixed)
-			if lower {
-				tailWins = true
-			} else if upper {
-				tailWins = false
+			} else {
+				tailWins = moves == i
 			}
 			if tailWins {
 				stops[i] = stops[i+1]
@@ -127,13 +128,55 @@ func (r *router) buildWires() {
 		}
 		r.wires[e] = wire{start: g.Vertices[chain[0]].Layer, stops: stops}
 		for i := range stops {
-			r.hold(e, i, stops[i])
+			r.claimStop(e, i)
 		}
 	}
 }
 
-// hold records that stop i of edge e's wire holds x in its channels.
-func (r *router) hold(e, i int, x float64) {
+// snapMover is the stop of edge e's wire that moves where stops i and
+// i+1, within Snap and not both fixed ends, become one x (buildWires):
+// stop i when the tail wins, else stop i+1, unless it is a port that may
+// not move there (yields: off its face's middle nine tenths), when the
+// other moves instead where it may; stays is true where neither may,
+// beyond float noise, and the jog stays.
+func (r *router) snapMover(e int, stops []float64, i int, tailWins bool) (moves int, stays bool) {
+	moves, other := i+1, i
+	if tailWins {
+		moves, other = i, i+1
+	}
+	switch {
+	case r.yields(e, stops, moves, moves, stops[other]):
+		return moves, false
+	case r.yields(e, stops, other, other, stops[moves]):
+		return other, false
+	}
+	return moves, math.Abs(stops[i]-stops[i+1]) > noise
+}
+
+// meetEnds decides which of the two fixed ends of one-hop edge e, whose
+// stops lie within Snap, moves onto the other (buildWires): tailWins when
+// the head moves; meets is false where the jog stays. The one that may
+// move does so (yields); when both may, the one without the arrowhead; when
+// neither may, the jog stays, unless the two lie within float noise, one
+// x, where the anchored end, else the arrowhead rule, keeps its x.
+func (r *router) meetEnds(e int, stops []float64) (tailWins, meets bool) {
+	headYields, tailYields := r.yields(e, stops, 0, 0, stops[1]), r.yields(e, stops, 1, 1, stops[0])
+	switch {
+	case headYields != tailYields:
+		return headYields, true
+	case headYields:
+		return !r.reversed(e), true
+	case math.Abs(stops[0]-stops[1]) > noise:
+		return false, false
+	}
+	anchored := r.ranks[e]
+	return anchored[ports.Tail].Anchored || (!anchored[ports.Head].Anchored && !r.reversed(e)), true
+}
+
+// claimStop records the x stop i of edge e's wire holds in its channels as
+// the wire is laid (buildWires): a port's, on its node, or a dummy
+// column's (node -1).
+func (r *router) claimStop(e, i int) {
 	w := r.wires[e]
 	node := -1
 	switch i {
@@ -143,6 +186,18 @@ func (r *router) hold(e, i int, x float64) {
 		node = r.end(e, ports.Tail)
 	}
 	for _, c := range w.channels(i) {
-		r.claims[c] = append(r.claims[c], claim{x: x, edge: e, stop: i, node: node})
+		r.claims[c] = append(r.claims[c], claim{x: w.stops[i], edge: e, stop: i, node: node})
+	}
+}
+
+// hold records that stop i of edge e's wire, moved, holds x in its
+// channels: a stop that moves holds only its new x, so the claim it made
+// as the wire was laid (claimStop) is updated in place and the x it left
+// holds nothing for the stops that move after it (S8).
+func (r *router) hold(e, i int, x float64) {
+	for _, c := range r.wires[e].channels(i) {
+		if k := slices.IndexFunc(r.claims[c], func(cl claim) bool { return cl.edge == e && cl.stop == i }); k >= 0 {
+			r.claims[c][k].x = x
+		}
 	}
 }

@@ -84,8 +84,9 @@ func (r *router) settleWire(e int, stops []float64) {
 // A locked one and the run meet as their ends allow: where either holds
 // an anchored end, the other side moves onto it, unless the jog stays
 // (anchoredJog); else the side that may move gives way when exactly one
-// may (yields); and else the run, unless it holds the stop that carries
-// the arrowhead, locked.
+// may (yields); when both may, the run, unless it holds the stop that
+// carries the arrowhead, locked; and when neither may, the jog stays,
+// beyond float noise.
 func (r *router) meet(e int, stops []float64, locked []bool, i, arrowhead int) (moveRun, ok bool) {
 	if !locked[i+1] {
 		return false, true
@@ -108,39 +109,37 @@ func (r *router) meet(e int, stops []float64, locked []bool, i, arrowhead int) (
 	case bAnchored:
 		return true, true
 	}
-	if runYields, bYields := r.yields(e, stops, runStart, i, b), r.yields(e, stops, i+1, runEnd, a); runYields != bYields {
+	runYields, bYields := r.yields(e, stops, runStart, i, b), r.yields(e, stops, i+1, runEnd, a)
+	switch {
+	case runYields != bYields:
 		return runYields, true
+	case !runYields && math.Abs(a-b) > noise:
+		return false, false
 	}
 	keepsArrowhead := locked[arrowhead] && arrowhead >= runStart && arrowhead <= i
 	return !keepsArrowhead, true
 }
 
-// inward reports whether moving stop i of edge e's wire to x would move a
-// side column toward its node, which it never does (S8): from Reach out,
-// the least a column sits, any inward move would cut C7's stub.
-func (r *router) inward(e int, stops []float64, i int, x float64) bool {
-	var a *attachment
-	switch i {
-	case 0:
-		a = r.attach[e][ports.Head]
-	case len(stops) - 1:
-		a = r.attach[e][ports.Tail]
-	}
-	return a != nil && sign(a.side)*(x-stops[i]) < 0
-}
-
-// yields reports whether stops lo..hi of edge e's wire may all move to x:
-// a side column among them moves only outward, and only where it keeps its
-// row clear (S8).
+// yields reports whether stops lo..hi of edge e's wire may all move to x
+// in a snap (S8, Stops): a pinned node's vertex and an anchored port (S9)
+// never move, a side column moves only outward, only where it keeps its
+// row clear and never on a side rail, which moves only as one, and a port
+// only over the middle nine tenths of its face's usable span (onSpan).
 func (r *router) yields(e int, stops []float64, lo, hi int, x float64) bool {
 	last := len(stops) - 1
 	for _, end := range [2][2]int{{0, ports.Head}, {last, ports.Tail}} {
 		i, which := end[0], end[1]
-		a := r.attach[e][which]
-		if i < lo || i > hi || a == nil || stops[i] == x {
+		if i < lo || i > hi || stops[i] == x {
 			continue
 		}
-		if sign(a.side)*(x-stops[i]) < 0 || !r.rowClear(e, which, x) {
+		if r.pinnedEnd(e, which) || r.ranks[e][which].Anchored {
+			return false
+		}
+		a := r.attach[e][which]
+		if a == nil && !r.onSpan(r.end(e, which), which, x) {
+			return false
+		}
+		if a != nil && (r.railed(e, which) || sign(a.side)*(x-stops[i]) < 0 || !r.rowClear(e, which, x)) {
 			return false
 		}
 	}

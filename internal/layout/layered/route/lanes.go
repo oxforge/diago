@@ -70,9 +70,9 @@ func (r *router) packLanes(ctx context.Context) {
 		}
 		for i := 0; i+1 < len(w.stops); i++ {
 			j := jog{edge: e, from: w.stops[i], to: w.stops[i+1], toRail: -1, fromRail: -1, head: -1}
-			// settle leaves stops equal, more than Snap apart, or, between two
-			// ends that never move (S9), apart by less: every jog but float
-			// noise takes a lane
+			// settle leaves stops equal, more than Snap apart, or, against an
+			// end that may not move (S8, Stops), apart by less: every jog but
+			// float noise takes a lane
 			if math.Abs(j.to-j.from) <= noise {
 				continue
 			}
