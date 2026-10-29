@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -953,39 +954,66 @@ func TestLayout_ATextFaceLinkMovesNothingUnderOneCell(t *testing.T) {
 // the trunk the other wires into the vertex feed, within the track gap
 // (C9.2). A side rail that lands beside the trunk moves out onto it as one
 // (Ports), its wires into the vertex straight on it, an end of it that
-// goes elsewhere leaving it a lane above the converging jogs (Lanes); a
-// jog whose column may not move onto the trunk keeps off the vertex's rail
-// and joins the trunk a lane above it (Lanes). Each case is a random small
-// graph, minimal for its defect (no node or edge could go without losing
-// it): diamond n0's side exit into circle n2 leaves group g0 on an
-// anchored port 4 px beside n2's in-vertex, where n3's exit converges
-// (DOWN and UP); diamond n1's side column into circle n0, which diamond
-// n3's facing column holds back, lands 4 px beside n0's in-vertex, where
-// n1's other exit and n3's converge (every direction); diamond n3's two
-// pairs of edges into n1 and n2 leave two side rails 2.68 and 13.32 px
-// inside the in-vertices (RIGHT and LEFT); and diamond n5's side rail,
-// two ends into circle n2 and two into rect n0, lands 4.84 px inside n2's
-// in-vertex, where n4's exit converges (RIGHT and LEFT). Each logs, where
-// it had its defect, the rail that parts or the rail that joins its
-// trunk. The controls, in every direction: the first two cases without
-// the exit their near jog converges with.
+// goes elsewhere leaving it a lane above the converging jogs (Lanes),
+// unless that end and a converging wire would swap columns there; a jog
+// whose column may not move onto the trunk keeps off the vertex's rail
+// and joins the trunk a lane above it (Lanes). The first four cases are
+// random small graphs, minimal for their defect (no node or edge could go
+// without losing it): diamond n0's side exit into circle n2 leaves group
+// g0 on an anchored port 4 px beside n2's in-vertex, where n3's exit
+// converges (DOWN and UP); diamond n1's side column into circle n0, which
+// diamond n3's facing column holds back, lands 4 px beside n0's
+// in-vertex, where n1's other exit and n3's converge (every direction);
+// diamond n3's two pairs of edges into n1 and n2 leave two side rails 2.68
+// and 13.32 px inside the in-vertices (RIGHT and LEFT); and diamond n5's
+// side rail, two ends into circle n2 and two into rect n0, lands 4.84 px
+// inside n2's in-vertex, where n4's exit converges (RIGHT and LEFT). The
+// fifth is a graph of many wires converging on diamonds and circles,
+// minimal for its defect too: under RIGHT and LEFT diamond n0's side rail
+// lands 4.05 px inside circle n5's in-vertex, and its end n0->n3#0 would
+// leave n5's trunk for circle n3's in-vertex, within InLaneGap of the side
+// column n2->n5#0 enters the channel on, converging on n5 too: the two
+// would swap columns (C9.1, had the rail joined the trunk), so the rail
+// stays and n0->n5#0's near jog keeps off n5's rail. Each
+// logs, where it had its defect, the rail that parts or the converging
+// end of the rail that joins its trunk. The controls, in every direction:
+// the first two cases without the exit their near jog converges with.
 func TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap(t *testing.T) {
 	cases := []struct {
 		name    string
 		specs   []string
 		group   []string          // g0's nodes, if any
 		control string            // the edge the control drops
-		record  string            // the decision the case logs where it had its defect: rail_parted or trunk_joined
+		record  map[string]any    // the record the case logs where it had its defect, by the fields it names
 		dirs    []model.Direction // where it had its defect
 	}{
 		{"an anchored port beside a trunk", []string{"n0:diamond", "n1:diamond", "n2:circle", "n3:circle",
-			"n2->n1", "n0->n2", "n3->n2", "n0->n1", "n3->n1"}, []string{"n0", "n3"}, "n3->n2", "rail_parted", []model.Direction{model.Down, model.Up}},
+			"n2->n1", "n0->n2", "n3->n2", "n0->n1", "n3->n1"}, []string{"n0", "n3"}, "n3->n2",
+			map[string]any{"decision": "rail_parted", "node": "n2", "near": []any{"n0->n2#0"}}, []model.Direction{model.Down, model.Up}},
 		{"a held column beside a trunk", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
-			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, nil, "n3->n0", "rail_parted", []model.Direction{model.Down, model.Up, model.Right, model.Left}},
+			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, nil, "n3->n0",
+			map[string]any{"decision": "rail_parted", "node": "n0", "near": []any{"n1->n0#0"}}, []model.Direction{model.Down, model.Up, model.Right, model.Left}},
 		{"side rails beside two trunks", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
-			"n3->n2", "n3->n1", "n3->n1", "n3->n2"}, nil, "", "trunk_joined", []model.Direction{model.Right, model.Left}},
+			"n3->n2", "n3->n1", "n3->n1", "n3->n2"}, nil, "",
+			map[string]any{"decision": "trunk_joined", "by": "rail", "edge": "n3->n1#0"}, []model.Direction{model.Right, model.Left}},
 		{"a side rail with an end elsewhere", []string{"n0", "n1:parallelogram", "n2:circle", "n3:circle", "n4:diamond", "n5:diamond", "n6:circle",
-			"n1->n3", "n5->n0", "n5->n2", "n5->n0", "n3->n2", "n4->n2", "n5->n6", "n0->n1", "n5->n2", "n5->n3", "n0->n1", "n2->n1"}, nil, "", "trunk_joined", []model.Direction{model.Right, model.Left}},
+			"n1->n3", "n5->n0", "n5->n2", "n5->n0", "n3->n2", "n4->n2", "n5->n6", "n0->n1", "n5->n2", "n5->n3", "n0->n1", "n2->n1"}, nil, "",
+			map[string]any{"decision": "trunk_joined", "by": "rail", "edge": "n5->n2#0"}, []model.Direction{model.Right, model.Left}},
+		{"a side rail whose end would swap columns on a trunk", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3:circle", "n4", "n5:circle",
+			"n6", "n7", "n8:diamond", "n9", "n10", "n11:diamond", "n0->n6", "n0->n11", "n1->n2", "n1->n4", "n2->n10", "n2->n10", "n3->n8",
+			"n4->n5", "n4->n5", "n5->n8", "n5->n7", "n6->n9", "n7->n8", "n7->n9", "n8->n10", "n8->n9", "n9->n10", "n10->n11", "n10->n11",
+			"n1->n3", "n2->n3", "n0->n3", "n0->n5", "n2->n5", "n3->n8", "n6->n8"}, nil, "",
+			map[string]any{"decision": "rail_parted", "node": "n5", "near": []any{"n0->n5#0"}}, []model.Direction{model.Right, model.Left}},
+	}
+	has := func(recs []map[string]any, want map[string]any) bool {
+		return slices.ContainsFunc(recs, func(r map[string]any) bool {
+			for k, v := range want {
+				if !reflect.DeepEqual(r[k], v) {
+					return false
+				}
+			}
+			return true
+		})
 	}
 	lay := func(t *testing.T, specs, group []string, dir model.Direction) []map[string]any {
 		t.Helper()
@@ -1009,9 +1037,7 @@ func TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap(t *testing.T) {
 				if !slices.Contains(c.dirs, dir) {
 					return
 				}
-				assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
-					return r["decision"] == c.record && (c.record != "trunk_joined" || r["by"] == "rail")
-				}), "%s: the case logs %s", dir, c.record)
+				assert.True(t, has(recs, c.record), "%s: the case logs %v", dir, c.record)
 			})
 			if c.control == "" {
 				continue

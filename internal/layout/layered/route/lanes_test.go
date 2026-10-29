@@ -512,9 +512,10 @@ func TestRoute_FourAnchoredPortsKeepTheirSwap(t *testing.T) {
 // beside the trunk the far wire's run feeds (C9.2); so the near jog keeps
 // off the rail and takes the lane above it, joining the trunk a lane
 // before the far one, and rail_parted logs the vertex, its x and both
-// jogs. Mirrored, the near wire 4 px on the other side. The control: the
-// near port 8 px off, exactly InLaneGap, where both share the rail's lane.
-// Each runs under every direction.
+// jogs. Mirrored, the near wire 4 px on the other side. The controls: the
+// near port 8 px off, exactly InLaneGap, where both share the rail's lane,
+// and 8 px less float noise (1e-7) off, which fits as exactly InLaneGap
+// does. Each runs under every direction.
 func TestRoute_ANearJogKeepsOffTheTrunksRail(t *testing.T) {
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		for _, tc := range []struct {
@@ -525,6 +526,7 @@ func TestRoute_ANearJogKeepsOffTheTrunksRail(t *testing.T) {
 			{"4 px right", 4, -60, true},
 			{"4 px left", -4, 60, true},
 			{"8 px right_control", 8, -60, false},
+			{"8 px less float noise right_control", 8 - 1e-7, -60, false},
 		} {
 			t.Run(fmt.Sprintf("%s, %v", tc.name, dir), func(t *testing.T) {
 				g := shaped(t, func(lv *lgraph.Level) {

@@ -2,7 +2,9 @@ package route
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
@@ -494,6 +496,118 @@ func TestRoute_ASideRailJoinsTheTrunkItLandsBeside(t *testing.T) {
 					return
 				}
 				assert.Equal(t, []map[string]any{rec("trunk_joined", map[string]any{"edge": "m->d#0", "by": "rail", "x": tc.d, "stops": 2.0})}, joined)
+			})
+		}
+	}
+}
+
+// TestRoute_ASideRailJoinsATrunkOnlyWhereItMay pins the limits of S8's
+// rail join (Ports), on the rail of TestRoute_ASideRailJoinsTheTrunkItLandsBeside
+// (diamond m's two edges into diamond d on its right rail, Reach out at
+// 260, s's edge converging on d): d exactly Span (16 px) out, where the
+// rail joins; d 16.5 px out, beyond Span, where it stays on 260; and two
+// refusals that leave the rail to give way as before. q's in-port, 5.5 px
+// from d's in-vertex in the channel the rail enters, hems the trunk's x
+// (it gives way to 276, clear of both); q, an unconnected node in m's row,
+// keeps its node clearance over the trunk's x but not over 260 (the rail
+// finds no spot and stays, its two near jogs parting from s->d's rail,
+// Lanes). Only the join logs trunk_joined by rail, naming the end that
+// converges.
+func TestRoute_ASideRailJoinsATrunkOnlyWhereItMay(t *testing.T) {
+	rail := []string{"m:diamond->a", "m->b", "m->d:diamond", "m->d"}
+	for _, tc := range []struct {
+		name   string
+		specs  []string
+		widths map[string]float64
+		xs     map[string]float64
+		column float64
+		joins  bool
+	}{
+		{"exactly Span out", []string{"s->d"}, nil, map[string]float64{"d": 276, "s": 400}, 276, true},
+		{"beyond Span_control", []string{"s->d"}, nil, map[string]float64{"d": 276.5, "s": 400}, 260, false},
+		{"a port hems the trunk", []string{"s->d", "p->q"}, map[string]float64{"q": 10}, map[string]float64{"d": 262.5, "s": 400, "p": 520, "q": 268}, 276, false},
+		{"a row held over the trunk", []string{"s->d", "q"}, nil, map[string]float64{"d": 262.5, "s": 440, "q": 313}, 260, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := graph(t, tc.widths, append(slices.Clone(rail), tc.specs...)...)
+			xs := map[string]float64{"m": 200, "a": 20, "b": 200}
+			maps.Copy(xs, tc.xs)
+			_, route := routed(t, g, screen, xs)
+			for _, id := range []string{"m->d#0", "m->d#1"} {
+				got := route(id)
+				assert.Equal(t, tc.column, got[1].X, "%s on the rail's column: %v", id, got)
+				assert.Equal(t, xs["d"], got[len(got)-1].X, "%s ends on d's in-vertex: %v", id, got)
+			}
+			var joined []map[string]any
+			for _, r := range logged(t, g, screen, xs, "trunk_joined") {
+				if r["by"] == "rail" {
+					joined = append(joined, r)
+				}
+			}
+			if !tc.joins {
+				assert.Empty(t, joined)
+				return
+			}
+			assert.Equal(t, []map[string]any{rec("trunk_joined", map[string]any{"edge": "m->d#0", "by": "rail", "x": xs["d"], "stops": 2.0})}, joined)
+		})
+	}
+}
+
+// TestRoute_ARailKeepsOffATrunkItsEndWouldSwapOn pins S8's exception to
+// the rail join (Ports): diamond m's right rail holds m->c, into diamond c
+// at 360, and m->d, into diamond d 2.5 px outside the rail's column, where
+// s->d converges from diamond s's out-vertex. On the trunk, m->c would
+// leave it for c's in-vertex, within InLaneGap of the column s->d enters
+// the channel on, and the two would swap columns: m->c's lane above
+// s->d's, s->d's column coming down on m->c's (C9.1) or beside it (C9.2).
+// So the rail does not join the trunk, nor does the trunk's x hold
+// nothing for it: it gives way from s->d's in-port as before, to 276,
+// m->d jogs back into d on s->d's lane, and m->c runs a lane below to c,
+// s->d's column ending above it. Each with s on c's x, 1 px and 6 px off
+// it; the control, s 8 px off, exactly InLaneGap, where the rail joins and
+// m->c's column comes down 8 px beside s->d's. With d's in-vertex right
+// under the rail's column, on the trunk already, the trunk's x holds the
+// rail off for m->c, and the rail gives way to 268 (with s 8 px off, it
+// stays on the trunk). Each runs under every direction.
+func TestRoute_ARailKeepsOffATrunkItsEndWouldSwapOn(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, s := range []float64{360, 361, 366, 368} {
+			t.Run(fmt.Sprintf("s at %v, %v", s, dir), func(t *testing.T) {
+				g := graph(t, map[string]float64{"d": 10}, "m:diamond->a", "m->b", "m->c:diamond", "m->d:diamond", "s:diamond->d")
+				o := screen
+				o.Dir = dir
+				xs := map[string]float64{"m": 200, "a": 20, "b": 200, "c": 360, "d": 262.5, "s": s}
+				_, route := routed(t, g, o, xs)
+				joined := slices.ContainsFunc(logged(t, g, o, xs, "trunk_joined"), func(r map[string]any) bool { return r["by"] == "rail" })
+				if s == 368 {
+					assertRoute(t, pts(240, 20, 262.5, 20, 262.5, 64, 360, 64, 360, 96), route("m->c#0"))
+					assertRoute(t, pts(240, 20, 262.5, 20, 262.5, 96), route("m->d#0"))
+					assertRoute(t, pts(368, 40, 368, 72, 262.5, 72, 262.5, 96), route("s->d#0"))
+					assert.True(t, joined, "the rail joins the trunk")
+					return
+				}
+				assertRoute(t, pts(240, 20, 276, 20, 276, 72, 360, 72, 360, 96), route("m->c#0"))
+				assertRoute(t, pts(240, 20, 276, 20, 276, 64, 262.5, 64, 262.5, 96), route("m->d#0"))
+				assertRoute(t, pts(s, 40, s, 64, 262.5, 64, 262.5, 96), route("s->d#0"))
+				assert.False(t, joined, "no rail joins")
+				assert.Equal(t, []map[string]any{rec("column_gave_way", map[string]any{
+					"edge": "m->c#0", "end": "head", "node": "m", "side": "right", "from": 260.0, "to": 276.0, "found": true,
+				})}, logged(t, g, o, xs, "column_gave_way"))
+			})
+			t.Run(fmt.Sprintf("on the trunk, s at %v, %v", s, dir), func(t *testing.T) {
+				g := graph(t, map[string]float64{"d": 10}, "m:diamond->a", "m->b", "m->c:diamond", "m->d:diamond", "s:diamond->d")
+				o := screen
+				o.Dir = dir
+				_, route := routed(t, g, o, map[string]float64{"m": 200, "a": 20, "b": 200, "c": 360, "d": 260, "s": s})
+				if s == 368 {
+					assertRoute(t, pts(240, 20, 260, 20, 260, 64, 360, 64, 360, 96), route("m->c#0"))
+					assertRoute(t, pts(240, 20, 260, 20, 260, 96), route("m->d#0"))
+					assertRoute(t, pts(368, 40, 368, 72, 260, 72, 260, 96), route("s->d#0"))
+					return
+				}
+				assertRoute(t, pts(240, 20, 268, 20, 268, 72, 360, 72, 360, 96), route("m->c#0"))
+				assertRoute(t, pts(240, 20, 268, 20, 268, 64, 260, 64, 260, 96), route("m->d#0"))
+				assertRoute(t, pts(s, 40, s, 64, 260, 64, 260, 96), route("s->d#0"))
 			})
 		}
 	}

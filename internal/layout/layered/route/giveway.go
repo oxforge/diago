@@ -240,8 +240,8 @@ func (r *router) trunkHeld(channels []int, e int, x float64) bool {
 // trunkJoined logs that edge e joined its trunk at x (S8, Ports and
 // Stops): by its port or its side column staying on it, where it would
 // have given way, by n of its stops moving onto it, where they would have
-// been held off, or by the side rail whose first end it is moving out
-// onto it, n its ends (joinTrunk).
+// been held off, or by its side rail moving out onto it, n the rail's
+// ends, e the rail's end that converges there (joinTrunk).
 func (r *router) trunkJoined(ctx context.Context, e int, by string, x float64, n int) {
 	layoutdbg.Decision(ctx, "trunk_joined",
 		"phase", "route", "module", "diago", "spec_ref", "S8",

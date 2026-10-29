@@ -50,6 +50,24 @@ func TestRoute_ALoopedSideRailStaysReachOut(t *testing.T) {
 	assert.InDelta(t, 260, mt[1].X, 1e-9, "m->t's column, the loop's: %v", mt)
 }
 
+// TestRoute_ALoopedSideRailStaysOffATrunk pins S8's rail join on a side
+// rail that a self-loop runs on (Ports, Self-loops): diamond m's loop and
+// its two edges into diamond d share its right vertex, the loop's column
+// Reach out at 260, d's in-vertex 2.5 px outside it. The rail stays Reach
+// out, no rail join logged, and both wires jog into d.
+func TestRoute_ALoopedSideRailStaysOffATrunk(t *testing.T) {
+	g := graph(t, nil, "m:diamond->a", "m->b", "m->d:diamond", "m->d", "m->m")
+	xs := map[string]float64{"m": 200, "a": 20, "b": 200, "d": 262.5}
+	_, route := routed(t, g, screen, xs)
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	for _, id := range []string{"m->d#0", "m->d#1"} {
+		assertRoute(t, pts(240, 20, 260, 20, 260, 64, 262.5, 64, 262.5, 88), route(id))
+	}
+	for _, r := range logged(t, g, screen, xs, "trunk_joined") {
+		assert.NotEqual(t, "rail", r["by"], "no rail joins: %v", r)
+	}
+}
+
 func TestRoute_ASelfLoopOnARect(t *testing.T) {
 	g := graph(t, nil, "a->a", "a->b")
 	_, route := routed(t, g, screen, map[string]float64{"a": 100, "b": 100})
