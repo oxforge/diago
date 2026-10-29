@@ -137,32 +137,47 @@ type Loop struct {
 
 // Loops places the n self-loops of a diamond or circle, in edge order,
 // given the side vertices other ends hold, left and right (S8,
-// Self-loops). The first two leave side vertices: each the right one,
-// unless an end or a loop before it holds it and the left one is free,
-// and rises beside it reach out. Every further one leaves the out-vertex
-// rather than share a side vertex with a loop, and rises beside the first
-// loop's side vertex, inLaneGap outside the loop column there and each
-// further one inLaneGap farther out, each on a column of its own.
+// Self-loops). Each takes a side vertex, the right one unless an end or a
+// loop before it holds it and the left one is free, and rises beside it
+// reach out; one on a side vertex a loop before it leaves nests outside
+// that loop, inLaneGap farther out, so that no two loops share a column.
+// From the third loop on, unless ends hold both side vertices, a loop
+// leaves the out-vertex instead, so that it shares no stub with another
+// loop either, and rises beside the first loop's side vertex, inLaneGap
+// outside every loop column there.
 func Loops(held [2]bool, n int, reach, inLaneGap float64) []Loop {
-	first, second := Right, Right
-	switch {
-	case held[1] && !held[0]:
+	both := held[0] && held[1]
+	first := Right
+	if held[1] && !held[0] {
 		first = Left
-	case !held[0]:
-		second = Left
 	}
+	h := held
+	var columns [2]int // per side vertex: the loop columns beside it so far
 	out := make([]Loop, n)
 	for j := range out {
-		switch j {
-		case 0:
-			out[j] = Loop{At: first, Rise: first, Out: reach}
-		case 1:
-			out[j] = Loop{At: second, Rise: second, Out: reach}
-		default:
-			out[j] = Loop{At: Bottom, Rise: first, Out: reach + float64(j-1)*inLaneGap}
+		side := Right
+		if h[1] && !h[0] {
+			side = Left
 		}
+		h[index(side)] = true
+		at := side
+		if j >= 2 && !both {
+			at, side = Bottom, first
+		}
+		k := index(side)
+		out[j] = Loop{At: at, Rise: side, Out: reach + float64(columns[k])*inLaneGap}
+		columns[k]++
 	}
 	return out
+}
+
+// index is a side vertex's index in a left/right pair: 0 for Left, 1 for
+// Right.
+func index(v Vertex) int {
+	if v == Right {
+		return 1
+	}
+	return 0
 }
 
 // LoopReach is how far outside its left and right side vertex the loops
@@ -171,11 +186,7 @@ func Loops(held [2]bool, n int, reach, inLaneGap float64) []Loop {
 func LoopReach(ls []Loop) [2]float64 {
 	var out [2]float64
 	for _, l := range ls {
-		k := 0
-		if l.Rise == Right {
-			k = 1
-		}
-		out[k] = max(out[k], l.Out)
+		out[index(l.Rise)] = max(out[index(l.Rise)], l.Out)
 	}
 	return out
 }

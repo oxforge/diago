@@ -65,7 +65,7 @@ type router struct {
 	taken     [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free
 	wires     []wire   // per edge; empty for a self-loop
 	claims    [][]claim
-	loopAt    []loopJog     // self-loops on pinned nodes, which jog in the channel above their node
+	loopAt    []loopJog     // self-loops on pinned nodes: each jogs in the channel above its node, one from the out-vertex in the channel below it too
 	loopReach [][2]float64  // per node: how far beyond its left/right side vertex its pinned self-loops' columns rise, 0 for none
 	rails     [][2]sideRail // per node: what leaves its left and right side vertex, on a pinned node (indexRails)
 	lanes     laneMap

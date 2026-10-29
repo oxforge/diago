@@ -68,41 +68,36 @@ func TestFarther(t *testing.T) {
 	}
 }
 
-// TestLoops pins S8's self-loops on a diamond or a circle: the first two
-// leave side vertices, each the right one unless an end or a loop before
-// it holds it and the left one is free, its column Reach out; every
-// further one leaves the out-vertex and rises beside the first loop's
-// side vertex, InLaneGap farther out each.
+// TestLoops pins S8's self-loops on a diamond or a circle: each loop
+// takes a side vertex, the right one unless an end or a loop before it
+// holds it and the left one is free, its column Reach out, nesting
+// InLaneGap outside a loop before it on the same vertex; from the third
+// on, unless ends hold both side vertices, it leaves the out-vertex and
+// rises beside the first loop's side vertex, outside every column there.
+// LoopReach is the farthest column on each side.
 func TestLoops(t *testing.T) {
-	side := func(v Vertex) Loop { return Loop{At: v, Rise: v, Out: 20} }
+	side := func(v Vertex, out float64) Loop { return Loop{At: v, Rise: v, Out: out} }
 	bottom := func(v Vertex, out float64) Loop { return Loop{At: Bottom, Rise: v, Out: out} }
 	tests := []struct {
-		name string
-		held [2]bool
-		n    int
-		want []Loop
+		name  string
+		held  [2]bool
+		n     int
+		want  []Loop
+		reach [2]float64
 	}{
-		{"one loop, the right vertex", [2]bool{}, 1, []Loop{side(Right)}},
-		{"two, both side vertices", [2]bool{}, 2, []Loop{side(Right), side(Left)}},
-		{"three, the third from the out-vertex", [2]bool{}, 3, []Loop{side(Right), side(Left), bottom(Right, 28)}},
-		{"four, a lane farther out each", [2]bool{}, 4, []Loop{side(Right), side(Left), bottom(Right, 28), bottom(Right, 36)}},
-		{"an end holds the right vertex", [2]bool{false, true}, 3, []Loop{side(Left), side(Right), bottom(Left, 28)}},
-		{"an end holds the left vertex", [2]bool{true, false}, 3, []Loop{side(Right), side(Right), bottom(Right, 28)}},
-		{"ends hold both", [2]bool{true, true}, 3, []Loop{side(Right), side(Right), bottom(Right, 28)}},
+		{"one loop, the right vertex", [2]bool{}, 1, []Loop{side(Right, 20)}, [2]float64{0, 20}},
+		{"two, both side vertices", [2]bool{}, 2, []Loop{side(Right, 20), side(Left, 20)}, [2]float64{20, 20}},
+		{"three, the third from the out-vertex", [2]bool{}, 3, []Loop{side(Right, 20), side(Left, 20), bottom(Right, 28)}, [2]float64{20, 28}},
+		{"four, a lane farther out each", [2]bool{}, 4, []Loop{side(Right, 20), side(Left, 20), bottom(Right, 28), bottom(Right, 36)}, [2]float64{20, 36}},
+		{"an end holds the right vertex", [2]bool{false, true}, 3, []Loop{side(Left, 20), side(Right, 20), bottom(Left, 28)}, [2]float64{28, 20}},
+		{"an end holds the left vertex: the second nests", [2]bool{true, false}, 3, []Loop{side(Right, 20), side(Right, 28), bottom(Right, 36)}, [2]float64{0, 36}},
+		{"ends hold both: every loop nests", [2]bool{true, true}, 3, []Loop{side(Right, 20), side(Right, 28), side(Right, 36)}, [2]float64{0, 36}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Loops(tt.held, tt.n, 20, 8)
 			assert.Equal(t, tt.want, got)
-			var reach [2]float64
-			for _, l := range tt.want {
-				k := 0
-				if l.Rise == Right {
-					k = 1
-				}
-				reach[k] = max(reach[k], l.Out)
-			}
-			assert.Equal(t, reach, LoopReach(got), "the farthest column on each side")
+			assert.Equal(t, tt.reach, LoopReach(got), "the farthest column on each side")
 		})
 	}
 	assert.Empty(t, Loops([2]bool{}, 0, 20, 8))

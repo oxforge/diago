@@ -307,9 +307,11 @@ func (p *placer) exempt() {
 // its farthest side column or self-loop leg runs (S8), 0 for none: in the
 // second pass each side column the router attached it at, the column Reach
 // out on that side; a node with faces nests its self-loops on its right,
-// the outermost leg farthest out; and each loop of a pinned node runs the
-// column Reach out beside the side vertex it leaves, which the router picks
-// from the side vertices the attachments hold.
+// the outermost leg farthest out; and a pinned node's loops run their
+// columns beside its side vertices as the router picks them from the side
+// vertices the attachments hold (ports.Loops): Reach out, InLaneGap
+// farther for each loop nested outside another or rising from the
+// out-vertex beside that side vertex.
 func (p *placer) reaches() [][2]float64 {
 	g, o := p.g, p.o
 	out := make([][2]float64, len(g.Vertices))

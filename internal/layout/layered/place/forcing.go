@@ -444,10 +444,12 @@ func (j *exitJudge) blocking(v int, sign, x float64) []int {
 // reach is how far outside its left and right side vertex o's farthest
 // side column or loop leg runs, as blocking and a room count it (S7): as
 // its minimum separations count it (reaches), except a pinned node's
-// self-loops in the first pass, which there leave the side vertices the
-// router picks for them (S8, Self-loops) once the node's exits hold the
-// vertices the exit rule gives them on base (S8, Diamond and circle
-// exits), each loop leg Reach beyond its side vertex, and each side vertex
+// self-loops in the first pass, which there run their columns beside the
+// side vertices the router picks for them (S8, Self-loops; ports.Loops)
+// once the node's exits hold the vertices the exit rule gives them on base
+// (S8, Diamond and circle exits), each loop column Reach beyond its side
+// vertex and InLaneGap farther for each one nested outside another or
+// rising from the out-vertex there, and each side vertex
 // an exit holds counts the exit's column, Reach out, as the separations
 // count a replayed one. A pinned node with a counter-flow end keeps the
 // separations' count: which side vertex its back edge takes, which the

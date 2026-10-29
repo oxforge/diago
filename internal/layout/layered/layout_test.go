@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layout/layered/frame"
+	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -154,21 +157,41 @@ func TestLayout_NestedSelfLoopsLegsAreAtLeast12px(t *testing.T) {
 
 // TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn pins S8's
 // self-loops on a diamond or a circle, m, with three loops, on screen in
-// every direction: every loop ends on m's vertices, its in-end on the
-// in-vertex, and no two loops share a segment (a collinear overlap) but
-// their runs into the in-vertex, a rail (C9.1). The first two loops leave
-// the side vertices, and the third, with no side vertex left that no loop
-// leaves, the out-vertex, beside m's exits, rising on a column of its own.
-// m lies in the first layer, where the loops' upper runs stack above its
-// row, or in the last, where the third loop's lower run stacks below it;
-// or a back edge holds a side vertex of m, so that the first loop takes
-// the other one and the third rises beside that. The controls: m with two
-// loops and one exit, on its side vertices; a back edge that holds a side
-// vertex of m keeps it beside three loops, as beside one, the second loop
-// joining its rail; and in the text profile, where every shape is a box,
-// the three loops nest on m's right face, each on a column of its own.
+// every direction (testdata/three-self-loops-on-a-diamond.json and
+// three-self-loops-on-a-circle.json): every loop ends on m's vertices, its
+// in-end on the in-vertex, and no two loops share a segment (a collinear
+// overlap) but their runs into the in-vertex, a shared-vertex bundle
+// (C9.1). The first two loops leave the side vertices and the third the
+// out-vertex, beside m's exit, rising on a column of its own. So do they
+// where m lies in the last layer, the third loop's lower run stacking
+// below its row, and where a back edge holds a side vertex of m, the third
+// rising beside the other. Where m's exits hold both side vertices
+// (three-self-loops-beside-side-exits.json) the loops nest on one side
+// vertex instead, each a lane outside the one before it: no crossing, and
+// none of them shares a column, only the stub at their vertex. With
+// labels (three-labelled-self-loops.json) every loop label is resolved,
+// and none lies beside a stretch of its loop another edge's wire runs
+// along (S10). The controls: m with two loops and one exit, on its side
+// vertices; a back edge that holds a side vertex of m keeps it beside
+// three loops, as beside one, the second loop joining its rail; and in
+// the text profile, where every shape is a box, the three loops nest on
+// m's right face, each on a column of its own.
 func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
+	load := func(t *testing.T, file string, dir model.Direction) model.Graph {
+		t.Helper()
+		raw, err := os.ReadFile("testdata/" + file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		g.Direction = dir
+		return *g
+	}
+	specs := func(dir model.Direction, specs ...string) model.Graph {
+		g := graph(t, nil, specs...)
+		g.Direction = dir
+		return g
+	}
 	// vertices are m's four vertices (C8): its in-vertex, its out-vertex
 	// and its two side vertices.
 	vertices := func(n model.PositionedNode, dir model.Direction) [4]model.Point {
@@ -190,24 +213,42 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 		return [4]model.Point{top, bottom, left, right}
 	}
 	const in, out = 0, 1
+	near := func(p, q model.Point) bool { return math.Hypot(p.X-q.X, p.Y-q.Y) < 1e-6 }
 	vertexOf := func(vs [4]model.Point, p model.Point) int {
-		return slices.IndexFunc(vs[:], func(v model.Point) bool { return math.Hypot(v.X-p.X, v.Y-p.Y) < 1e-6 })
+		return slices.IndexFunc(vs[:], func(v model.Point) bool { return near(v, p) })
 	}
-	// shared is how far segments ab and cd run along one track.
-	shared := func(a, b, c, d model.Point) float64 {
+	// shared is the stretch, lo to hi along their track, that segments ab
+	// and cd run along together, empty where they share none.
+	shared := func(a, b, c, d model.Point) (lo, hi float64) {
 		switch {
 		case math.Abs(a.Y-b.Y) < 1e-9 && math.Abs(c.Y-d.Y) < 1e-9 && math.Abs(a.Y-c.Y) < 1e-6:
-			return min(max(a.X, b.X), max(c.X, d.X)) - max(min(a.X, b.X), min(c.X, d.X))
+			return max(min(a.X, b.X), min(c.X, d.X)), min(max(a.X, b.X), max(c.X, d.X))
 		case math.Abs(a.X-b.X) < 1e-9 && math.Abs(c.X-d.X) < 1e-9 && math.Abs(a.X-c.X) < 1e-6:
-			return min(max(a.Y, b.Y), max(c.Y, d.Y)) - max(min(a.Y, b.Y), min(c.Y, d.Y))
+			return max(min(a.Y, b.Y), min(c.Y, d.Y)), min(max(a.Y, b.Y), max(c.Y, d.Y))
 		}
-		return 0
+		return 0, 0
 	}
-	// loops checks m's n loops and returns the vertex each leaves.
-	loops := func(t *testing.T, pg *model.PositionedGraph, dir model.Direction, n int) []int {
+	// at is the route end segment s of r ends on, if it is a terminal one.
+	at := func(r []model.Point, s int) []model.Point {
+		var ends []model.Point
+		if s == 0 {
+			ends = append(ends, r[0])
+		}
+		if s == len(r)-2 {
+			ends = append(ends, r[len(r)-1])
+		}
+		return ends
+	}
+	node := func(pg *model.PositionedGraph, id string) model.PositionedNode {
+		return pg.Nodes[slices.IndexFunc(pg.Nodes, func(p model.PositionedNode) bool { return p.ID == id })]
+	}
+	// loops checks m's n loops, ends on its vertices and in-ends on its
+	// in-vertex, and returns the vertex each leaves. Two loops may share
+	// segments only where both end on one vertex (a shared-vertex bundle),
+	// and where stubs is false only their runs into the in-vertex.
+	loops := func(t *testing.T, pg *model.PositionedGraph, dir model.Direction, n int, stubs bool) []int {
 		t.Helper()
-		m := pg.Nodes[slices.IndexFunc(pg.Nodes, func(p model.PositionedNode) bool { return p.ID == "m" })]
-		vs := vertices(m, dir)
+		vs := vertices(node(pg, "m"), dir)
 		routes := make([][]model.Point, n)
 		from := make([]int, n)
 		for j := range n {
@@ -222,11 +263,14 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 				a, b := routes[i], routes[j]
 				for s := 0; s+1 < len(a); s++ {
 					for u := 0; u+1 < len(b); u++ {
-						if s == len(a)-2 && u == len(b)-2 {
-							continue // both run into the in-vertex, a rail
+						lo, hi := shared(a[s], a[s+1], b[u], b[u+1])
+						if hi-lo <= 1e-6 {
+							continue
 						}
-						assert.LessOrEqual(t, shared(a[s], a[s+1], b[u], b[u+1]), 1e-6,
-							"loops %d and %d share a segment: %v and %v", i, j, a, b)
+						bundle := slices.ContainsFunc(at(a, s), func(p model.Point) bool {
+							return slices.ContainsFunc(at(b, u), func(q model.Point) bool { return near(p, q) && (stubs || vertexOf(vs, p) == in) })
+						})
+						assert.True(t, bundle, "loops %d and %d share segments %d and %d: %v and %v", i, j, s, u, a, b)
 					}
 				}
 			}
@@ -235,42 +279,97 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name  string
-		specs []string
+		graph func(t *testing.T, dir model.Direction) model.Graph
 	}{
-		{"a diamond", []string{"m:diamond->m", "m->m", "m->m", "m->a"}},
-		{"a circle", []string{"m:circle->m", "m->m", "m->m", "m->a"}},
-		{"a diamond in the last layer", []string{"a->m:diamond", "m->m", "m->m", "m->m"}},
-		{"a diamond beside a back edge", []string{"m:diamond->m", "m->m", "m->m", "m->a", "a->b", "b->m"}},
+		{"a diamond", func(t *testing.T, dir model.Direction) model.Graph {
+			return load(t, "three-self-loops-on-a-diamond.json", dir)
+		}},
+		{"a circle", func(t *testing.T, dir model.Direction) model.Graph {
+			return load(t, "three-self-loops-on-a-circle.json", dir)
+		}},
+		{"a diamond in the last layer", func(t *testing.T, dir model.Direction) model.Graph {
+			return specs(dir, "a->m:diamond", "m->m", "m->m", "m->m")
+		}},
+		{"a diamond beside a back edge", func(t *testing.T, dir model.Direction) model.Graph {
+			return specs(dir, "m:diamond->m", "m->m", "m->m", "m->a", "a->b", "b->m")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, dir := range dirs {
 				t.Run(dir.String(), func(t *testing.T) {
-					g := graph(t, nil, tc.specs...)
-					g.Direction = dir
-					from := loops(t, lay(t, g, screen(), dir), dir, 3)
+					g := tc.graph(t, dir)
+					from := loops(t, lay(t, g, screen(), dir), dir, 3, false)
 					assert.ElementsMatch(t, []int{2, 3, out}, from, "the side vertices, then the out-vertex")
 					assert.Equal(t, out, from[2], "the third loop leaves the out-vertex")
 				})
 			}
 		})
 	}
+	t.Run("exits on both side vertices", func(t *testing.T) {
+		for _, dir := range dirs {
+			g := load(t, "three-self-loops-beside-side-exits.json", dir)
+			pg := lay(t, g, screen(), dir)
+			assert.Zero(t, metrics.Measure(pg, metrics.ScreenOptions(dir, ids(g))).Crossings, "%s: no crossing", dir)
+			from := loops(t, pg, dir, 3, true)
+			assert.Equal(t, []int{from[0], from[0], from[0]}, from, "%s: the loops nest on one side vertex", dir)
+			assert.NotEqual(t, out, from[0], "%s: a side vertex", dir)
+			var columns []float64
+			for j := range 3 {
+				_, across := flowAxis(edge(t, pg, fmt.Sprintf("m->m#%d", j)).Points[1], dir)
+				columns = append(columns, across)
+			}
+			assert.Len(t, slices.Compact(slices.Sorted(slices.Values(columns))), 3, "%s: each loop on a column of its own: %v", dir, columns)
+		}
+	})
+	t.Run("labelled loops", func(t *testing.T) {
+		for _, dir := range dirs {
+			g := load(t, "three-labelled-self-loops.json", dir)
+			pg := lay(t, g, screen(), dir)
+			loops(t, pg, dir, 3, false)
+			for j := range 3 {
+				e := edge(t, pg, fmt.Sprintf("m->m#%d", j))
+				require.NotNil(t, e.LabelPos, "%s: %s's label", dir, e.ID)
+				assert.False(t, e.LabelUnresolved, "%s: %s's label is resolved", dir, e.ID)
+				// the point of its own route nearest the label's center
+				c := *e.LabelPos
+				best, bs := math.Inf(1), -1
+				var bp model.Point
+				for s := 0; s+1 < len(e.Points); s++ {
+					a, b := e.Points[s], e.Points[s+1]
+					p := model.Point{X: max(min(a.X, b.X), min(max(a.X, b.X), c.X)), Y: max(min(a.Y, b.Y), min(max(a.Y, b.Y), c.Y))}
+					if d := math.Hypot(p.X-c.X, p.Y-c.Y); d < best-1e-9 {
+						best, bs, bp = d, s, p
+					}
+				}
+				a, b := e.Points[bs], e.Points[bs+1]
+				for _, o := range pg.Edges {
+					for u := 0; o.ID != e.ID && u+1 < len(o.Points); u++ {
+						lo, hi := shared(a, b, o.Points[u], o.Points[u+1])
+						along := bp.Y
+						if math.Abs(a.Y-b.Y) < 1e-9 {
+							along = bp.X
+						}
+						assert.False(t, hi-lo > 1e-6 && along >= lo-1e-6 && along <= hi+1e-6,
+							"%s: %s's label %q lies beside a stretch %s runs along too: %v", dir, e.ID, e.Label, o.ID, e.Points)
+					}
+				}
+			}
+		}
+	})
 	t.Run("two loops, the control", func(t *testing.T) {
 		for _, dir := range dirs {
-			g := graph(t, nil, "m:diamond->m", "m->m", "m->a")
-			g.Direction = dir
-			assert.ElementsMatch(t, []int{2, 3}, loops(t, lay(t, g, screen(), dir), dir, 2), "%s: the side vertices", dir)
+			g := specs(dir, "m:diamond->m", "m->m", "m->a")
+			assert.ElementsMatch(t, []int{2, 3}, loops(t, lay(t, g, screen(), dir), dir, 2, false), "%s: the side vertices", dir)
 		}
 	})
 	t.Run("a back edge keeps its vertex, the control", func(t *testing.T) {
 		for _, dir := range dirs {
 			// b->m is a back edge: it holds a side vertex of m
-			end := func(specs ...string) (int, *model.PositionedGraph) {
-				g := graph(t, nil, append(specs, "m->a", "a->b", "b->m")...)
-				g.Direction = dir
+			end := func(loops ...string) (int, *model.PositionedGraph) {
+				g := specs(dir, append(loops, "m->a", "a->b", "b->m")...)
 				pg := lay(t, g, screen(), dir)
-				m := pg.Nodes[slices.IndexFunc(pg.Nodes, func(p model.PositionedNode) bool { return p.ID == "m" })]
 				bm := edge(t, pg, "b->m#0").Points
-				return vertexOf(vertices(m, dir), bm[len(bm)-1]), pg
+				return vertexOf(vertices(node(pg, "m"), dir), bm[len(bm)-1]), pg
 			}
 			one, _ := end("m:diamond->m")
 			three, pg := end("m:diamond->m", "m->m", "m->m")
@@ -283,8 +382,7 @@ func TestLayout_APinnedNodesThirdLoopRisesOnAColumnOfItsOwn(t *testing.T) {
 	})
 	t.Run("text, the control", func(t *testing.T) {
 		for _, dir := range dirs {
-			g := graph(t, nil, "m:diamond->m", "m->m", "m->m", "m->a")
-			g.Direction = dir
+			g := load(t, "three-self-loops-on-a-diamond.json", dir)
 			pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
 			require.NoError(t, err)
 			var legs []float64

@@ -74,6 +74,8 @@ func TestArrange_Deterministic(t *testing.T) {
 		{"a cascade beyond its sweep budget", crossedCascade(12), model.Down, false},
 		{"a pinned neighbor's loop and side exits", []string{"m:diamond->a", "m->b", "a->a2", "o:diamond->p", "o->q", "o->o"}, model.Down, false},
 		{"a pinned node's third self-loop", []string{"m:diamond->m", "m->m", "m->m", "m->a", "a->b", "b->m"}, model.Down, false},
+		{"four self-loops on a pinned node in the last layer", []string{"a->m:diamond", "m->m", "m->m", "m->m", "m->m"}, model.Down, false},
+		{"self-loops nested beside side exits", []string{"m:diamond->m", "m->m", "m->m", "m->a", "m->b", "a->c", "b->c"}, model.Right, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -131,6 +131,22 @@ func TestRoute_APinnedNodesThirdLoopLeavesItsOutVertex(t *testing.T) {
 	assertRoute(t, pts(200, 40, 200, 88), route("m->a#0"))
 }
 
+// TestRoute_PinnedLoopsNestBesideSideExits pins S8's self-loops on a
+// diamond whose exits hold both side vertices: no loop leaves the
+// out-vertex, whose loop would cross an exit's wire, and each loop nests
+// on the right vertex outside the one before it, its column InLaneGap
+// farther out (260, 268, 276) and its lane outside that loop's. The first
+// loop's column is m->b's side rail, Reach out.
+func TestRoute_PinnedLoopsNestBesideSideExits(t *testing.T) {
+	g := graph(t, nil, "m:diamond->m", "m->m", "m->m", "m->a", "m->b")
+	_, route := routed(t, g, screen, map[string]float64{"m": 200, "a": 100, "b": 300})
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	assertRoute(t, pts(240, 20, 268, 20, 268, -32, 200, -32, 200, 0), route("m->m#1"))
+	assertRoute(t, pts(240, 20, 276, 20, 276, -40, 200, -40, 200, 0), route("m->m#2"))
+	assertRoute(t, pts(240, 20, 260, 20, 260, 64, 300, 64, 300, 88), route("m->b#0"))
+	assertRoute(t, pts(160, 20, 100, 20, 100, 88), route("m->a#0"))
+}
+
 func TestRoute_ABackEdgeTakesTheSideAwayFromASelfLoop(t *testing.T) {
 	g := graph(t, nil, "a->a", "a->b", "b->a")
 	// b sits right of a, but a's right face is its loop's: a one-hop back

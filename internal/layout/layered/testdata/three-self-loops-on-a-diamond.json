@@ -1,0 +1,37 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {
+      "id": "m",
+      "label": "m",
+      "shape": "diamond"
+    },
+    {
+      "id": "a",
+      "label": "a"
+    }
+  ],
+  "edges": [
+    {
+      "from": "m",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "a"
+    }
+  ],
+  "ignore": [
+    "duplicate-edge",
+    "unlabeled-branch"
+  ]
+}
