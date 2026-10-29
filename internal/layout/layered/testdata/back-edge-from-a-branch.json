@@ -1,0 +1,20 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "start", "label": "Start", "shape": "rounded"},
+    {"id": "draft", "label": "Draft"},
+    {"id": "check", "label": "Approved?", "shape": "diamond"},
+    {"id": "send", "label": "Send it now"},
+    {"id": "edit", "label": "Edit draft"},
+    {"id": "done", "label": "Done", "shape": "rounded"}
+  ],
+  "edges": [
+    {"from": "start", "to": "draft"},
+    {"from": "draft", "to": "check"},
+    {"from": "check", "to": "send", "label": "yes"},
+    {"from": "check", "to": "edit", "label": "no"},
+    {"from": "edit", "to": "draft"},
+    {"from": "send", "to": "done"}
+  ]
+}

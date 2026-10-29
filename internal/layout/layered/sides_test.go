@@ -644,3 +644,52 @@ func TestLayout_TheRailClauseCountsASelfLoopOnTheRail(t *testing.T) {
 		})
 	}
 }
+
+// TestLayout_BackEdgeRunsStraightFromItsFace pins S7's face links: a
+// decision's "no" branch leads to a node whose back edge returns to the
+// node before the decision (edit->draft; log->parse, beside a self-loop on
+// the "yes" branch's node). The back edge keeps its port on its node's
+// in-face and attaches at its target's side, so its dummy, both of whose
+// hops end at counter-flow ends, has no act 2 link; under DOWN and UP act 1
+// leaves it beside the "no" L, and the wire would leave its port, jog to the
+// dummy's column and turn into its target: three bends. The face link
+// moves the dummy onto the port once act 2 is done (logged as moved), and
+// the back edge runs from the face straight on to its target's row: one
+// bend, as under RIGHT and LEFT, where act 1 already puts the dummy there.
+func TestLayout_BackEdgeRunsStraightFromItsFace(t *testing.T) {
+	for _, c := range []struct{ file, edge, from string }{
+		{"testdata/back-edge-from-a-branch.json", "edit->draft#0", "edit"},
+		{"testdata/back-edge-from-a-branch-beside-a-loop.json", "log->parse#0", "log"},
+	} {
+		raw, err := os.ReadFile(c.file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(strings.TrimSuffix(strings.TrimPrefix(c.file, "testdata/"), ".json")+"_"+dir.String(), func(t *testing.T) {
+				pg, recs := layLogged(t, *g, dir, false)
+				back := edge(t, pg, c.edge).Points
+				require.Len(t, back, 3, "%s takes one bend: %v", c.edge, back)
+				n := positioned(t, pg, c.from)
+				extent := n.Height
+				if dir == model.Right || dir == model.Left {
+					extent = n.Width
+				}
+				assert.InDelta(t, along(center(n), dir)-extent/2, along(back[0], dir), 1e-6, "%s leaves %s's in-face", c.edge, c.from)
+				_, a0 := flowAxis(back[0], dir)
+				_, a1 := flowAxis(back[1], dir)
+				assert.InDelta(t, a0, a1, 1e-6, "%s runs from its port along the flow: %v", c.edge, back)
+				if dir == model.Right || dir == model.Left {
+					return
+				}
+				moved := false
+				for _, r := range recs {
+					if r["decision"] == "face_linked" && r["edge"] == c.edge {
+						moved = r["moved"] == true
+					}
+				}
+				assert.True(t, moved, "the face link moves %s's dummy onto its port", c.edge)
+			})
+		}
+	}
+}

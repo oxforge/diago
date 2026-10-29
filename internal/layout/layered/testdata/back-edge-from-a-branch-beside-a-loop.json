@@ -1,0 +1,21 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "read", "label": "Read", "shape": "rounded"},
+    {"id": "parse", "label": "Parse"},
+    {"id": "ok", "label": "Parsed?", "shape": "diamond"},
+    {"id": "store", "label": "Store rows"},
+    {"id": "sink", "label": "Table", "shape": "cylinder"},
+    {"id": "log", "label": "Log error"}
+  ],
+  "edges": [
+    {"from": "read", "to": "parse"},
+    {"from": "parse", "to": "ok"},
+    {"from": "ok", "to": "store", "label": "yes"},
+    {"from": "ok", "to": "log", "label": "no"},
+    {"from": "store", "to": "store", "label": "retry"},
+    {"from": "store", "to": "sink"},
+    {"from": "log", "to": "parse"}
+  ]
+}
