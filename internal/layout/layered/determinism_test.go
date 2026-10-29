@@ -18,7 +18,9 @@ import (
 // in-process runs of each adversarial graph give byte-identical
 // arrangements. Each case aims at a tie-break: equal crossings (S6), the
 // chain of an interleaved pair that moves to the other side (S6, of equal
-// spans the later), a symmetric fan (S7 tie batches), cycles entered by
+// spans the later), a cascade's "no" branches moved to one side and two
+// cascades each kept on its own (S6, Cascades on one side), a symmetric
+// fan (S7 tie batches), cycles entered by
 // declaration order (S2), forced side exits (S7), arriving ends giving
 // way to a pinned node's exits (S8), a side rail with a self-loop on it,
 // nested self-loops, facing side columns of two pinned nodes (S7, S8),
@@ -65,6 +67,8 @@ func TestArrange_Deterministic(t *testing.T) {
 		{"rooms side by side", []string{"s->a:diamond", "a->b:diamond", "a->ea", "b->ok", "b->eb", "ok->done",
 			"s->c:diamond", "c->d:diamond", "c->ec", "d->ok2", "d->ed", "ok2->done2"}, model.Down, false},
 		{"interleaved parts", interleavedParts, model.Down, false},
+		{"a cascade on one side", cascadeOfDecisions, model.Down, false},
+		{"two cascades on their own sides in text", twoCascades, model.Right, true},
 		{"a pinned neighbor's loop and side exits", []string{"m:diamond->a", "m->b", "a->a2", "o:diamond->p", "o->q", "o->o"}, model.Down, false},
 	}
 	for _, tc := range cases {

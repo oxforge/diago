@@ -23,25 +23,27 @@ const (
 const transposeRounds = 4
 
 // maxReplacements caps the orderings that replace Minimize's best: each
-// has fewer crossings, or as many and fewer enclosed vertices, so the
-// loop ends long before (no layout measured, the random-graph probe's
-// included, takes more than 4); the cap guards against a change that
-// breaks this (S6).
+// has fewer crossings, or as many and fewer enclosed vertices, or as many
+// of both and fewer decisions off their cascade's side, so the loop ends
+// long before (no layout measured, the random-graph probe's included,
+// takes more than 4); the cap guards against a change that breaks this
+// (S6).
 const maxReplacements = 100
 
 // Minimize returns an ordering of g's layers that reduces the hops that
 // cross (S6); g and its Layers are left untouched (S0: every stage is a
 // pure function of its inputs). The order of g.Layers on entry is the
 // seed, and anchored tells that a previous layout seeded it (S13), which
-// takes anchoredSweeps sweeps instead of defaultSweeps and no loop
-// transposition. A first run from the seed (run) finds the best
-// ordering; a run of anchoredSweeps seeded from it, then a counter-flow
-// side move (sides), then the loop transposition (keepLoops) may replace
-// it, each replacement seeding the next round, until none replaces it,
-// so the ordering is its own anchored ordering (S13), or until
-// maxReplacements did. A vertex in a band (lgraph.Graph.Bands) stays in
-// it (S6, Bands). A done ctx stops it at the next sweep, transposition
-// round, side move or loop transposition pass, with the best ordering so
+// takes anchoredSweeps sweeps instead of defaultSweeps, and no loop
+// transposition or cascade move. A first run from the seed (run) finds
+// the best ordering; a run of anchoredSweeps seeded from it, then a
+// counter-flow side move (sides), then the loop transposition
+// (keepLoops), then a cascade move (oneSide) may replace it, each
+// replacement seeding the next round, until none replaces it, so the
+// ordering is its own anchored ordering (S13), or until maxReplacements
+// did. A vertex in a band (lgraph.Graph.Bands) stays in it (S6, Bands).
+// A done ctx stops it at the next sweep, transposition round, side move,
+// loop transposition pass or cascade move, with the best ordering so
 // far: every vertex once, on its own layer.
 func Minimize(ctx context.Context, g *lgraph.Graph, anchored bool) [][]int {
 	return settle(ctx, g, anchored, maxReplacements)
@@ -54,10 +56,10 @@ func settle(ctx context.Context, g *lgraph.Graph, anchored bool, most int) [][]i
 		sweeps = anchoredSweeps
 	}
 	best, crossings, ran := run(ctx, g, sweeps)
-	restarts, moves, loops := 0, 0, 0
+	restarts, moves, loops, flips := 0, 0, 0, 0
 	// out of time: keep the best ordering so far; the caller stops the layout
 	for ctx.Err() == nil {
-		if restarts+moves+loops == most {
+		if restarts+moves+loops+flips == most {
 			layoutdbg.Decision(ctx, "order_capped",
 				"phase", "order", "module", "diago", "spec_ref", "S6",
 				"replacements", most, "crossings", crossings)
@@ -85,17 +87,24 @@ func settle(ctx context.Context, g *lgraph.Graph, anchored bool, most int) [][]i
 			break
 		}
 		next, swapped := keepLoops(ctx, &work)
-		if !swapped {
+		if swapped {
+			loops++
+			work.Layers = next
+			best, crossings = next, work.Crossings()
+			continue
+		}
+		next, c, r, moved := oneSide(ctx, &work, crossings)
+		ran += r
+		if !moved {
 			break
 		}
-		loops++
-		work.Layers = next
-		best, crossings = next, work.Crossings()
+		flips++
+		best, crossings = next, c
 	}
 	layoutdbg.Decision(ctx, "order_chosen",
 		"phase", "order", "module", "diago", "spec_ref", "S6",
 		"crossings", crossings, "sweeps", ran, "restarts", restarts, "side_moves", moves, "loop_moves", loops,
-		"seed_distance", distance(best, g.Index()))
+		"cascade_moves", flips, "offside", offsideOf(g, best), "seed_distance", distance(best, g.Index()))
 	return best
 }
 
