@@ -453,3 +453,99 @@ func TestRoute_APortSnapsOnlyOverItsFacesMiddleNineTenths(t *testing.T) {
 		}
 	}
 }
+
+// TestRoute_AStopMovesOntoAPortThatMayNotSnapOntoIt pins S8's stops: a port
+// moves onto a stop within Snap only over the middle nine tenths of its
+// face's usable span, and where it may not, the stop it meets moves onto
+// it instead. t, 10 wide at 100, spreads its ten in-ports over its top
+// face, h->t's the last, at 104.09, 0.41 px inside the nine tenths
+// (104.5). h->t's dummy lies 0.45 px right of it: the port may not move
+// out there, so the dummy moves onto the port, and the wire jogs once,
+// from h. It does so as the wires are laid, before any port gives way: z,
+// 20 wide at 112.3 in h's row, keeps its port 8.21 px from the dummy's
+// column. The control: the dummy 0.4 px right of the port, which snaps
+// onto it, still on its nine tenths, and z's port, 7.81 px from it, gives
+// way to 120.3. Each runs under DOWN and RIGHT.
+func TestRoute_AStopMovesOntoAPortThatMayNotSnapOntoIt(t *testing.T) {
+	right := screen
+	right.Dir = model.Right
+	port := 105 - 10.0/11
+	for _, o := range []Options{screen, right} {
+		for _, tc := range []struct {
+			name      string
+			dummy, at float64 // h->t's dummy, and the x h->t ends on
+			z         float64 // z's port
+		}{
+			{"on the nine tenths_control", port + 0.4, port + 0.4, 120.3},
+			{"off the nine tenths", port + 0.45, port, 112.3},
+		} {
+			t.Run(fmt.Sprintf("%s, %v", tc.name, o.Dir), func(t *testing.T) {
+				specs, ranks := []string{"h->t", "z->y"}, []int{0, 2, 0, 1}
+				xs := map[string]float64{"h": 0, "h->t#0@1": tc.dummy, "t": 100, "z": 112.3, "y": 140}
+				for k := 1; k <= 9; k++ {
+					b := fmt.Sprintf("b%d", k)
+					specs, ranks, xs[b] = append(specs, b+"->t"), append(ranks, 1), 200+100*float64(k)
+				}
+				lv := lgraphtest.Level(t, specs...)
+				lv.Nodes[1].W, lv.Nodes[2].W, lv.Nodes[3].W = 10, 20, 8 // t, z, y
+				// layers: h and z 0, y, b1..b9 and h->t's dummy 1, t 2
+				g, err := lgraph.Build(lv, ranks, nil, 8)
+				require.NoError(t, err)
+				_, route := routed(t, g, o, xs)
+				assertRoute(t, pts(0, 40, 0, 64, tc.at, 64, tc.at, 240), route("h->t#0"))
+				assertRoute(t, pts(tc.z, 40, tc.z, 64, 140, 64, 140, 88), route("z->y#0"))
+			})
+		}
+	}
+}
+
+// TestRoute_TwoPortsThatMayBothMoveTakeTheArrowheadRule pins S8's stops
+// where the wires settle: of two locked stops within Snap that may both
+// move, the one that does not carry the arrowhead gives way. h, 18.8 wide
+// at 100, gives way from p->q's dummy column at 95 to 108, where its port
+// meets d0's in-port 0.4 px away, each over the middle nine tenths of its
+// face's usable span. Forward, h->d0's arrowhead is at d0, the chain's
+// tail: h's port, the head, moves onto d0's, and the wire runs straight on
+// 108.4. Reversed, d0->h's arrowhead is at h, the chain's head: d0's port,
+// the tail, moves onto h's, 108 (the route replayed with no side
+// attachment, so that both ends keep their ports). 50 runs route alike,
+// C1's case for the tie-break. The control: with h 17.8 wide, 108.4 lies
+// off its face's nine tenths, so only d0's port may move, and it moves
+// onto h's though it carries the arrowhead.
+// Each runs under DOWN and RIGHT.
+func TestRoute_TwoPortsThatMayBothMoveTakeTheArrowheadRule(t *testing.T) {
+	right := screen
+	right.Dir = model.Right
+	for _, o := range []Options{screen, right} {
+		for _, tc := range []struct {
+			name, spec string
+			hw, at     float64 // h's width, and the x the wire runs on
+		}{
+			{"both may, forward: the head moves", "h->d0", 18.8, 108.4},
+			{"both may, reversed: the tail moves", "d0->h", 18.8, 108},
+			{"only the tail may_control", "h->d0", 17.8, 108},
+		} {
+			t.Run(fmt.Sprintf("%s, %v", tc.name, o.Dir), func(t *testing.T) {
+				lv := lgraphtest.Level(t, "h", "d0", tc.spec, "p->q")
+				lv.Nodes[0].W, lv.Nodes[1].W = tc.hw, 10 // h, d0
+				// layers: h and p 0, d0 1, q 2; p->q through a dummy at 95
+				g, err := lgraph.Build(lv, []int{0, 1, 0, 2}, []bool{tc.spec == "d0->h", false}, 8)
+				require.NoError(t, err)
+				o := o
+				o.Side = [][2]ports.Vertex{{}, {}}
+				xs := map[string]float64{"h": 100, "d0": 108.4, "p": 300, "p->q#0@1": 95, "q": 95}
+				_, route := routed(t, g, o, xs)
+				wire := route(tc.spec + "#0")
+				if tc.spec == "h->d0" {
+					assertRoute(t, pts(tc.at, 40, tc.at, 88), wire)
+				} else {
+					assertRoute(t, pts(tc.at, 88, tc.at, 40), wire)
+				}
+				for range 49 {
+					_, again := routed(t, g, o, xs)
+					require.Equal(t, wire, again(tc.spec+"#0"))
+				}
+			})
+		}
+	}
+}
