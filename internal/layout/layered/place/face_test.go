@@ -229,3 +229,51 @@ func layerIndex(g *lgraph.Graph) []int {
 	}
 	return out
 }
+
+// TestPlace_ATextFaceLinkMovesNothingUnderOneCell pins S7's face links in
+// the text profile: the router runs a wire whose stops spread no wider
+// than Span, one cell there, straight (S8, Stops), so c->a's dummy, put
+// half a cell off c's port, stays there, and no record is logged; put a
+// cell and a half off, it moves onto the port, logged as moved. The
+// control: on screen, half a px off, the dummy moves onto the port.
+func TestPlace_ATextFaceLinkMovesNothingUnderOneCell(t *testing.T) {
+	g, o, chain := faceFixture(t, map[string]float64{"c": 400}, "a->b", "b->c", "c->a")
+	c, d := chain[2], chain[1]
+	e := slices.Index(g.Reversed, true)
+	layer := g.Layers[g.Vertices[d].Layer]
+	away := 1.0 // away from b, the dummy's neighbor in its layer
+	if slices.Index(layer, d) == 0 {
+		away = -1
+	}
+	text := o
+	text.Text, text.Gap, text.Span, text.Reach, text.Clearance, text.InLaneGap = true, 5, 1, 3, 2, 2
+	for _, tc := range []struct {
+		name  string
+		o     Options
+		by    float64
+		moved bool
+	}{
+		{"text, half a cell", text, 0.5, false},
+		{"text, a cell and a half", text, 1.5, true},
+		{"screen, half a px", o, 0.5, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPlacer(g, tc.o)
+			x := Place(context.Background(), g, tc.o)
+			port := x[c] + p.offset(c, e, ports.Tail)
+			off := slices.Clone(x)
+			off[d] = port + away*tc.by
+			ctx, buf := layoutdbgtest.Capture()
+			p.faceLinks(ctx, off)
+			recs := faceLinked(t, layoutdbgtest.Records(t, buf))
+			if !tc.moved {
+				assert.InDelta(t, port+away*tc.by, off[d], 1e-9, "the dummy stays")
+				assert.Empty(t, recs, "no record")
+				return
+			}
+			assert.InDelta(t, port, off[d], 1e-9, "the dummy moves onto its port")
+			require.Len(t, recs, 1)
+			assert.Equal(t, true, recs[0]["moved"])
+		})
+	}
+}

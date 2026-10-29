@@ -12,7 +12,8 @@ import (
 // the second pass's replay keeps on its node's face, when the edge's other
 // end attaches at a side (S7, Face links): the dummies, all on one x,
 // shift as one where every layer they pass keeps its minimum separations
-// with them shifted, and otherwise stay. It runs once act 2 is done,
+// with them shifted, and otherwise stay; in the text profile a residual
+// under one cell moves nothing (leastShift). It runs once act 2 is done,
 // forcing included, in edge order, and moves no node: aligned on in act 2,
 // the hop would pull its node toward the dummies, or hold it where a node
 // of their layer holds them.
@@ -35,7 +36,7 @@ func (p *placer) faceLinks(ctx context.Context, x []float64) {
 				continue
 			}
 			shift := clean(x[end] + p.offset(end, e, which) - x[adj])
-			if math.Abs(shift) < realizedTolerance {
+			if math.Abs(shift) < p.leastShift() {
 				continue
 			}
 			if index == nil {
@@ -71,6 +72,17 @@ func (p *placer) faceLinks(ctx context.Context, x []float64) {
 				"aligned", aligned, "moved", aligned && blocking < 0, "blocking", by)
 		}
 	}
+}
+
+// leastShift is the least residual a face link acts on: float noise on
+// screen, and one cell in the text profile, where the router runs a wire
+// whose stops spread no wider than Span, one cell there, straight (S8,
+// Stops) and every vertex then moves onto the cell grid (cells).
+func (p *placer) leastShift() float64 {
+	if p.o.Text {
+		return 1
+	}
+	return realizedTolerance
 }
 
 // keptOnFace reports whether the second pass's replay keeps edge e's

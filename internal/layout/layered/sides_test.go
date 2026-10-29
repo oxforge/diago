@@ -710,3 +710,38 @@ func TestLayout_BackEdgeRunsStraightFromItsFace(t *testing.T) {
 		}
 	}
 }
+
+// TestLayout_ATextFaceLinkMovesNothingUnderOneCell pins S7's face links
+// in the text profile (a random graph): the back edge n1->n3 keeps its
+// port on n1's face and attaches at n3's side. Under RIGHT and LEFT act 2
+// leaves its dummy 0.96 of a cell off the port, a residual the face link
+// leaves alone: the router slides the port onto the dummy's column (S8,
+// Stops), and the back edge is an L, three points, where the dummy moved
+// onto the port would leave the wire a jog of one row (five points). The
+// control: under DOWN and UP the residual is 1.31 cells, the face link
+// moves the dummy, and the back edge is an L too.
+func TestLayout_ATextFaceLinkMovesNothingUnderOneCell(t *testing.T) {
+	raw, err := os.ReadFile("testdata/back-edge-within-a-cell.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			pg, recs := layLogged(t, *g, dir, true)
+			back := edge(t, pg, "n1->n3#0").Points
+			assert.Len(t, back, 3, "n1->n3 is an L: %v", back)
+			var linked []map[string]any
+			for _, r := range recs {
+				if r["decision"] == "face_linked" && r["edge"] == "n1->n3#0" {
+					linked = append(linked, r)
+				}
+			}
+			if dir == model.Right || dir == model.Left {
+				assert.Empty(t, linked, "no face link acts under a cell")
+				return
+			}
+			require.Len(t, linked, 1)
+			assert.Equal(t, true, linked[0]["moved"], "a residual over a cell moves the dummy")
+		})
+	}
+}
