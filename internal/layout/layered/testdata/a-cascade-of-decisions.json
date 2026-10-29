@@ -1,0 +1,25 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "start", "label": "Start", "shape": "rounded"},
+    {"id": "valid", "label": "Valid?", "shape": "diamond"},
+    {"id": "authorized", "label": "Authorized?", "shape": "diamond"},
+    {"id": "stock", "label": "In stock?", "shape": "diamond"},
+    {"id": "invalid", "label": "Invalid", "shape": "rect"},
+    {"id": "forbidden", "label": "Forbidden", "shape": "rect"},
+    {"id": "backorder", "label": "Backorder", "shape": "rect"},
+    {"id": "ship", "label": "Ship", "shape": "rect"},
+    {"id": "done", "label": "Done", "shape": "rounded"}
+  ],
+  "edges": [
+    {"from": "start", "to": "valid"},
+    {"from": "valid", "to": "authorized", "label": "yes"},
+    {"from": "valid", "to": "invalid", "label": "no"},
+    {"from": "authorized", "to": "stock", "label": "yes"},
+    {"from": "authorized", "to": "forbidden", "label": "no"},
+    {"from": "stock", "to": "ship", "label": "yes"},
+    {"from": "stock", "to": "backorder", "label": "no"},
+    {"from": "ship", "to": "done"}
+  ]
+}

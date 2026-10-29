@@ -1,0 +1,15 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "s", "label": "Start", "shape": "rounded"},
+    {"id": "r", "label": "Retry"},
+    {"id": "d0", "label": "Accept 0?", "shape": "diamond"},
+    {"id": "x0", "label": "Fail 0"}
+  ],
+  "edges": [
+    {"from": "s", "to": "d0"},
+    {"from": "r", "to": "d0"},
+    {"from": "d0", "to": "x0", "label": "no"}
+  ]
+}

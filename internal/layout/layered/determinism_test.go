@@ -3,6 +3,7 @@ package layered
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -18,7 +19,10 @@ import (
 // in-process runs of each adversarial graph give byte-identical
 // arrangements. Each case aims at a tie-break: equal crossings (S6), the
 // chain of an interleaved pair that moves to the other side (S6, of equal
-// spans the later), a symmetric fan (S7 tie batches), cycles entered by
+// spans the later), a cascade's "no" branches moved to one side, two
+// cascades each kept on its own and a cascade whose moves run out of
+// their sweeps (S6, Cascades on one side), a symmetric
+// fan (S7 tie batches), cycles entered by
 // declaration order (S2), forced side exits (S7), arriving ends giving
 // way to a pinned node's exits (S8), a side rail with a self-loop on it,
 // nested self-loops, facing side columns of two pinned nodes (S7, S8),
@@ -65,6 +69,9 @@ func TestArrange_Deterministic(t *testing.T) {
 		{"rooms side by side", []string{"s->a:diamond", "a->b:diamond", "a->ea", "b->ok", "b->eb", "ok->done",
 			"s->c:diamond", "c->d:diamond", "c->ec", "d->ok2", "d->ed", "ok2->done2"}, model.Down, false},
 		{"interleaved parts", interleavedParts, model.Down, false},
+		{"a cascade on one side", cascadeOfDecisions, model.Down, false},
+		{"two cascades on their own sides", twoCascades, model.Right, false},
+		{"a cascade beyond its sweep budget", crossedCascade(12), model.Down, false},
 		{"a pinned neighbor's loop and side exits", []string{"m:diamond->a", "m->b", "a->a2", "o:diamond->p", "o->q", "o->o"}, model.Down, false},
 	}
 	for _, tc := range cases {
@@ -81,6 +88,44 @@ func TestArrange_Deterministic(t *testing.T) {
 			}
 		})
 	}
+}
+
+// crossedCascade is a cascade of n decisions, d0 to d(n-1), whose "no"
+// branches end at leaves of their own, x0 to x(n-1), one in three
+// declared after the next decision and the others before it, and a side
+// chain of boxes, s0, s2 and so on, each feeding a leaf further on, whose
+// wires cross the cascade's: with n 12, the cascade moves run out of
+// their sweeps with decisions still off their side (S6, Cascades on one
+// side).
+func crossedCascade(n int) []string {
+	var nodes, edges []string
+	late := ""
+	for i := range n {
+		nodes = append(nodes, fmt.Sprintf("d%d:diamond", i))
+		if late != "" {
+			nodes, late = append(nodes, late), ""
+		}
+		if x := fmt.Sprintf("x%d", i); i%3 == 1 {
+			late = x
+		} else {
+			nodes = append(nodes, x)
+		}
+		yes := fmt.Sprintf("d%d->d%d", i, i+1)
+		if i == n-1 {
+			yes = fmt.Sprintf("d%d->end", i)
+		}
+		edges = append(edges, yes, fmt.Sprintf("d%d->x%d", i, i))
+		if i%2 == 0 {
+			edges = append(edges, fmt.Sprintf("s%d->x%d", i, (3*i+5)%n))
+			if i > 0 {
+				edges = append(edges, fmt.Sprintf("s%d->s%d", i-2, i))
+			}
+		}
+	}
+	if late != "" {
+		nodes = append(nodes, late)
+	}
+	return slices.Concat(nodes, []string{"end"}, edges)
 }
 
 // TestArrange_DeterministicForcedSideExit is the forced-side-exit case
@@ -423,6 +468,40 @@ func TestLayout_DeterministicCompactLabels(t *testing.T) {
 	}
 	require.Equal(t, map[string][]string{"d": {"Metrics", "healthy?"}, "h": {"Redis", "Cache"}, "c": {"go go", "go"}, "t": nil, "u": nil},
 		lines, "the fixture must compact and tie")
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		g.Direction = dir
+		first := runLayout(t, g, screen())
+		for range 49 {
+			require.Equal(t, first, runLayout(t, g, screen()))
+		}
+	}
+}
+
+// TestLayout_DeterministicParallelLabels is C1 for S1's Parallel labels:
+// a cascade of "Accept 0?" to "Accept 2?", which wraps alike on two
+// lines, and a fan of two circles labelled "a b", whose counts tie on
+// MinW and so on their sum, keeping one line, laid out 50 times.
+func TestLayout_DeterministicParallelLabels(t *testing.T) {
+	g := graph(t, map[string]string{"d0": "Accept 0?", "d1": "Accept 1?", "d2": "Accept 2?", "c1": "a b", "c2": "a b"},
+		"s->d0:diamond", "d0->d1:diamond", "d1->d2:diamond", "d0->p", "p->c1:circle", "p->c2:circle", "d2->ok")
+	ctx, buf := layoutdbgtest.Capture()
+	pg, err := Layout(ctx, g, screen(), nil)
+	require.NoError(t, err)
+	lines := map[string][]string{}
+	for _, n := range pg.Nodes {
+		if n.Lines != nil || n.Shape != model.ShapeRect {
+			lines[n.ID] = n.Lines
+		}
+	}
+	require.Equal(t, map[string][]string{"d0": {"Accept", "0?"}, "d1": {"Accept", "1?"}, "d2": {"Accept", "2?"}, "c1": nil, "c2": nil},
+		lines, "the fixture must wrap alike and tie")
+	groups := 0
+	for _, rec := range layoutdbgtest.Records(t, buf) {
+		if rec["decision"] == "siblings_wrapped" {
+			groups++
+		}
+	}
+	require.Equal(t, 2, groups, "the cascade and the fan")
 	for _, dir := range []model.Direction{model.Down, model.Right} {
 		g.Direction = dir
 		first := runLayout(t, g, screen())

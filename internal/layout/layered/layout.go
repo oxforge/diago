@@ -39,7 +39,7 @@ func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.Layo
 	if err != nil {
 		return nil, err
 	}
-	sizes := size.Measure(ctx, g.Nodes, cfg.Size)
+	sizes := size.Measure(ctx, g, cfg.Size)
 	pg, err := composed(ctx, g, sizes, cfg, dir, previous)
 	if err != nil {
 		return nil, err

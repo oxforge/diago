@@ -359,6 +359,94 @@ func TestLayout_ASideColumnKeepsReachWhileAWireStraightens(t *testing.T) {
 	}
 }
 
+// cascadeOfDecisions is testdata/a-cascade-of-decisions.json's graph, its
+// ids for labels.
+var cascadeOfDecisions = []string{
+	"start", "valid:diamond", "authorized:diamond", "stock:diamond", "invalid", "forbidden", "backorder", "ship", "done",
+	"start->valid", "valid->authorized", "valid->invalid", "authorized->stock", "authorized->forbidden",
+	"stock->ship", "stock->backorder", "ship->done",
+}
+
+// twoCascades is two cascades of three decisions side by side: the
+// first, as cascadeOfDecisions, declares its last "no" before its "yes"
+// and its first two after; the second, the other way round.
+var twoCascades = []string{
+	"s1", "v1:diamond", "a1:diamond", "k1:diamond", "i1", "f1", "b1", "sh1", "d1",
+	"s2", "v2:diamond", "i2", "a2:diamond", "f2", "k2:diamond", "sh2", "b2", "d2",
+	"s1->v1", "v1->a1", "v1->i1", "a1->k1", "a1->f1", "k1->sh1", "k1->b1", "sh1->d1",
+	"s2->v2", "v2->a2", "v2->i2", "a2->k2", "a2->f2", "k2->sh2", "k2->b2", "sh2->d2",
+}
+
+// TestLayout_ACascadesNoBranchesLeaveOneSide pins S6's Cascades on one
+// side on the finished layout, in every direction, on screen.
+// testdata/a-cascade-of-decisions.json chains three decisions by their
+// "yes" exits and declares Backorder before Ship, so the seed orders In
+// stock?'s "no" on the other side of its "yes" from Valid?'s and
+// Authorized?'s, at no crossing either way: S6 moves Backorder beyond
+// Ship, and the three "no" exits leave their diamonds on one side. So
+// they do with the cascade inside a group, whose level S6 orders on its
+// own. Two cascades side by side each take the side most of their own
+// decisions take: the second, declared with its first two "no" branches
+// on the other side and its last one on the first's, takes the other
+// side, where one side for the whole layer would turn it. The text
+// profile takes no cascade move, and every "no" keeps the side its
+// declaration gives it.
+func TestLayout_ACascadesNoBranchesLeaveOneSide(t *testing.T) {
+	raw, err := os.ReadFile("testdata/a-cascade-of-decisions.json")
+	require.NoError(t, err)
+	flat, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	grouped := *flat
+	grouped.Groups = []model.Group{{ID: "checks", Label: "Checks",
+		Contains: []string{"valid", "authorized", "stock", "invalid", "forbidden", "backorder", "ship"}}}
+	pair := graph(t, nil, twoCascades...)
+	// noSide is the side, across the flow, of diamond node's center that
+	// edge id's first point lies on: -1 or 1.
+	noSide := func(t *testing.T, pg *model.PositionedGraph, dir model.Direction, node, id string) float64 {
+		t.Helper()
+		_, mid := flowAxis(center(positioned(t, pg, node)), dir)
+		_, first := flowAxis(edge(t, pg, id).Points[0], dir)
+		require.NotEqual(t, mid, first, "%s leaves %s off its axis", id, node)
+		return math.Copysign(1, first-mid)
+	}
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, text := range []bool{false, true} {
+			name := dir.String() + "/screen"
+			if text {
+				name = dir.String() + "/text"
+			}
+			for _, c := range []struct {
+				name string
+				g    model.Graph
+			}{{"flat", *flat}, {"grouped", grouped}} {
+				t.Run(name+"/"+c.name, func(t *testing.T) {
+					pg, _ := layLogged(t, c.g, dir, text)
+					valid := noSide(t, pg, dir, "valid", "valid->invalid#0")
+					assert.Equal(t, valid, noSide(t, pg, dir, "authorized", "authorized->forbidden#0"), "Authorized?'s no on Valid?'s side")
+					if text {
+						assert.Equal(t, -valid, noSide(t, pg, dir, "stock", "stock->backorder#0"), "In stock?'s no on its declared side")
+						return
+					}
+					assert.Equal(t, valid, noSide(t, pg, dir, "stock", "stock->backorder#0"), "In stock?'s no on Valid?'s side")
+				})
+			}
+			t.Run(name+"/side by side", func(t *testing.T) {
+				pg, _ := layLogged(t, pair, dir, text)
+				last := 1.0 // the side of each cascade's last no, against its first
+				if text {
+					last = -1
+				}
+				for _, k := range []string{"1", "2"} {
+					v := noSide(t, pg, dir, "v"+k, "v"+k+"->i"+k+"#0")
+					assert.Equal(t, v, noSide(t, pg, dir, "a"+k, "a"+k+"->f"+k+"#0"), "cascade %s: a%s's no on v%s's side", k, k, k)
+					assert.Equal(t, last*v, noSide(t, pg, dir, "k"+k, "k"+k+"->b"+k+"#0"), "cascade %s: k%s's no against v%s's", k, k, k)
+				}
+				assert.Equal(t, -noSide(t, pg, dir, "v1", "v1->i1#0"), noSide(t, pg, dir, "v2", "v2->i2#0"), "the cascades on opposite sides")
+			})
+		}
+	}
+}
+
 // side is the side of node c's center, across the flow, where edge id's
 // route runs farthest out: -1 or 1.
 func side(t *testing.T, pg *model.PositionedGraph, dir model.Direction, id string) int {

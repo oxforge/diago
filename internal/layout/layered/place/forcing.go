@@ -55,6 +55,7 @@ type forcedExit struct {
 type exitRound struct {
 	forced  []forcedExit
 	rooms   []room
+	clear   []room // the side columns the router moves out, as separations (clearBeyond)
 	changes []clauseChange
 }
 
@@ -102,7 +103,7 @@ func (p *placer) sideExits(base []float64, kept []forcedExit, keptRooms []room, 
 		return exitRound{changes: j.restores}
 	}
 	slices.SortFunc(j.forced, func(a, b forcedExit) int { return cmp.Compare(a.edge, b.edge) })
-	return exitRound{forced: j.forced, rooms: j.rooms}
+	return exitRound{forced: j.forced, rooms: j.rooms, clear: j.clear}
 }
 
 // exitFacts is what a round of side-exit forcing reads off the chains
@@ -200,6 +201,7 @@ type exitJudge struct {
 	roomed   map[int]bool // per edge: a kept room holds it
 	forced   []forcedExit // the kept forcings, then the round's
 	rooms    []room       // the kept rooms, then the round's
+	clear    []room       // per secondary whose row is clear, each node of the row beyond its port (clearBeyond)
 	denials  []clauseChange
 	restores []clauseChange // denied diamonds whose denials did not clear their rows
 }
@@ -342,7 +344,9 @@ func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool 
 
 // judgeSecondary judges secondary exit sec of diamond v, whose port has
 // reached its column on the side sign points to, alone on its side vertex
-// (S7), when nodes of the row block that column (blocking). The secondary
+// (S7), when nodes of the row block that column (blocking); when none
+// does, the router moves the column out over the port, and the column
+// keeps the row clear in packing too (clearBeyond). The secondary
 // gets a room, or costs its diamond the primary, only while a forcing
 // holds primary prim and the diamond has not given it back (clauseHeld).
 // With prim realized, every blocking node keeps the node clearance beyond
@@ -358,22 +362,23 @@ func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool 
 // back nothing.
 func (j *exitJudge) judgeSecondary(v int, sign float64, prim, sec int) {
 	p, ex := j.p, j.exits[v]
+	e := ex[sec].Edge
+	next := p.g.Chains[e][1]
+	facing := 0 // a node's side facing the port: its left one when it lies right of it
+	if sign < 0 {
+		facing = 1
+	}
 	blocking := j.blocking(v, sign, ex[sec].Toward)
 	if len(blocking) == 0 {
+		j.clearBeyond(v, sign, e, next, facing)
 		return
 	}
-	e := ex[sec].Edge
 	clauseHeld := prim >= 0 && j.straight[v] && p.clause[v] == primaryHeld
 	// a room only beside a realized primary: its next vertex keeps the
 	// node gap from the secondary's
 	realized := clauseHeld && math.Abs(ex[prim].Toward-j.base[v]) <= realizedTolerance
 	switch {
 	case realized && !j.roomed[e]:
-		next := p.g.Chains[e][1]
-		facing := 0 // the blocking node's side facing the port: its left one when it lies right of it
-		if sign < 0 {
-			facing = 1
-		}
 		for _, o := range blocking {
 			j.rooms = append(j.rooms, room{edge: e, diamond: v, next: next, other: o, sign: sign, port: p.offset(next, e, ports.Tail), reach: j.reach(o)[facing]})
 		}
@@ -382,6 +387,25 @@ func (j *exitJudge) judgeSecondary(v int, sign float64, prim, sec int) {
 		j.denials = append(j.denials, clauseChange{node: v, edge: e})
 	case prim < 0:
 		j.restores = append(j.restores, clauseChange{node: v, edge: e, restore: true})
+	}
+}
+
+// clearBeyond records the column of diamond v's secondary exit e, whose
+// row is clear on the side sign points to, as separations like a room's
+// (S7, *Packing*): every node of v's row on that side, beyond the port e
+// ends on at next, keeps the node clearance beyond the port, counted from
+// its box plus its reach on its side facing the port (facing), as blocking
+// counts it, so that packing closes no part up over the column the router
+// moves out over the port.
+func (j *exitJudge) clearBeyond(v int, sign float64, e, next, facing int) {
+	p, g := j.p, j.p.g
+	layer := g.Layers[g.Vertices[v].Layer]
+	at := slices.Index(layer, v)
+	port := p.offset(next, e, ports.Tail)
+	for i := at + int(sign); i >= 0 && i < len(layer); i += int(sign) {
+		if o := layer[i]; !g.Dummy(o) {
+			j.clear = append(j.clear, room{edge: e, diamond: v, next: next, other: o, sign: sign, port: port, reach: j.reach(o)[facing]})
+		}
 	}
 }
 

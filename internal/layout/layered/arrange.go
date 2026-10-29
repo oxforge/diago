@@ -107,7 +107,7 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 	if pv != nil {
 		anchored = pv.seed(ctx, lg, kept) > 0
 	}
-	lg.Layers = order.Minimize(ctx, lg, anchored)
+	lg.Layers = order.Minimize(ctx, lg, order.Options{Anchored: anchored, Text: cfg.Text})
 	return &plan{
 		levelLayout: levelLayout{Level: lv, Layers: layers, Graph: lg},
 		place: place.Options{

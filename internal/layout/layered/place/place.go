@@ -4,6 +4,7 @@ package place
 import (
 	"context"
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
@@ -52,8 +53,10 @@ const realizedTolerance = 1e-6
 // round that denies a diamond its primary or gives one back restarts the
 // rounds from the baseline. Then, in the second pass, every back edge's
 // dummies move onto the face port its node keeps (faceLinks). Last, the
-// level's parts close up toward its weighted center (pack), and in the
-// text profile every box moves onto the cell grid (cells).
+// level's parts close up toward its weighted center (pack), over no room
+// and over no side column the settled round found clear for the router to
+// move out (clearBeyond), and in the text profile every box moves onto the
+// cell grid (cells).
 func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	if len(g.Vertices) == 0 {
 		return nil
@@ -63,7 +66,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 	baseline := align(in)
 	x := baseline
 	var forced, gaveWay []forcedExit
-	var rooms []room
+	var rooms, clear []room
 	restarts := 0
 	// every round keeps the vertices already forced and the rooms already
 	// kept and adds at least one of either, a diamond forces at most one
@@ -94,6 +97,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 			continue
 		}
 		if len(r.forced) == len(forced) && len(r.rooms) == len(rooms) {
+			clear = r.clear // judged on the settled layout
 			break
 		}
 		for _, rm := range r.rooms[len(rooms):] {
@@ -130,7 +134,7 @@ func Place(ctx context.Context, g *lgraph.Graph, o Options) []float64 {
 		}
 	}
 	p.faceLinks(ctx, x)
-	p.pack(ctx, x, rooms)
+	p.pack(ctx, x, slices.Concat(rooms, clear))
 	if o.Text {
 		cells(g, x)
 	}

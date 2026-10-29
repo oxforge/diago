@@ -22,7 +22,8 @@ type Font struct {
 	Size   float64
 }
 
-// Options carries S1's values from the Config (S14). With Cells set, every
+// Options carries S1's values from the Config (S14), and for a diff's
+// union the line counts of its versions (Counts). With Cells set, every
 // length is in character cells and text is measured by its terminal
 // display width (cells.Width); Measure and the fonts are then unused.
 type Options struct {
@@ -41,6 +42,12 @@ type Options struct {
 	ClassPadX        float64 // screen: record-box padding beside the text
 	ClassPadY        float64 // screen: record-box padding above and below a compartment
 	ClassMinW        float64 // screen: the narrowest record-box text
+
+	// Counts sizes a diff's union (S13, Diff; S1, Parallel labels in a
+	// diff): per node id, the line count its own version's layout gives
+	// its label. Set, the graph forms no parallel group of its own and a
+	// compact label it lists takes that count; nil outside a diff.
+	Counts map[string]int
 }
 
 // Size is a node's measured box in the output frame: W is horizontal.
@@ -61,11 +68,16 @@ const (
 // splits and counts within it of each other tie.
 const noise = 1e-6
 
-// Measure sizes every node, in order (S1). Each node's node_sized record
-// logs its box and its lines: a label's, or a record box's header,
-// attributes and methods.
-func Measure(ctx context.Context, nodes []model.Node, o Options) []Size {
+// Measure sizes every node of g, in order (S1). On screen, a compact
+// label whose node has siblings in g wraps with them (Parallel labels),
+// which is all S1 reads g's edges and groups for; in a diff's union
+// (o.Counts set) it takes its own version's line count instead. Each
+// node's node_sized record logs its box and its lines: a label's, or a
+// record box's header, attributes and methods.
+func Measure(ctx context.Context, g model.Graph, o Options) []Size {
+	nodes := g.Nodes
 	out := make([]Size, len(nodes))
+	labels := make([]screenLabel, len(nodes)) // on screen, per node with a label box
 	for i, n := range nodes {
 		switch {
 		case n.Members != nil:
@@ -73,8 +85,27 @@ func Measure(ctx context.Context, nodes []model.Node, o Options) []Size {
 		case o.Cells:
 			out[i] = cellBox(n, o)
 		default:
-			out[i] = screenBox(ctx, n, o)
+			labels[i] = screenLabelOf(ctx, n, o)
 		}
+	}
+	if !o.Cells {
+		if o.Counts != nil {
+			for i, n := range nodes {
+				versioned(ctx, n.ID, &labels[i], o.Counts)
+			}
+		} else {
+			for _, members := range parallelGroups(g, labels) {
+				wrapAlike(ctx, nodes, members, labels)
+			}
+		}
+		for i, n := range nodes {
+			if n.Members == nil {
+				w, h := labels[i].box(labels[i].lines)
+				out[i] = Size{W: w, H: h, Lines: lineList(labels[i].lines, n.Label)}
+			}
+		}
+	}
+	for i, n := range nodes {
 		lines := max(1, len(out[i].Lines))
 		if m := out[i].Members; m != nil {
 			lines = len(m.Header) + len(m.Attributes) + len(m.Methods)
@@ -87,7 +118,26 @@ func Measure(ctx context.Context, nodes []model.Node, o Options) []Size {
 	return out
 }
 
-func screenBox(ctx context.Context, n model.Node, o Options) Size {
+// screenLabel is a node's label on screen as S1 sizes it: its lines, the
+// box that measures a set of its lines, and, for a compact label, every
+// line count it tried (Compact labels).
+type screenLabel struct {
+	lines []string
+	box   func(lines []string) (w, h float64)
+	tried *tried // nil unless the label compacts
+}
+
+// tried is a compact label's trials (S1, Compact labels): from its wrap's
+// own line count, first, on, each count's balanced wrap and its box's
+// width, and own, the index of the count the label keeps alone.
+type tried struct {
+	first  int
+	lines  [][]string
+	widths []float64
+	own    int
+}
+
+func screenLabelOf(ctx context.Context, n model.Node, o Options) screenLabel {
 	// a compact label measures the same runs of words for every line count
 	// it tries, so each text is measured once
 	measured := map[string]float64{}
@@ -131,24 +181,26 @@ func screenBox(ctx context.Context, n model.Node, o Options) Size {
 		}
 		return w, h
 	}
-	lines := wrap(n.Label, o.WrapWidth, width)
+	l := screenLabel{lines: wrap(n.Label, o.WrapWidth, width), box: box}
 	if fixedRatio(n.Shape) && !explicit {
-		lines = compact(ctx, n.ID, lines, strings.Fields(n.Label), box, width)
+		if l.tried = compact(ctx, n.ID, l.lines, strings.Fields(n.Label), box, width); l.tried != nil {
+			l.lines = l.tried.lines[l.tried.own]
+		}
 	}
-	w, h := box(lines)
-	return Size{W: w, H: h, Lines: lineList(lines, n.Label)}
+	return l
 }
 
 // compact is S1's Compact labels: a fixed-ratio shape's label of two or
 // more words tries the balanced wrap of every line count from its wrap's
 // own up to moreLines more, never more lines than words, and keeps the
 // count whose box is narrowest, which the shape rule makes its larger
-// extent; a tie keeps fewer lines. A label of one word keeps its wrap.
-func compact(ctx context.Context, id string, wrapped, words []string, box func([]string) (w, h float64), width func(string) float64) []string {
+// extent; a tie keeps fewer lines. It returns every count it tried, the
+// one kept as own; a label of one word compacts not at all (nil) and keeps
+// its wrap.
+func compact(ctx context.Context, id string, wrapped, words []string, box func([]string) (w, h float64), width func(string) float64) *tried {
 	if len(words) < 2 {
-		return wrapped
+		return nil
 	}
-	var best []string
 	bestW := math.Inf(1)
 	first, last := len(wrapped), min(len(wrapped)+moreLines, len(words))
 	// the wrap's lines, split further, give every count from its own on
@@ -157,19 +209,20 @@ func compact(ctx context.Context, id string, wrapped, words []string, box func([
 	for _, l := range wrapped {
 		bound = max(bound, width(l))
 	}
-	widths := make([]float64, 0, last-first+1)
+	t := &tried{first: first, lines: make([][]string, 0, last-first+1), widths: make([]float64, 0, last-first+1)}
 	for count := first; count <= last; count++ {
 		lines := balanced(words, count, bound, width)
 		w, _ := box(lines)
-		widths = append(widths, w)
+		t.lines = append(t.lines, lines)
+		t.widths = append(t.widths, w)
 		if w < bestW-noise {
-			best, bestW = lines, w
+			t.own, bestW = count-first, w
 		}
 	}
 	layoutdbg.Decision(ctx, "label_compacted",
 		"phase", "size", "module", "diago", "spec_ref", "S1",
-		"node", id, "wrap_lines", first, "lines", len(best), "widths", widths)
-	return best
+		"node", id, "wrap_lines", first, "lines", first+t.own, "widths", t.widths)
+	return t
 }
 
 func cellBox(n model.Node, o Options) Size {

@@ -37,7 +37,7 @@ func lineHeight(size float64) float64 {
 }
 
 func one(o Options, n model.Node) Size {
-	return Measure(context.Background(), []model.Node{n}, o)[0]
+	return Measure(context.Background(), model.Graph{Nodes: []model.Node{n}}, o)[0]
 }
 
 func TestLabel(t *testing.T) {
@@ -409,11 +409,11 @@ func TestMeasure_CompactLabelsKeepTheOtherLabels(t *testing.T) {
 
 func TestMeasure_CompactLabelsRecordTheCountsTried(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
-	Measure(ctx, []model.Node{
+	Measure(ctx, model.Graph{Nodes: []model.Node{
 		{ID: "gate", Label: "Metrics healthy?", Shape: model.ShapeDiamond},
 		{ID: "box", Label: "Metrics healthy?"},
 		{ID: "one", Label: "Approved?", Shape: model.ShapeDiamond},
-	}, screen)
+	}}, screen)
 	var got []map[string]any
 	for _, rec := range layoutdbgtest.Records(t, buf) {
 		if rec["decision"] == "label_compacted" {
@@ -637,7 +637,7 @@ func TestDebugRecords_ReportWhatTheirStageDid(t *testing.T) {
 		}{{"screen", screen}, {"cells", inCells}} {
 			name, o := profile.name, profile.o
 			ctx, buf := layoutdbgtest.Capture()
-			sizes := Measure(ctx, nodes, o)
+			sizes := Measure(ctx, model.Graph{Nodes: nodes}, o)
 			lines := map[string]any{}
 			for _, rec := range layoutdbgtest.Records(t, buf) {
 				if rec["decision"] == "node_sized" {

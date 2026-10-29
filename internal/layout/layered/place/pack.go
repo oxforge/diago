@@ -9,7 +9,8 @@ import (
 
 // pack moves the level's parts, the vertices chain hops join, rigidly
 // toward the level's weighted center under the minimum separations between
-// parts and the rooms between them (S7, *Packing*): act 1's reference
+// parts and the rooms between them, among them the separations that keep
+// every moved-out side column clear (S7, *Packing*): act 1's reference
 // drifts a part that shares no edge with the rest, and act 2 keeps the
 // gap. Each part wants the shift that puts its weighted mean on the
 // center, with the sum of its members' weights; parts are numbered by

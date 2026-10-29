@@ -138,3 +138,33 @@ func TestPlace_PackingLeavesInterleavedPartsAndASinglePartAlone(t *testing.T) {
 	newPlacer(g, screen).pack(context.Background(), x, nil)
 	assert.Equal(t, []float64{0, 0, 400, -300}, x, "two parts that swap sides")
 }
+
+// TestPlace_PackingKeepsAMovedOutColumnClear pins S7's *Packing* on a
+// secondary whose row the rounds judge clear: d's primary puts a under d,
+// and its secondary's port, c's center, lies beyond d's right column, with
+// o, in d's row but in x->o's part, farther out than the node clearance
+// (12) beyond it, so c gets no room and the router moves the column out
+// over the port. Packing moves the two parts toward the level's center;
+// kept apart only by the in-layer separations, o would close up to 13.54
+// px of c's center (o at 109.89, c at 96.35), its box over the port, and
+// the column could not move out. The moved-out column is a separation
+// between the parts, like a room: o's part still moves, up to the node
+// clearance beyond c's port.
+func TestPlace_PackingKeepsAMovedOutColumnClear(t *testing.T) {
+	widths := map[string]float64{"s": 42.2, "d": 69.28, "a": 42.2, "b": 42.2, "c": 42.2, "x": 42.2, "o": 42.2}
+	specs := []string{"s->d:diamond", "d->a", "a->b", "d->c", "x->o"}
+	_, _, x := placed(t, screen, widths, specs...)
+	assert.InDelta(t, x("d"), x("a"), 1e-9, "d's main line")
+	assert.GreaterOrEqual(t, x("c")-x("d"), 69.28/2+20, "c's port at or beyond d's right column")
+	assert.InDelta(t, 42.2/2+12, x("o")-x("c"), 1e-9, "o the node clearance beyond c's port")
+	_, got := decisions(t, screen, widths, specs...)
+	var packed []map[string]any
+	for _, d := range got {
+		if d["decision"] == "parts_packed" {
+			packed = append(packed, d)
+		}
+	}
+	require.Len(t, packed, 1)
+	assert.Equal(t, 2.0, packed[0]["moved"], "both parts move")
+	assert.Empty(t, primaryChanges(t, got), "no room, no denial")
+}
