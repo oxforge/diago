@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/lgraph/lgraphtest"
 )
 
@@ -19,7 +20,9 @@ func TestLevel_SelfLoopAndOriented(t *testing.T) {
 	assert.Equal(t, [2]int{1, 0}, [2]int{upper, lower})
 }
 
-func TestLevel_SelfLoops(t *testing.T) {
+func TestLevel_LoopRooms(t *testing.T) {
 	lv := lgraphtest.Level(t, "a->b", "b->b", "c", "b->b", "c->c")
-	assert.Equal(t, []int{0, 2, 1}, lv.SelfLoops(), "a none, b two, c one")
+	lv.Edges[2].Room = lgraph.LoopRoom{Across: 38, Leg: 11} // b's second loop
+	assert.Equal(t, [][]lgraph.LoopRoom{nil, {{}, {Across: 38, Leg: 11}}, {{}}}, lv.LoopRooms(),
+		"a none, b two in edge order, the second labelled, c one")
 }

@@ -136,8 +136,8 @@ type Loop struct {
 }
 
 // Loops places the self-loops of a diamond or circle, in edge order, one
-// per entry of rooms, each loop's room for its label across the flow (0
-// for an unlabelled one, lgraph.LoopRoom.Across), given the side vertices
+// per entry of rooms, each loop's room for its label (zero for an
+// unlabelled one, lgraph.Level.LoopRooms), given the side vertices
 // other ends hold, left and right (S8, Self-loops). Each takes a side
 // vertex, the right one unless an end or a loop before it holds it and
 // the left one is free, and rises beside it reach out; one on a side
@@ -148,9 +148,11 @@ type Loop struct {
 // beside the first loop's side vertex, inLaneGap outside every loop column
 // there. A loop with another inside it, a column nearer its side vertex,
 // has no room inside it for its label: the loop outside it rises its
-// label's room out instead (LoopStep); one with none inside it has room
-// inside it, above the node beside its column.
-func Loops(held [2]bool, rooms []float64, reach, inLaneGap float64) []Loop {
+// label's room out instead (LoopStep). One with none inside it takes no
+// room: a label that fits inside it lies there, above the node beside its
+// column, and a wider one falls back, as S10 lets it, on a stretch its
+// route shares with another wire.
+func Loops(held [2]bool, rooms []lgraph.LoopRoom, reach, inLaneGap float64) []Loop {
 	both := held[0] && held[1]
 	first := Right
 	if held[1] && !held[0] {
@@ -174,7 +176,7 @@ func Loops(held [2]bool, rooms []float64, reach, inLaneGap float64) []Loop {
 		out[j] = Loop{At: at, Rise: side, Out: next[k]}
 		room := 0.0
 		if columns[k] > 0 {
-			room = rooms[j]
+			room = rooms[j].Across
 		}
 		columns[k]++
 		next[k] += LoopStep(inLaneGap, room)

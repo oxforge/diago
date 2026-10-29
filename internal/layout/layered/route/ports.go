@@ -391,10 +391,13 @@ func (r *router) rectSide(e, which int, ax float64, forced bool) ports.Vertex {
 }
 
 // loopSides picks the vertex every self-loop on a diamond or circle
-// leaves from and the column it rises along (ports.Loops, S8): for the
-// first two a side vertex, the right one unless another end or a loop
-// before it holds it and the left one is free, and for every further one
-// the out-vertex, its column InLaneGap outside the first loop's.
+// leaves from and the column it rises along (ports.Loops, S8): a side
+// vertex, the right one unless another end or a loop before it holds it
+// and the left one is free, a loop on a vertex a loop before it leaves
+// nesting outside that loop; from the third loop on, unless ends hold
+// both side vertices, the out-vertex, rising beside the first loop's side
+// vertex. Each column outside another runs a step beyond it, InLaneGap or
+// the room of a labelled loop with another inside it (ports.LoopStep).
 func (r *router) loopSides() {
 	for v, es := range r.loops {
 		if !r.pinned(v) {

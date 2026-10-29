@@ -1120,7 +1120,7 @@ func TestPlace_TheRailClauseFindsALoopWhereTheRouterPutsIt(t *testing.T) {
 		{"two loops beside an exit on the right: both", 2, [2]bool{}, []ports.Vertex{B, R}, true, true},
 		{"a back edge on the left, an exit on the right: the right one", 1, [2]bool{true, false}, []ports.Vertex{B, R}, false, true},
 	} {
-		j := &exitJudge{exitFacts: exitFacts{loops: [][]float64{make([]float64, tc.loops)}, backSide: [][2]bool{tc.back}}}
+		j := &exitJudge{exitFacts: exitFacts{loops: [][]lgraph.LoopRoom{make([]lgraph.LoopRoom, tc.loops)}, backSide: [][2]bool{tc.back}}}
 		assert.Equal(t, tc.left, j.loopOn(0, L, tc.sides), "%s: left", tc.name)
 		assert.Equal(t, tc.right, j.loopOn(0, R, tc.sides), "%s: right", tc.name)
 	}

@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 )
 
@@ -111,14 +112,14 @@ func (p *placer) sideExits(base []float64, kept []forcedExit, keptRooms []room, 
 // on which sides, left and right, the replay attached one (Options.Side,
 // second pass only); whether a forward chain leaves it; on a pinned node,
 // its forward exits, each heading for the port its first hop ends on; and
-// its node's self-loops, each's room for its label across the flow
+// its node's self-loops, by their rooms for their labels
 // (lgraph.Level.LoopRooms).
 type exitFacts struct {
 	counter  []bool
 	backSide [][2]bool
 	leads    []bool
 	exits    [][]ports.Exit
-	loops    [][]float64
+	loops    [][]lgraph.LoopRoom
 }
 
 // readExits reads the exit facts of every vertex against the layout base.
@@ -129,7 +130,7 @@ func (p *placer) readExits(base []float64) exitFacts {
 		backSide: make([][2]bool, len(g.Vertices)),
 		leads:    make([]bool, len(g.Vertices)),
 		exits:    make([][]ports.Exit, len(g.Vertices)),
-		loops:    make([][]float64, len(g.Vertices)),
+		loops:    make([][]lgraph.LoopRoom, len(g.Vertices)),
 	}
 	loops := g.Level.LoopRooms()
 	for v, vx := range g.Vertices {

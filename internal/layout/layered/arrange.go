@@ -191,22 +191,16 @@ func resolve(ctx context.Context, g model.Graph, cfg Config) (model.Direction, e
 // that grows is logged.
 func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 	leg := loopLeg(cfg)
-	legs := make([][]float64, len(lv.Nodes))
-	for e, ed := range lv.Edges {
-		if lv.SelfLoop(e) {
-			legs[ed.From] = append(legs[ed.From], ed.Room.Leg)
-		}
-	}
-	for v, ls := range legs {
+	for v, rooms := range lv.LoopRooms() {
 		node := &lv.Nodes[v]
-		n := len(ls)
+		n := len(rooms)
 		if n == 0 || ports.Pinned(node.Shape, cfg.Text) {
 			continue
 		}
 		h := max(node.H, cfg.LoopMinH, float64(4*(n-1))*cfg.LaneGap+2*leg)
-		for j, l := range ls[1:] {
-			if l > 0 {
-				h = max(h, 2*(l+float64(2*(j+1))*cfg.LaneGap))
+		for j, room := range rooms[1:] {
+			if room.Leg > 0 {
+				h = max(h, 2*(room.Leg+float64(2*(j+1))*cfg.LaneGap))
 			}
 		}
 		if h > node.H {
@@ -232,11 +226,12 @@ func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 // cell's middle and a label on whole cells: under DOWN and UP, where a leg
 // crosses the label's row, the label keeps a blank cell from each leg,
 // LabelGap and a half cell from its middle, and from each stub, which runs
-// along its row and must lie no nearer than its leg, and the leg takes a
-// row more for the label's row to round to; under RIGHT and LEFT, where a
-// leg runs along the label's row, the label takes the row next to it, half
-// a cell from its middle, and keeps its blank (LabelPad) and a half cell
-// from each stub, which crosses its row.
+// along its row and must lie no nearer than its leg, and the leg takes
+// half a row more for an odd count of lines and a row more for an even
+// one (textRound); under RIGHT and LEFT, where a leg runs along the
+// label's row, the label takes the row next to it, half a cell from its
+// middle, and keeps its blank (LabelPad) and a half cell from each stub,
+// which crosses its row.
 func loopLabelRoom(e model.Edge, cfg Config, dir model.Direction) lgraph.LoopRoom {
 	if e.From != e.To || e.Label == "" {
 		return lgraph.LoopRoom{}
@@ -250,9 +245,29 @@ func loopLabelRoom(e model.Edge, cfg Config, dir model.Direction) lgraph.LoopRoo
 	case cfg.Text && sideways(dir):
 		leg, stub = 0.5, cfg.LabelPad+0.5
 	case cfg.Text:
-		leg, stub, round = cfg.LabelGap+0.5, cfg.LabelGap+0.5, 1
+		leg, stub, round = cfg.LabelGap+0.5, cfg.LabelGap+0.5, textRound(along)
 	}
 	return lgraph.LoopRoom{Across: across + 2*leg, Leg: along + 2*(stub-cfg.LaneGap) + round}
+}
+
+// textRound is how much longer than its label's lines plus its gaps a
+// labelled loop's leg is in the text profile under DOWN and UP (S8, A
+// nested loop's label), so that a whole row lies where the label's rows
+// keep their gaps from both of the outer loop's stubs, at the node's
+// length and at every greater length, which S4 can stretch it to: the
+// node's top lies on a whole row and its loops' ports h/4 and 3h/4 down,
+// so at the least length the label's first row may start on a span of
+// the rounding's length that begins (lines + 2 + rounding) / 2 rows past
+// a whole row. For an odd count of lines half a row lands that span on a
+// whole row. For an even one the span starts on a whole row with no
+// rounding, but one row longer it is half a row long and starts a quarter
+// row past a whole row, holding none, so the leg takes a whole row, from
+// which every length fits.
+func textRound(lines float64) float64 {
+	if math.Mod(lines, 2) == 1 {
+		return 0.5
+	}
+	return 1
 }
 
 // loopLeg is the least leg of a self-loop on a node with faces (S8,

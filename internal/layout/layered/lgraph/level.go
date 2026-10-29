@@ -53,25 +53,14 @@ func (lv *Level) SelfLoop(e int) bool {
 	return lv.Edges[e].From == lv.Edges[e].To
 }
 
-// SelfLoops counts each node's self-loops, per node in node order.
-func (lv *Level) SelfLoops() []int {
-	out := make([]int, len(lv.Nodes))
+// LoopRooms lists each node's self-loops by their rooms for their labels,
+// per node in node order and each node's in edge order: one entry per
+// loop, zero for an unlabelled one.
+func (lv *Level) LoopRooms() [][]LoopRoom {
+	out := make([][]LoopRoom, len(lv.Nodes))
 	for e, ed := range lv.Edges {
 		if lv.SelfLoop(e) {
-			out[ed.From]++
-		}
-	}
-	return out
-}
-
-// LoopRooms lists each node's self-loops' rooms across the flow
-// (LoopRoom.Across), per node in node order and each node's in edge
-// order: one entry per loop, 0 for an unlabelled one.
-func (lv *Level) LoopRooms() [][]float64 {
-	out := make([][]float64, len(lv.Nodes))
-	for e, ed := range lv.Edges {
-		if lv.SelfLoop(e) {
-			out[ed.From] = append(out[ed.From], ed.Room.Across)
+			out[ed.From] = append(out[ed.From], ed.Room)
 		}
 	}
 	return out

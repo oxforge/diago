@@ -59,8 +59,8 @@ type router struct {
 	x         []float64
 	o         Options
 	ranks     [][2]ports.Rank
-	loops     [][]int     // per node: its self-loops, in edge order
-	rooms     [][]float64 // per node: each self-loop's room for its label across the flow, in edge order (lgraph.Level.LoopRooms)
+	loops     [][]int             // per node: its self-loops, in edge order
+	rooms     [][]lgraph.LoopRoom // per node: each self-loop's room for its label, in edge order (lgraph.Level.LoopRooms)
 	port      [][2]float64
 	attach    [][2]*attachment
 	taken     [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free

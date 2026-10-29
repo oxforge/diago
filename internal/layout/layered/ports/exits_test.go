@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -95,7 +96,7 @@ func TestLoops(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Loops(tt.held, make([]float64, tt.n), 20, 8)
+			got := Loops(tt.held, make([]lgraph.LoopRoom, tt.n), 20, 8)
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.reach, LoopReach(got), "the farthest column on each side")
 		})
@@ -106,14 +107,14 @@ func TestLoops(t *testing.T) {
 	labelled := []struct {
 		name  string
 		held  [2]bool
-		rooms []float64
+		rooms []lgraph.LoopRoom
 		want  []Loop
 	}{
-		{"ends hold both: the middle loop's room", [2]bool{true, true}, []float64{40, 40, 40},
+		{"ends hold both: the middle loop's room", [2]bool{true, true}, []lgraph.LoopRoom{{Across: 40}, {Across: 40}, {Across: 40}},
 			[]Loop{side(Right, 20), side(Right, 28), side(Right, 68)}},
-		{"three loops: the first one's label inside it", [2]bool{}, []float64{40, 40, 40},
+		{"three loops: the first one's label inside it", [2]bool{}, []lgraph.LoopRoom{{Across: 40}, {Across: 40}, {Across: 40}},
 			[]Loop{side(Right, 20), side(Left, 20), bottom(Right, 28)}},
-		{"four: the third one's room", [2]bool{}, []float64{40, 40, 40, 0},
+		{"four: the third one's room", [2]bool{}, []lgraph.LoopRoom{{Across: 40}, {Across: 40}, {Across: 40}, {}},
 			[]Loop{side(Right, 20), side(Left, 20), bottom(Right, 28), bottom(Right, 68)}},
 	}
 	for _, tt := range labelled {
