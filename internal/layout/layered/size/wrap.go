@@ -37,6 +37,10 @@ func wrap(label string, limit float64, width func(string) float64) []string {
 	return lines
 }
 
+// steps, when a test sets it, counts the dynamic program's steps in
+// balanced: a test hook, nil outside tests.
+var steps *int
+
 // balanced splits words, in order, into count lines whose widest line is
 // narrowest (S1, Compact labels); of the splits whose widest line is
 // within noise of that, it takes the one whose earlier lines hold the most
@@ -47,10 +51,6 @@ func wrap(label string, limit float64, width func(string) float64) []string {
 // contains, so each word's runs are measured up to the first past bound,
 // once each, and a dynamic program over them finds the narrowest widest
 // line of every suffix on every count, so no split is enumerated.
-// steps, when a test sets it, counts the dynamic program's steps in
-// balanced: a test hook, nil outside tests.
-var steps *int
-
 func balanced(words []string, count int, bound float64, width func(string) float64) []string {
 	n := len(words)
 	// run[a][b-a-1] is the width of words[a:b] on one line, for every b up
