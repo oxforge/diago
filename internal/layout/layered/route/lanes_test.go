@@ -2,10 +2,13 @@ package route
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
+	"github.com/oxforge/diago/internal/layout/layered/lgraph/lgraphtest"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
+	"github.com/oxforge/diago/internal/model"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -295,4 +298,139 @@ func TestRoute_JogsExactlyTheInLaneGapApartShareALane(t *testing.T) {
 	assert.Equal(t, []int{1}, r.Lanes, "8 apart: one lane")
 	r, _ = routed(t, graph(t, widths, "a->c", "b->d"), screen, map[string]float64{"a": 100, "b": 127.9, "c": 120, "d": 147.9})
 	assert.Equal(t, []int{2}, r.Lanes, "7.9 apart: two lanes")
+}
+
+// swapped routes a text channel where two wires swap columns (S8, Lanes),
+// under dir, in cells: U above L, both with three ports on the face that
+// meets the channel, as crowded as a port that would give way finds no
+// spot (S8, Ports). U->Q leaves U's right port for a dummy column at 108
+// in L's layer; P->L comes down a dummy column at 108 in U's layer to
+// L's right port, which lies on U->Q's out-port column. Each wire reaches
+// its lane on the column the other leaves its lane on, so either lane
+// order shares a run (C9.1). Y->L and U->X fill the left of the faces; Q
+// sits at q, p at P's x.
+func swapped(t *testing.T, dir model.Direction, p, q float64) (*Result, func(id string) []model.Point, []map[string]any) {
+	t.Helper()
+	o, w, h := text, 8.0, 3.0
+	if dir == model.Right || dir == model.Left {
+		o, w, h = Options{Clearance: 1, Span: 1, Reach: 2, BaseGap: 4, LaneGap: 2, InLaneGap: 1, Snap: 0.5, Text: true}, 4, 8
+	}
+	o.Dir = dir
+	lv := lgraphtest.Level(t, "Y", "U", "X", "L", "P", "Q", "U->L", "U->X", "Y->L", "U->Q", "P->L")
+	for i := range lv.Nodes {
+		lv.Nodes[i].W, lv.Nodes[i].H = w, h
+	}
+	g, err := lgraph.Build(lv, []int{1, 1, 2, 2, 0, 3}, nil, 1)
+	require.NoError(t, err)
+	ctx, buf := layoutdbgtest.Capture()
+	res := Route(ctx, g, positions(t, g, map[string]float64{
+		"Y": 92, "U": 100, "X": 92, "L": 100, "P": p, "P->L#0@1": p, "U->Q#0@2": 108, "Q": q,
+	}), o)
+	route := func(id string) []model.Point {
+		for e, ed := range g.Level.Edges {
+			if ed.ID == id {
+				return res.Edges[e]
+			}
+		}
+		require.Failf(t, "no edge", "%s", id)
+		return nil
+	}
+	return res, route, named(t, buf, "columns_swapped")
+}
+
+// sharedRuns lists the pairs of edges whose routes run along one track,
+// within snap, over more than float noise: C9.1's shared runs.
+func sharedRuns(edges [][]model.Point, snap float64) [][2]int {
+	var out [][2]int
+	along := func(p, q, s, u model.Point, x func(model.Point) float64, y func(model.Point) float64) bool {
+		if x(p) != x(q) || x(s) != x(u) || math.Abs(x(p)-x(s)) > snap {
+			return false
+		}
+		lo := math.Max(math.Min(y(p), y(q)), math.Min(y(s), y(u)))
+		hi := math.Min(math.Max(y(p), y(q)), math.Max(y(s), y(u)))
+		return hi-lo > 1e-6
+	}
+	px, py := func(p model.Point) float64 { return p.X }, func(p model.Point) float64 { return p.Y }
+	for a := range edges {
+		for b := a + 1; b < len(edges); b++ {
+			shared := false
+			for i := 0; i+1 < len(edges[a]) && !shared; i++ {
+				for j := 0; j+1 < len(edges[b]) && !shared; j++ {
+					p, q, s, u := edges[a][i], edges[a][i+1], edges[b][j], edges[b][j+1]
+					shared = along(p, q, s, u, px, py) || along(p, q, s, u, py, px)
+				}
+			}
+			if shared {
+				out = append(out, [2]int{a, b})
+			}
+		}
+	}
+	return out
+}
+
+// TestRoute_NoSharedRunBetweenTwoJogs pins S8's lanes on two wires that
+// swap columns in one text channel (swapped): one of their stops moves off
+// the column it shares, to InLaneGap from the other wire's, toward its
+// own wire's other column, and the lane order then keeps the two apart.
+// The move of fewest jogs wins: U->Q's dummy run, with Q's port on its x,
+// moves off P->L's column; with Q's port where the move lands (DOWN and UP,
+// the probe's seed 57 under DOWN and UP), the dummy alone moves, onto it,
+// and U->Q keeps one jog. The control: P->L a few cells farther out, where
+// the lane order alone keeps the wires apart and nothing moves.
+func TestRoute_NoSharedRunBetweenTwoJogs(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		gap := text.InLaneGap
+		if dir == model.Right || dir == model.Left {
+			gap = 1
+		}
+		t.Run("a dummy run moves off/"+dir.String(), func(t *testing.T) {
+			res, route, recs := swapped(t, dir, 108, 108)
+			assert.Empty(t, sharedRuns(res.Edges, text.Snap))
+			uq, pl := route("U->Q#0"), route("P->L#0")
+			assert.Equal(t, pl[0].X-gap, uq[len(uq)-1].X, "U->Q ends InLaneGap inside P->L's column: %v", uq)
+			require.Len(t, recs, 1)
+			assert.Equal(t, "U->Q#0", recs[0]["moved"])
+			assert.Equal(t, 2.0, recs[0]["stops"], "the dummy and Q's port on its x")
+		})
+		t.Run("the control/"+dir.String(), func(t *testing.T) {
+			res, _, recs := swapped(t, dir, 111, 108)
+			assert.Empty(t, sharedRuns(res.Edges, text.Snap))
+			assert.Empty(t, recs, "no swap")
+		})
+	}
+	for _, dir := range []model.Direction{model.Down, model.Up} {
+		t.Run("a dummy moves onto its next stop/"+dir.String(), func(t *testing.T) {
+			res, route, recs := swapped(t, dir, 108, 106)
+			assert.Empty(t, sharedRuns(res.Edges, text.Snap))
+			uq := route("U->Q#0")
+			assert.Len(t, uq, 4, "one jog: %v", uq)
+			require.Len(t, recs, 1)
+			assert.Equal(t, "U->Q#0", recs[0]["moved"])
+			assert.Equal(t, 1.0, recs[0]["stops"])
+		})
+	}
+}
+
+// TestRoute_FourAnchoredPortsKeepTheirSwap pins S8's lanes where no stop
+// of two swapping jogs may move (the probe's seed 348 under RIGHT and
+// LEFT, whose two wires swap columns between two groups' anchored ports,
+// S9): the jogs keep their columns, and columns_swapped logs the pair
+// with no edge moved, from and to on the first edge's lower stop.
+func TestRoute_FourAnchoredPortsKeepTheirSwap(t *testing.T) {
+	g := shaped(t, func(lv *lgraph.Level) {
+		for i := range lv.Nodes {
+			lv.Nodes[i].Group, lv.Nodes[i].W, lv.Nodes[i].H = true, 40, 10
+		}
+		lv.Edges[0].Anchor = [2]lgraph.Anchor{{On: true, At: -10}, {On: true, At: 10}}
+		lv.Edges[1].Anchor = [2]lgraph.Anchor{{On: true, At: 10}, {On: true, At: -10}}
+	}, "a->b", "a->b")
+	ctx, buf := layoutdbgtest.Capture()
+	res := Route(ctx, g, []float64{100, 100}, text)
+	assert.Equal(t, 90.0, res.Edges[0][0].X)
+	assert.Equal(t, 110.0, res.Edges[0][len(res.Edges[0])-1].X)
+	assert.Equal(t, 110.0, res.Edges[1][0].X)
+	assert.Equal(t, 90.0, res.Edges[1][len(res.Edges[1])-1].X)
+	assert.Equal(t, []map[string]any{rec("columns_swapped", map[string]any{
+		"channel": 0.0, "edges": []any{"a->b#0", "a->b#1"}, "moved": "", "stops": 0.0, "from": 110.0, "to": 110.0,
+	})}, named(t, buf, "columns_swapped"))
 }

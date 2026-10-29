@@ -198,3 +198,30 @@ func TestLayout_TextLanesNeverPutTwoWiresOnOneColumn(t *testing.T) {
 		})
 	}
 }
+
+// TestLayout_TwoWiresThatSwapColumnsShareNoRun pins S8's lanes on a text
+// layout whose wires swap columns: under DOWN and UP, n5->n3 runs down
+// the column n1->n4 leaves its lane on and leaves its own lane on the
+// column n1->n4 comes down, so either lane order shared a run (C9.1)
+// until one stop moved off (a random graph shrunk, the probe's seed 57's
+// case remade small). The two wires cross once instead. Under RIGHT and
+// LEFT, and on screen, they never swap. Every layout meets the contract.
+func TestLayout_TwoWiresThatSwapColumnsShareNoRun(t *testing.T) {
+	specs := []string{"n5->n3", "n4->n3", "n4->n2", "n2->n3", "n4->n5", "n3->n4", "n1->n2", "n1->n4"}
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run("text/"+dir.String(), func(t *testing.T) {
+			g := graph(t, nil, specs...)
+			g.Direction = dir
+			layText(t, g)
+		})
+		t.Run("screen/"+dir.String(), func(t *testing.T) {
+			g := graph(t, nil, specs...)
+			g.Direction = dir
+			pg, err := Layout(context.Background(), g, screen(), nil)
+			require.NoError(t, err)
+			for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+				t.Errorf("screen: %s %s: %s", v.Rule, v.Subject, v.Detail)
+			}
+		})
+	}
+}
