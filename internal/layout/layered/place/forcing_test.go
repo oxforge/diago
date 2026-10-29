@@ -534,7 +534,7 @@ func TestPlace_TheRowTestCountsALoopLegWhereTheRouterPutsIt(t *testing.T) {
 	}
 	j, o := judge(screen, "m:diamond", "o:diamond->p", "o->q", "o->o")
 	require.Equal(t, [2]float64{0, 20}, j.p.space.out[o], "the separations keep o's loop on its right")
-	assert.Equal(t, [2]float64{20, 0}, j.reach(o), "the router's loop leg on o's left")
+	assert.Equal(t, [2]float64{20, 20}, j.reach(o), "the router's loop leg on o's left, o->q's column on its right")
 	assert.Equal(t, []int{o}, j.blocking(0, 1, 140), "o's loop leg blocks m's column")
 
 	j, o = judge(screen, "m:diamond", "o:diamond->p", "o->o")

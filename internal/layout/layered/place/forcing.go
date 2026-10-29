@@ -398,10 +398,11 @@ func (j *exitJudge) blocking(v int, sign, x float64) []int {
 // self-loops in the first pass, which there leave the side vertices the
 // router picks for them (S8, Self-loops) once the node's exits hold the
 // vertices the exit rule gives them on base (S8, Diamond and circle
-// exits), each loop leg Reach beyond its side vertex. A pinned node with a
-// counter-flow end keeps the separations' count: which side vertex its
-// back edge takes, which the router picks before the loops', only the
-// replay tells.
+// exits), each loop leg Reach beyond its side vertex, and each side vertex
+// an exit holds counts the exit's column, Reach out, as the separations
+// count a replayed one. A pinned node with a counter-flow end keeps the
+// separations' count: which side vertex its back edge takes, which the
+// router picks before the loops', only the replay tells.
 func (j *exitJudge) reach(o int) [2]float64 {
 	p := j.p
 	if p.o.Side != nil || j.loops[o] == 0 || j.counter[o] || !p.pinned(o) {
@@ -419,12 +420,17 @@ func (j *exitJudge) reach(o int) [2]float64 {
 		}
 	}
 	var out [2]float64
+	for k := range held {
+		if held[k] {
+			out[k] = ports.Reach(p.o.Reach, p.o.Text) // the exit's column, at least Reach out (S8)
+		}
+	}
 	for range j.loops[o] {
 		k := 0
 		if ports.LoopSide(held[0], held[1]) == ports.Right {
 			k = 1
 		}
-		out[k], held[k] = p.o.Reach, true
+		out[k], held[k] = max(out[k], p.o.Reach), true
 	}
 	return out
 }
