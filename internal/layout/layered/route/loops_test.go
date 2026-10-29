@@ -61,14 +61,15 @@ func TestRoute_ASelfLoopOnARect(t *testing.T) {
 // TestRoute_SelfLoopsNestOnTheRightFace pins S8's self-loops: of n loops
 // on a node with faces, loop j leaves h/4 + j LaneGap down, runs Reach +
 // (n-1-j) InLaneGap outside the right face and returns 3h/4 - j LaneGap
-// down, the first in edge order outermost. a is 80 long, (4n - 2)
-// LaneGaps for its three loops.
+// down, the first in edge order outermost. a is 88 long, the least flow
+// extent for its three loops: 8 LaneGaps and two node clearances, so the
+// innermost loop's leg is 12 px.
 func TestRoute_SelfLoopsNestOnTheRightFace(t *testing.T) {
-	g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = 80 }, "a->a", "a->a", "a->a", "a->b")
+	g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = 88 }, "a->a", "a->a", "a->a", "a->b")
 	_, route := routed(t, g, screen, map[string]float64{"a": 100, "b": 100})
-	assertRoute(t, pts(140, 20, 176, 20, 176, 60, 140, 60), route("a->a#0"))
-	assertRoute(t, pts(140, 28, 168, 28, 168, 52, 140, 52), route("a->a#1"))
-	assertRoute(t, pts(140, 36, 160, 36, 160, 44, 140, 44), route("a->a#2"))
+	assertRoute(t, pts(140, 22, 176, 22, 176, 66, 140, 66), route("a->a#0"))
+	assertRoute(t, pts(140, 30, 168, 30, 168, 58, 140, 58), route("a->a#1"))
+	assertRoute(t, pts(140, 38, 160, 38, 160, 50, 140, 50), route("a->a#2"))
 }
 
 // TestRoute_NestedLoopsStayOnTheUsableSpan pins S8's self-loops: nested

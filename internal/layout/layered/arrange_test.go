@@ -424,9 +424,10 @@ func TestArrange_LogsAWidenedFace(t *testing.T) {
 }
 
 // TestArrange_NestedSelfLoopsLengthenTheirNode pins S8's self-loops: a
-// node with faces and n loops is at least LoopMinH and (4n - 2) LaneGap
-// long on the flow axis, set before S4; a diamond's loops leave it as S1
-// sized it.
+// node with faces and n loops is at least LoopMinH long on the flow axis,
+// and 4(n - 1) LaneGaps plus twice the least leg, the node clearance on
+// screen and LaneGap in the text profile, set before S4; a diamond's loops
+// leave it as S1 sized it.
 func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 	length := func(cfg Config, dir model.Direction, specs ...string) float64 {
 		g := graph(t, nil, append(specs, "a->b")...)
@@ -449,10 +450,11 @@ func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 		length float64
 	}{
 		{"one loop: S1's 46.6, over LoopMinH", screen(), model.Down, loops(1, ""), length(screen(), model.Down, "a")},
-		{"two loops: 6 lane gaps", screen(), model.Down, loops(2, ""), 48},
-		{"three loops: 10 lane gaps", screen(), model.Down, loops(3, ""), 80},
+		{"two loops: 4 lane gaps and two clearances", screen(), model.Down, loops(2, ""), 56},
+		{"three loops: 8 lane gaps and two clearances", screen(), model.Down, loops(3, ""), 88},
 		{"text, one loop: LoopMinH", TextConfig(model.Down), model.Down, loops(1, ""), 5},
 		{"text, two loops: 6 rows", TextConfig(model.Down), model.Down, loops(2, ""), 6},
+		{"text, three loops: 10 rows", TextConfig(model.Down), model.Down, loops(3, ""), 10},
 		{"text sideways, two loops: 6 lane gaps of 2 columns", TextConfig(model.Right), model.Right, loops(2, ""), 12},
 		{"a diamond keeps its size", screen(), model.Down, loops(3, ":diamond"), length(screen(), model.Down, "a:diamond")},
 	} {
@@ -464,9 +466,9 @@ func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 // as face_widened logs a widened face: the node the loop room grows, its
 // self-loops, and its length on the flow axis before and after. In text
 // a's one loop grows it from S1's three rows to LoopMinH, five rows; on
-// screen three loops grow it to ten lane gaps. The controls: on screen one
-// loop leaves S1's height, over LoopMinH, and a diamond's loops leave it
-// as S1 sized it.
+// screen three loops grow it to eight lane gaps and two clearances. The
+// controls: on screen one loop leaves S1's height, over LoopMinH, and a
+// diamond's loops leave it as S1 sized it.
 func TestArrange_LogsALengthenedNode(t *testing.T) {
 	lengthened := func(cfg Config, specs ...string) []map[string]any {
 		ctx, buf := layoutdbgtest.Capture()
@@ -496,7 +498,7 @@ func TestArrange_LogsALengthenedNode(t *testing.T) {
 	text := TextConfig(model.Down)
 	assert.Equal(t, 3.0, sized(text), "S1's three rows")
 	assert.Equal(t, want(1, 3, 5), lengthened(text, "a->a"), "text, one loop: LoopMinH")
-	assert.Equal(t, want(3, sized(screen()), 80), lengthened(screen(), "a->a", "a->a", "a->a"), "three loops: ten lane gaps")
+	assert.Equal(t, want(3, sized(screen()), 88), lengthened(screen(), "a->a", "a->a", "a->a"), "three loops: eight lane gaps and two clearances")
 	assert.Empty(t, lengthened(screen(), "a->a"), "the control: one loop, S1's size over LoopMinH")
 	assert.Empty(t, lengthened(screen(), "a:diamond->a", "a->a", "a->a"), "the control: a diamond")
 }

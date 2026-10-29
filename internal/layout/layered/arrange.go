@@ -180,17 +180,19 @@ func resolve(ctx context.Context, g model.Graph, cfg Config) (model.Direction, e
 }
 
 // loopRoom gives every node with self-loops that is not pinned at least
-// cfg.LoopMinH on the flow axis, and with n loops at least (4n - 2)
-// LaneGaps, room for the stubs of its nested loops (S8): the innermost
-// loop's two ports then keep LaneGap apart. Each node that grows is
-// logged.
+// cfg.LoopMinH on the flow axis, and with n loops at least 4(n - 1)
+// LaneGaps plus twice the least leg (loopLeg), room for the stubs of its
+// nested loops (S8): the innermost loop's two ports then keep the least
+// leg apart, so no loop's leg, its one interior segment, is a micro-jog
+// (Q2). Each node that grows is logged.
 func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
+	leg := loopLeg(cfg)
 	for v, n := range lv.SelfLoops() {
 		node := &lv.Nodes[v]
 		if n == 0 || ports.Pinned(node.Shape, cfg.Text) {
 			continue
 		}
-		h := max(node.H, cfg.LoopMinH, float64(4*n-2)*cfg.LaneGap)
+		h := max(node.H, cfg.LoopMinH, float64(4*(n-1))*cfg.LaneGap+2*leg)
 		if h > node.H {
 			layoutdbg.Decision(ctx, "loop_lengthened",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
@@ -198,6 +200,19 @@ func loopRoom(ctx context.Context, lv *lgraph.Level, cfg Config) {
 		}
 		node.H = h
 	}
+}
+
+// loopLeg is the least leg of a self-loop on a node with faces (S8,
+// Self-loops): the distance the innermost loop's two ports keep along the
+// face. On screen it is Q2's floor, the node clearance (12 px), as the
+// router's jog floor is; in the text profile it is LaneGap, a row under
+// DOWN and UP and two columns under RIGHT and LEFT, which the art draws
+// 16 px long, over that floor already.
+func loopLeg(cfg Config) float64 {
+	if cfg.Text {
+		return cfg.LaneGap
+	}
+	return cfg.Clearance
 }
 
 // faceRoom widens every node with faces whose busier face, its in-face or

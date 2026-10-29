@@ -2,6 +2,7 @@ package layered
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -88,6 +89,64 @@ func TestLayout_NestedSelfLoopsMeetTheContract(t *testing.T) {
 			require.NoError(t, err)
 			for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(dir), Direction: dir, EdgeIDs: ids(g), Text: true}) {
 				t.Errorf("text: %s %s: %s", v.Rule, v.Subject, v.Detail)
+			}
+		})
+	}
+}
+
+// TestLayout_NestedSelfLoopsLegsAreAtLeast12px pins S8's least flow
+// extent for nested self-loops on the finished layout: a node with faces
+// and n loops is long enough that every loop's leg, its one interior
+// segment, is at least Q2's floor (12 px), so none is a micro-jog, and
+// each loop runs on a lane of its own, at least InLaneGap inside the one
+// before it in edge order, its ports between that one's. a is S1's least
+// box: under DOWN and UP its height is shorter than two loops need, and
+// under RIGHT and LEFT its width than three. In the text profile a leg is
+// a row, or two columns, which the art draws 16 px long. One loop, whose
+// leg is half the node's length, is the control.
+func TestLayout_NestedSelfLoopsLegsAreAtLeast12px(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		loops int
+	}{{"one loop, the control", 1}, {"two loops", 2}, {"three loops", 3}, {"four loops", 4}} {
+		t.Run(tc.name, func(t *testing.T) {
+			specs := []string{"a->b"}
+			for range tc.loops {
+				specs = append(specs, "a->a")
+			}
+			for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+				g := graph(t, nil, specs...)
+				g.Direction = dir
+				for _, text := range []bool{false, true} {
+					where := fmt.Sprintf("%s text=%v", dir, text)
+					var pg *model.PositionedGraph
+					if text {
+						var err error
+						pg, err = Layout(context.Background(), g, TextConfig(dir), nil)
+						require.NoError(t, err)
+					} else {
+						pg = lay(t, g, screen(), dir)
+					}
+					a := pg.Nodes[slices.IndexFunc(pg.Nodes, func(n model.PositionedNode) bool { return n.ID == "a" })]
+					_, center := flowAxis(model.Point{X: a.X, Y: a.Y}, dir)
+					var out, from, to float64 // the loop before's leg, across the flow from a's center, and its ports along it
+					for j := range tc.loops {
+						loop := edge(t, pg, fmt.Sprintf("a->a#%d", j)).Points
+						require.Len(t, loop, 4, "%s: loop %d: out, along its leg, back: %v", where, j, loop)
+						leg := math.Hypot(loop[2].X-loop[1].X, loop[2].Y-loop[1].Y)
+						assert.GreaterOrEqual(t, leg, 12-1e-6, "%s: loop %d's leg: %v", where, j, loop)
+						_, across := flowAxis(loop[1], dir)
+						p, _ := flowAxis(loop[0], dir)
+						q, _ := flowAxis(loop[3], dir)
+						lo, hi := min(p, q), max(p, q)
+						if j > 0 {
+							assert.GreaterOrEqual(t, out-math.Abs(across-center), 8-1e-6, "%s: loop %d's leg runs a lane inside loop %d's: %v", where, j, j-1, loop)
+							assert.Greater(t, lo, from, "%s: loop %d's ports lie between loop %d's: %v", where, j, j-1, loop)
+							assert.Less(t, hi, to, "%s: loop %d's ports lie between loop %d's: %v", where, j, j-1, loop)
+						}
+						out, from, to = math.Abs(across-center), lo, hi
+					}
+				}
 			}
 		})
 	}
