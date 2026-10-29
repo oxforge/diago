@@ -284,12 +284,13 @@ func TestLayout_PackingKeepsEveryMovedOutColumn(t *testing.T) {
 // whose secondary a node of the diamond's row blocks, in every direction:
 // the primary runs straight on from the flow-axis vertex and the
 // secondary leaves a side vertex as an L, where it jogged before its next
-// node (five points). Undone: n3, in n1's row, blocks the column of n1's secondary, n1->n5,
-// and n2's forced exit puts n3 beside n2's other branch, whose chain runs
-// straight into n5: aligned, that chain would hold n3 and n5 in one block
-// whose offsets break n1->n5's room, the room would not hold, and n1's
-// denial, clearing no row, would be undone. Alignment leaves that link
-// open, the room holds, and n2->n5 takes the jog.
+// node (five points). Undone: n3, in n1's row, blocks the column of n1's
+// secondary, n1->n5, and n2's forced exit puts n3 beside n2's other
+// branch, whose chain runs straight into n5: aligned, that chain would
+// hold n3 and n5 in one block whose offsets break n1->n5's room, the room
+// would not hold, and n1's denial, clearing no row, would be undone.
+// Alignment leaves that link open, the room holds, and n2->n5 takes the
+// jog.
 func TestLayout_ABlockedSecondaryRoutesAsAnL(t *testing.T) {
 	for _, c := range []struct{ name, file, diamond, primary, secondary string }{
 		{"undone", "testdata/a-room-beside-a-diamonds-straight-wire.json", "n1", "n1->n4#0", "n1->n5#0"},

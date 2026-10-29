@@ -136,12 +136,12 @@ func parseDiffInputs(before, after []byte) (diffInputs, error) {
 // layoutFlowDiff lays before and after out fresh and lays the union out
 // anchored on before's carrier, its order completed from after's
 // (diff.UnionGraph.Anchor; text: under the text profile, on the stamped
-// copy so boxes fit their prefixes). Removed elements are real participants.
-// On screen every node wraps as its own version's layout wraps it
-// (versionCounts). It also returns the before layout's own carrier (basePG.LayoutHints),
-// whose Ranked the union's anchor shares: flatRankedDiffFields checks a
-// union flat edge's id against it to tell a kept fallback (S13, keepRanked)
-// from a fresh one.
+// copy so boxes fit their prefixes). Removed elements are real
+// participants. On screen every node wraps as its own version's layout
+// wraps it (versionCounts). It also returns the before layout's own
+// carrier (basePG.LayoutHints), whose Ranked the union's anchor shares:
+// flatRankedDiffFields checks a union flat edge's id against it to tell a
+// kept fallback (S13, keepRanked) from a fresh one.
 func layoutFlowDiff(ctx context.Context, u diff.UnionGraph, before, after *model.Graph, th theme.Theme, text bool) (*model.PositionedGraph, *model.LayoutHints, error) {
 	union := u.Graph
 	if text {

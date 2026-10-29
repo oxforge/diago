@@ -71,9 +71,9 @@ const noise = 1e-6
 // Measure sizes every node of g, in order (S1). On screen, a compact
 // label whose node has siblings in g wraps with them (Parallel labels),
 // which is all S1 reads g's edges and groups for; in a diff's union
-// (o.Counts set) it takes its own version's line count instead. Each node's node_sized
-// record logs its box and its lines: a label's, or a record box's header,
-// attributes and methods.
+// (o.Counts set) it takes its own version's line count instead. Each
+// node's node_sized record logs its box and its lines: a label's, or a
+// record box's header, attributes and methods.
 func Measure(ctx context.Context, g model.Graph, o Options) []Size {
 	nodes := g.Nodes
 	out := make([]Size, len(nodes))
