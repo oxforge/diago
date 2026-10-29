@@ -505,33 +505,72 @@ func TestPlace_ANodeAtTheClearanceKeepsTheRowClear(t *testing.T) {
 			blocks bool
 		}{{0, false}, {1e-12, false}, {1e-7, false}, {1e-5, true}, {1e-3, true}} {
 			base := []float64{0, sign * (200 + 12 + half - tc.short)}
-			assert.Equal(t, tc.blocks, len(p.blocking(base, 0, sign, sign*200)) > 0, "side %v, o %g short of the clearance", sign, tc.short)
+			j := &exitJudge{p: p, base: base, exitFacts: p.readExits(base)}
+			assert.Equal(t, tc.blocks, len(j.blocking(0, sign, sign*200)) > 0, "side %v, o %g short of the clearance", sign, tc.short)
 		}
 	}
+}
+
+// TestPlace_TheRowTestCountsALoopLegWhereTheRouterPutsIt pins S7's row
+// test on a pinned neighbor's self-loop in the first pass: o's exits take
+// its bottom vertex (o->p, straight under it) and its right one (o->q,
+// far out), so the router sends o's loop from its left vertex (S8,
+// Self-loops), Reach out, while the separations, which see no exit's side
+// in the first pass, keep its room on the right. m's right column moving
+// out over 140 stays 20 px clear of o's box (160), more than the node
+// clearance, but comes within it of o's loop leg (140): o blocks it. The
+// control: with o's lone exit on its bottom vertex, the loop leaves the
+// right one, and o keeps the row clear. In the second pass the row test
+// counts what the separations count: the replay's columns, and the loops
+// beside the side vertices they leave free.
+func TestPlace_TheRowTestCountsALoopLegWhereTheRouterPutsIt(t *testing.T) {
+	judge := func(o Options, specs ...string) (*exitJudge, int) {
+		lv := lgraphtest.Level(t, specs...)
+		g, err := lgraph.Build(lv, []int{0, 0, 1, 1}[:len(lv.Nodes)], make([]bool, len(lv.Edges)), 8)
+		require.NoError(t, err)
+		p := newPlacer(g, o)
+		base := []float64{0, 200, 200, 400}[:len(g.Vertices)]
+		return &exitJudge{p: p, base: base, band: max(o.Clearance, o.Span), exitFacts: p.readExits(base)}, vertexOf(t, g, "o")
+	}
+	j, o := judge(screen, "m:diamond", "o:diamond->p", "o->q", "o->o")
+	require.Equal(t, [2]float64{0, 20}, j.p.space.out[o], "the separations keep o's loop on its right")
+	assert.Equal(t, [2]float64{20, 0}, j.reach(o), "the router's loop leg on o's left")
+	assert.Equal(t, []int{o}, j.blocking(0, 1, 140), "o's loop leg blocks m's column")
+
+	j, o = judge(screen, "m:diamond", "o:diamond->p", "o->o")
+	assert.Equal(t, [2]float64{0, 20}, j.reach(o), "a lone exit on the bottom: the loop on o's right")
+	assert.Empty(t, j.blocking(0, 1, 140), "o keeps the row clear")
+
+	second := screen
+	second.Side = [][2]ports.Vertex{{}, {ports.Right, ports.Bottom}, {}}
+	j, o = judge(second, "m:diamond", "o:diamond->p", "o->q", "o->o")
+	assert.Equal(t, j.p.space.out[o], j.reach(o), "the second pass: the replay's sides")
+	assert.Equal(t, [2]float64{20, 20}, j.reach(o), "o->q's column replayed on o's right, the loop on its left")
 }
 
 // TestPlace_ARoomKeepsTheClearanceFromItsBlockersSide pins a room's
 // separation (S7): the blocking node keeps the node clearance beyond the
 // port, counted from its box plus its own farthest side column or loop leg
-// on its side facing the port, on either side; the port is the next
-// vertex's center plus its in-port offset, and a dummy's offset is 0.
+// on its side facing the port, as the row test counted it, on either
+// side; the port is the next vertex's center plus its in-port offset, and
+// a dummy's offset is 0.
 func TestPlace_ARoomKeepsTheClearanceFromItsBlockersSide(t *testing.T) {
 	lv := lgraphtest.Level(t, "n", "o")
 	g, err := lgraph.Build(lv, []int{1, 0}, make([]bool, len(lv.Edges)), 8)
 	require.NoError(t, err)
-	s := spacing{clearance: 12, out: [][2]float64{{0, 0}, {5, 20}}}
+	s := spacing{clearance: 12}
 	for _, tc := range []struct {
-		name        string
-		sign, port  float64
-		left, right int
-		gap         float64
+		name              string
+		sign, port, reach float64
+		left, right       int
+		gap               float64
 	}{
-		{"right of the port", 1, 0, 0, 1, 40 + 5 + 12},
-		{"right of an off-center port", 1, 10, 0, 1, 10 + 40 + 5 + 12},
-		{"left of the port", -1, 0, 1, 0, 40 + 20 + 12},
-		{"left of an off-center port", -1, -10, 1, 0, 10 + 40 + 20 + 12},
+		{"right of the port", 1, 0, 5, 0, 1, 40 + 5 + 12},
+		{"right of an off-center port", 1, 10, 5, 0, 1, 10 + 40 + 5 + 12},
+		{"left of the port", -1, 0, 20, 1, 0, 40 + 20 + 12},
+		{"left of an off-center port", -1, -10, 20, 1, 0, 10 + 40 + 20 + 12},
 	} {
-		left, right, gap := s.roomSep(g, room{next: 0, other: 1, sign: tc.sign, port: tc.port})
+		left, right, gap := s.roomSep(g, room{next: 0, other: 1, sign: tc.sign, port: tc.port, reach: tc.reach})
 		assert.Equal(t, [2]int{tc.left, tc.right}, [2]int{left, right}, tc.name)
 		assert.InDelta(t, tc.gap, gap, 1e-9, tc.name)
 	}
