@@ -91,8 +91,9 @@ type placer struct {
 	// the grids of the node boxes, the placed labels, the segments and
 	// their cells, which spare a spot's cost the boxes far from it
 	nodeGrid, placedGrid, segGrid, drawnGrid *grid
-	// exact sums every term of a spot's cost and measures every other
-	// segment's distance: no bound and no axis skip (scoring)
+	// exact sums every term of a spot's cost, with no bound and no axis
+	// skip (scoring); with the grids on, misread still visits only the
+	// segments the grid returns
 	exact bool
 }
 

@@ -21,17 +21,24 @@ func (r *router) assignPorts(ctx context.Context) {
 		}
 	}
 	for e, chain := range g.Chains {
-		if len(chain) < 2 || r.pinned(chain[0]) {
+		if len(chain) < 2 {
 			continue
 		}
-		_, out := r.faces(chain[0])
-		r.port[e][ports.Head] = r.x[chain[0]] + r.ranks[e][ports.Head].Offset(out)
+		head := r.end(e, ports.Head)
+		if r.pinned(head) {
+			continue
+		}
+		_, out := r.faces(head)
+		r.port[e][ports.Head] = r.x[head] + r.ranks[e][ports.Head].Offset(out)
 	}
 	for e, chain := range g.Chains {
-		if len(chain) < 2 || r.pinned(r.end(e, ports.Tail)) {
+		if len(chain) < 2 {
 			continue
 		}
 		tail := r.end(e, ports.Tail)
+		if r.pinned(tail) {
+			continue
+		}
 		in, _ := r.faces(tail)
 		r.port[e][ports.Tail] = r.x[tail] + r.ranks[e][ports.Tail].Offset(in)
 	}
@@ -153,7 +160,7 @@ func (r *router) pinnedPorts(ctx context.Context, v int) {
 		vertices = r.exitVertices(v, exits, counter)
 	}
 	for _, c := range counter {
-		r.claim(v, c.edge, c.which, c.side, false)
+		r.claim(v, c.edge, c.which, c.side)
 	}
 	for i, ex := range exits {
 		layoutdbg.Decision(ctx, "exit_assigned",
@@ -163,7 +170,7 @@ func (r *router) pinnedPorts(ctx context.Context, v int) {
 		if vertices[i] == ports.Bottom {
 			continue
 		}
-		r.claim(v, ex.Edge, ports.Head, vertices[i], false)
+		r.claim(v, ex.Edge, ports.Head, vertices[i])
 	}
 }
 
@@ -260,12 +267,12 @@ func (r *router) columnAim(e, which int) float64 {
 // happens. Until columns settles every column, this one sits where
 // columnFor puts it, where the bundles and the ends attached after it read
 // it.
-func (r *router) claim(v, e, which int, side ports.Vertex, rect bool) {
+func (r *router) claim(v, e, which int, side ports.Vertex) {
 	vx, _ := r.columnFor(v, side, r.columnAim(e, which))
 	if r.taken[v][slot(side)] == 0 {
 		r.taken[v][slot(side)] = e + 1
 	}
-	r.attach[e][which] = &attachment{side: side, vx: vx, rect: rect}
+	r.attach[e][which] = &attachment{side: side, vx: vx}
 	r.port[e][which] = vx
 }
 
@@ -308,7 +315,9 @@ func exitsAmong(cx, band float64, exits []ports.Exit, freeLeft, freeRight bool) 
 // attachRects moves counter-flow ends on nodes that are not pinned to a
 // side face where S8 lets them (S8, Side attachments): the back edge hugs
 // the side at mid-height instead of weaving between the forward ports.
-// Each end attaches on its own, head first (attachRect). Every column then
+// Each end attaches on its own, head first (attachRect), and columnAim
+// relies on that order, pinned ends first, for the aim of each column.
+// Every column then
 // settles in columns, where one that does not keep the row clear stays
 // Reach out, the room place kept for it (S7).
 func (r *router) attachRects() {

@@ -52,7 +52,8 @@ func (r *router) columns(ctx context.Context) {
 // aims over the tail's column before that column moves out, and lands
 // where it would over the column landed: the tail's column moves out only
 // over the head node's center, which lies inside the head's own column
-// Reach out.
+// Reach out. This holds because a one-hop head attached after its tail
+// takes the tail's side (rectSide), and a replay keeps both recorded sides.
 func (r *router) moveOut(ctx context.Context, e, which int) {
 	a := r.attach[e][which]
 	v := r.end(e, which)

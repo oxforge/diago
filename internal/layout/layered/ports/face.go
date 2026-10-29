@@ -54,9 +54,9 @@ func (s Span) At(k, n int) float64 {
 	mid := (s.Hi - s.Lo) / 2
 	at := mid + (float64(k)-float64(n-1)/2)*step
 	if at < mid && at == math.Floor(at) {
-		return s.Lo + at - 0.5
+		return s.Lo + at - cell/2
 	}
-	return s.Lo + math.Floor(at) + 0.5
+	return s.Lo + math.Floor(at/cell)*cell + cell/2
 }
 
 // Inner returns the middle nine tenths of span s, as offsets from the

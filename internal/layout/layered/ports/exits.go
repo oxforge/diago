@@ -33,7 +33,7 @@ type Exit struct {
 // ends on, its slot (ranks) on the next node's in-face or its anchor on a
 // group's face (S9); the next vertex's center when that is a dummy or a
 // pinned node. x gives every vertex's center; dir and text the faces'
-// spans (Faces).
+// spans (Faces). Edge e's chain must have at least one hop.
 func Toward(g *lgraph.Graph, ranks [][2]Rank, x []float64, e int, dir model.Direction, text bool) float64 {
 	next := g.Chains[e][1]
 	n := g.Vertices[next].Node

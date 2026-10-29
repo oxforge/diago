@@ -28,7 +28,8 @@ import (
 // forced reruns of S7's recheck and its second-pass prediction; nor do
 // the rooms of side-by-side cascades (S7), a room's fallback to a denial
 // given back, or a level whose parts interleave, which S7's packing
-// leaves alone, each a case of its own.
+// leaves alone, each a case of its own; so is a pinned node's loop beside side
+// exits in a neighbor's row, which S7's row test predicts (the first pass).
 func TestArrange_Deterministic(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -62,6 +63,7 @@ func TestArrange_Deterministic(t *testing.T) {
 		{"rooms side by side", []string{"s->a:diamond", "a->b:diamond", "a->ea", "b->ok", "b->eb", "ok->done",
 			"s->c:diamond", "c->d:diamond", "c->ec", "d->ok2", "d->ed", "ok2->done2"}, model.Down, false},
 		{"interleaved parts", interleavedParts, model.Down, false},
+		{"a pinned neighbor's loop and side exits", []string{"m:diamond->a", "m->b", "a->a2", "o:diamond->p", "o->q", "o->o"}, model.Down, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

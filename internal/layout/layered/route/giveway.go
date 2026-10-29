@@ -130,7 +130,7 @@ func (r *router) orderFace(c, v, which int) int {
 	}
 	var ends []end
 	for _, cl := range r.claims[c] {
-		if cl.node == v && r.attach[cl.edge][which] == nil && !r.ranks[cl.edge][which].Anchored {
+		if cl.node == v && !r.fixedEnd(cl.edge, which) {
 			ends = append(ends, end{cl.edge, cl.stop, cl.x})
 		}
 	}

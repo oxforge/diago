@@ -46,7 +46,7 @@ func slotEdges(lg *lgraph.Graph) []int {
 		switch {
 		case vx.Node < 0:
 			out[v] = vx.Edge
-		case lv.Nodes[vx.Node].Terminal:
+		case lg.IsTerminal(v):
 			out[v] = edge[vx.Node]
 		default:
 			out[v] = -1
