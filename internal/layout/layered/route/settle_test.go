@@ -388,3 +388,68 @@ func TestRoute_TwoSideColumnsThatMayBothMoveTakeTheArrowheadRule(t *testing.T) {
 		})
 	}
 }
+
+// TestRoute_APortSnapsOnlyOverItsFacesMiddleNineTenths pins S8's stops: a
+// port moves onto a stop within Snap only over the middle nine tenths of
+// its face's usable span; where it may not, and the stop it meets may not
+// move onto it either, the jog stays and takes a lane. As the wires are
+// laid: h, 10 wide at 100, spreads its ten out-ports over its face, the
+// first, toward diamond d0, at 95.91, 0.41 px inside the nine tenths
+// (95.5); d0's in-vertex 0.45 px left of it lies outside them, and the
+// port stays. Where the wires settle: h, 17.8 wide, gives way from p->q's
+// dummy column at 95 to 108, 0.01 px inside its nine tenths; d0's in-vertex
+// 0.4 px right of it lies outside them, and the port stays. The controls:
+// d0's in-vertex 0.05 px from the port, and on it, where the port snaps or
+// meets it. Each runs under DOWN and RIGHT.
+func TestRoute_APortSnapsOnlyOverItsFacesMiddleNineTenths(t *testing.T) {
+	right := screen
+	right.Dir = model.Right
+	laid := func(t *testing.T, o Options, d0 float64) []model.Point {
+		specs, ranks := []string{"h->d0:diamond"}, []int{0, 1}
+		xs := map[string]float64{"h": 100, "d0": d0}
+		for k := 1; k <= 9; k++ {
+			b := fmt.Sprintf("b%d", k)
+			specs, ranks, xs[b] = append(specs, "h->"+b), append(ranks, 1), 200+100*float64(k)
+		}
+		lv := lgraphtest.Level(t, specs...)
+		lv.Nodes[0].W, lv.Nodes[1].W = 10, 10 // h, d0
+		g, err := lgraph.Build(lv, ranks, nil, 8)
+		require.NoError(t, err)
+		_, route := routed(t, g, o, xs)
+		return route("h->d0#0")
+	}
+	settled := func(t *testing.T, o Options, d0 float64) []model.Point {
+		lv := lgraphtest.Level(t, "h->d0:diamond", "p->q")
+		lv.Nodes[0].W, lv.Nodes[1].W = 17.8, 10 // h, d0
+		// layers: h and p 0, d0 1, q 2; p->q through a dummy at 95
+		g, err := lgraph.Build(lv, []int{0, 1, 0, 2}, nil, 8)
+		require.NoError(t, err)
+		_, route := routed(t, g, o, map[string]float64{"h": 100, "d0": d0, "p": 300, "p->q#0@1": 95, "q": 95})
+		return route("h->d0#0")
+	}
+	port0 := 95 + 10.0/11
+	for _, o := range []Options{screen, right} {
+		for _, tc := range []struct {
+			name     string
+			wire     func(*testing.T, Options, float64) []model.Point
+			d0, port float64
+			jogs     bool
+		}{
+			{"as laid_control", laid, port0 + 0.05, port0 + 0.05, false},
+			{"as laid", laid, port0 - 0.45, port0, true},
+			{"settled_control", settled, 108, 108, false},
+			{"settled", settled, 108.4, 108, true},
+		} {
+			t.Run(fmt.Sprintf("%s, %v", tc.name, o.Dir), func(t *testing.T) {
+				hd := tc.wire(t, o, tc.d0)
+				assert.InDelta(t, tc.port, hd[0].X, 1e-9, "h's port: %v", hd)
+				assert.InDelta(t, tc.d0, hd[len(hd)-1].X, 1e-9, "on d0's in-vertex: %v", hd)
+				if tc.jogs {
+					assert.Len(t, hd, 4, "the jog takes a lane: %v", hd)
+				} else {
+					assert.Len(t, hd, 2, "straight: %v", hd)
+				}
+			})
+		}
+	}
+}

@@ -84,10 +84,12 @@ func (r *router) anchoredJog(e int, stops []float64, lo, i, hi int) (upper, lowe
 // forward, stop by stop, and a fixed tail's x back onto the stop before
 // it. Where a one-hop edge's two fixed ends meet, the one that may move
 // onto the other does so (yields), and when both may, the one without
-// the arrowhead: a forward edge's head, a reversed edge's tail. When
-// neither may, the jog stays, beyond float noise: no snap moves a pinned
-// node's vertex, an anchored port (S9) or a column on a side rail, nor a
-// side column inward or out where its row is not clear.
+// the arrowhead: a forward edge's head, a reversed edge's tail. A port
+// moves only over the middle nine tenths of its face's usable span: where
+// it may not, the stop it meets moves onto it instead, where that may.
+// When neither may, the jog stays, beyond float noise: no snap moves a
+// pinned node's vertex, an anchored port (S9) or a column on a side rail,
+// nor a side column inward or out where its row is not clear.
 func (r *router) buildWires() {
 	g := r.g
 	for e, chain := range g.Chains {
@@ -111,6 +113,10 @@ func (r *router) buildWires() {
 				if tailWins, meets = r.meetEnds(e, stops); !meets {
 					continue
 				}
+			} else if moves, stays := r.snapMover(e, stops, i, tailWins); stays {
+				continue
+			} else {
+				tailWins = moves == i
 			}
 			if tailWins {
 				stops[i] = stops[i+1]
@@ -123,6 +129,26 @@ func (r *router) buildWires() {
 			r.hold(e, i, stops[i])
 		}
 	}
+}
+
+// snapMover is the stop of edge e's wire that moves where stops i and
+// i+1, within Snap and not both fixed ends, become one x (buildWires):
+// stop i when the tail wins, else stop i+1, unless it is a port that may
+// not move there (yields: off its face's middle nine tenths), when the
+// other moves instead where it may; stays is true where neither may,
+// beyond float noise, and the jog stays.
+func (r *router) snapMover(e int, stops []float64, i int, tailWins bool) (moves int, stays bool) {
+	moves, other := i+1, i
+	if tailWins {
+		moves, other = i, i+1
+	}
+	switch {
+	case r.yields(e, stops, moves, moves, stops[other]):
+		return moves, false
+	case r.yields(e, stops, other, other, stops[moves]):
+		return other, false
+	}
+	return moves, math.Abs(stops[i]-stops[i+1]) > noise
 }
 
 // meetEnds decides which of the two fixed ends of one-hop edge e, whose
