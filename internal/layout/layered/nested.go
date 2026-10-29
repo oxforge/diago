@@ -156,7 +156,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 			continue
 		}
 		l.edgeAt[e] = len(l.lv.Edges)
-		l.lv.Edges = append(l.lv.Edges, lgraph.Edge{ID: ed.ID, From: rep(index[ed.From]), To: rep(index[ed.To])})
+		l.lv.Edges = append(l.lv.Edges, lgraph.Edge{ID: ed.ID, From: rep(index[ed.From]), To: rep(index[ed.To]), Room: loopLabelRoom(ed, n.cfg, n.dir)})
 		l.carries = append(l.carries, e)
 		flips = append(flips, n.prevR[ed.ID])
 	}

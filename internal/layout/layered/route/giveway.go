@@ -204,9 +204,8 @@ func (r *router) nearLoop(l int, x float64) bool {
 		if r.g.Dummy(v) || r.pinned(v) {
 			continue
 		}
-		n := len(r.loops[v])
-		for j := range n {
-			leg := r.vertexX(v, ports.Right) + ports.LoopOut(r.o.Reach, r.o.InLaneGap, j, n, r.o.Text)
+		for j := range r.loops[v] {
+			leg := r.vertexX(v, ports.Right) + ports.LoopOut(r.o.Reach, r.o.InLaneGap, j, r.rooms[v], r.o.Text)
 			if math.Abs(leg-x) < r.o.InLaneGap {
 				return true
 			}

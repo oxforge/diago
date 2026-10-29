@@ -1,0 +1,70 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {
+      "id": "idle",
+      "label": "Idle",
+      "shape": "rounded"
+    },
+    {
+      "id": "connecting",
+      "label": "Connecting"
+    },
+    {
+      "id": "downloading",
+      "label": "Downloading"
+    },
+    {
+      "id": "verifying",
+      "label": "Verifying"
+    },
+    {
+      "id": "done",
+      "label": "Done",
+      "shape": "rounded"
+    },
+    {
+      "id": "failed",
+      "label": "Failed",
+      "shape": "rounded"
+    }
+  ],
+  "edges": [
+    {
+      "from": "idle",
+      "to": "connecting",
+      "label": "start"
+    },
+    {
+      "from": "connecting",
+      "to": "downloading",
+      "label": "connected"
+    },
+    {
+      "from": "connecting",
+      "to": "failed",
+      "label": "timeout"
+    },
+    {
+      "from": "downloading",
+      "to": "downloading",
+      "label": "chunk"
+    },
+    {
+      "from": "downloading",
+      "to": "downloading",
+      "label": "retry"
+    },
+    {
+      "from": "downloading",
+      "to": "verifying",
+      "label": "complete"
+    },
+    {
+      "from": "verifying",
+      "to": "done",
+      "label": "ok"
+    }
+  ]
+}

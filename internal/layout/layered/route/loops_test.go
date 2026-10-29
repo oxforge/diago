@@ -61,37 +61,40 @@ func TestRoute_ASelfLoopOnARect(t *testing.T) {
 // TestRoute_SelfLoopsNestOnTheRightFace pins S8's self-loops: of n loops
 // on a node with faces, loop j leaves h/4 + j LaneGap down, runs Reach +
 // (n-1-j) InLaneGap outside the right face and returns 3h/4 - j LaneGap
-// down, the first in edge order outermost. a is 80 long, (4n - 2)
-// LaneGaps for its three loops.
+// down, the first in edge order outermost. a is 88 long, the least flow
+// extent for its three loops: 8 LaneGaps and two node clearances, so the
+// innermost loop's leg is 12 px.
 func TestRoute_SelfLoopsNestOnTheRightFace(t *testing.T) {
-	g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = 80 }, "a->a", "a->a", "a->a", "a->b")
+	g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = 88 }, "a->a", "a->a", "a->a", "a->b")
 	_, route := routed(t, g, screen, map[string]float64{"a": 100, "b": 100})
-	assertRoute(t, pts(140, 20, 176, 20, 176, 60, 140, 60), route("a->a#0"))
-	assertRoute(t, pts(140, 28, 168, 28, 168, 52, 140, 52), route("a->a#1"))
-	assertRoute(t, pts(140, 36, 160, 36, 160, 44, 140, 44), route("a->a#2"))
+	assertRoute(t, pts(140, 22, 176, 22, 176, 66, 140, 66), route("a->a#0"))
+	assertRoute(t, pts(140, 30, 168, 30, 168, 58, 140, 58), route("a->a#1"))
+	assertRoute(t, pts(140, 38, 160, 38, 160, 50, 140, 50), route("a->a#2"))
 }
 
 // TestRoute_NestedLoopsStayOnTheUsableSpan pins S8's self-loops: nested
 // loops step inward, between the outer loop's ports, so every port stays
 // in the middle half of the right face, on its drawn outline and inside
-// its usable span. c is a cylinder 48 long with two loops: under DOWN the
-// right face is a side line, whose caps take 0.18 of the length at each
-// end; under RIGHT it is the lower cap's arc.
+// its usable span. c is a cylinder with two loops, 56 long, the least
+// flow extent S8 gives a node with two (4 LaneGaps and two node
+// clearances): under DOWN the right face is a side line, whose caps take
+// 0.18 of the length at each end; under RIGHT it is the lower cap's arc.
 func TestRoute_NestedLoopsStayOnTheUsableSpan(t *testing.T) {
+	const h = 56.0
 	for _, dir := range []model.Direction{model.Down, model.Right} {
-		g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = 48 }, "c:cylinder->c", "c->c", "c->b")
+		g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H = h }, "c:cylinder->c", "c->c", "c->b")
 		o := screen
 		o.Dir = dir
 		_, route := routed(t, g, o, map[string]float64{"c": 100, "b": 100})
 		outer, inner := route("c->c#0"), route("c->c#1")
 		for _, loop := range [][]model.Point{outer, inner} {
 			for _, p := range []model.Point{loop[0], loop[len(loop)-1]} {
-				off := p.Y - 24
-				assert.LessOrEqual(t, math.Abs(off), 12.0, "%s: in the middle half: %v", dir, loop)
+				off := p.Y - h/2
+				assert.LessOrEqual(t, math.Abs(off), h/4, "%s: in the middle half: %v", dir, loop)
 				if dir == model.Down {
-					assert.LessOrEqual(t, math.Abs(off), 24-ports.CapRatio*48, "on the side line, off the caps: %v", loop)
+					assert.LessOrEqual(t, math.Abs(off), h/2-ports.CapRatio*h, "on the side line, off the caps: %v", loop)
 				}
-				assert.InDelta(t, 140-ports.Inset(model.ShapeCylinder, 80, 48, dir, false, ports.FaceRight, off), p.X, 1e-9, "%s: on the outline: %v", dir, loop)
+				assert.InDelta(t, 140-ports.Inset(model.ShapeCylinder, 80, h, dir, false, ports.FaceRight, off), p.X, 1e-9, "%s: on the outline: %v", dir, loop)
 			}
 		}
 		assert.Greater(t, inner[0].Y, outer[0].Y, "%s: the inner loop leaves below the outer one: %v %v", dir, outer, inner)
@@ -111,6 +114,63 @@ func TestRoute_ASelfLoopOnADiamondRisesToTheInVertex(t *testing.T) {
 	_, route = routed(t, g, screen, map[string]float64{"m": 200, "b": 400, "c": 200})
 	// m->b holds the right vertex, so the loop takes the free left one
 	assertRoute(t, pts(160, 20, 140, 20, 140, -24, 200, -24, 200, 0), route("m->m#0"))
+}
+
+// TestRoute_APinnedNodesThirdLoopLeavesItsOutVertex pins S8's self-loops
+// on a diamond: its first two loops take its side vertices, so the third
+// leaves the out-vertex beside m->a, runs down into the channel below the
+// row (a lane, half a channel's pad below it) and across to the column
+// InLaneGap outside the first loop's (268), rises along it into the
+// farthest lane above the row and enters the in-vertex. Above layer 0 the
+// lane nearest the row is the first: the first loop, whose column the
+// third's run passes over, takes it.
+func TestRoute_APinnedNodesThirdLoopLeavesItsOutVertex(t *testing.T) {
+	g := graph(t, nil, "m:diamond->m", "m->m", "m->m", "m->a")
+	_, route := routed(t, g, screen, map[string]float64{"m": 200, "a": 200})
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	assertRoute(t, pts(160, 20, 140, 20, 140, -32, 200, -32, 200, 0), route("m->m#1"))
+	assertRoute(t, pts(200, 40, 200, 64, 268, 64, 268, -40, 200, -40, 200, 0), route("m->m#2"))
+	assertRoute(t, pts(200, 40, 200, 88), route("m->a#0"))
+}
+
+// TestRoute_PinnedLoopsNestBesideSideExits pins S8's self-loops on a
+// diamond whose exits hold both side vertices: no loop leaves the
+// out-vertex, whose loop would cross an exit's wire, and each loop nests
+// on the right vertex outside the one before it, its column InLaneGap
+// farther out (260, 268, 276) and its lane outside that loop's. The first
+// loop's column is m->b's side rail, Reach out.
+func TestRoute_PinnedLoopsNestBesideSideExits(t *testing.T) {
+	g := graph(t, nil, "m:diamond->m", "m->m", "m->m", "m->a", "m->b")
+	_, route := routed(t, g, screen, map[string]float64{"m": 200, "a": 100, "b": 300})
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	assertRoute(t, pts(240, 20, 268, 20, 268, -32, 200, -32, 200, 0), route("m->m#1"))
+	assertRoute(t, pts(240, 20, 276, 20, 276, -40, 200, -40, 200, 0), route("m->m#2"))
+	assertRoute(t, pts(240, 20, 260, 20, 260, 64, 300, 64, 300, 88), route("m->b#0"))
+	assertRoute(t, pts(160, 20, 100, 20, 100, 88), route("m->a#0"))
+}
+
+// TestRoute_ALabelledNestedLoopKeepsRoomForItsLabel pins S8's room for a
+// nested loop's label: the loop outside a labelled one runs its label's
+// room (lgraph.LoopRoom.Across) outside that one's leg or column instead
+// of InLaneGap. a has three loops, the middle one labelled with a room of
+// 38: the innermost still runs Reach out (160), the middle InLaneGap
+// outside it (168) and the outermost 38 outside the middle one (206), the
+// ports as without the label. On m, a diamond whose exits hold both side
+// vertices, the loops nest outward, the first innermost: the middle one's
+// room puts the third's column 38 outside its (268, 306); the first one's
+// takes no room, its label having room inside it.
+func TestRoute_ALabelledNestedLoopKeepsRoomForItsLabel(t *testing.T) {
+	g := shaped(t, func(lv *lgraph.Level) { lv.Nodes[0].H, lv.Edges[1].Room.Across = 88, 38 }, "a->a", "a->a", "a->a", "a->b")
+	_, route := routed(t, g, screen, map[string]float64{"a": 100, "b": 100})
+	assertRoute(t, pts(140, 22, 206, 22, 206, 66, 140, 66), route("a->a#0"))
+	assertRoute(t, pts(140, 30, 168, 30, 168, 58, 140, 58), route("a->a#1"))
+	assertRoute(t, pts(140, 38, 160, 38, 160, 50, 140, 50), route("a->a#2"))
+
+	g = shaped(t, func(lv *lgraph.Level) { lv.Edges[0].Room.Across, lv.Edges[1].Room.Across = 38, 38 }, "m:diamond->m", "m->m", "m->m", "m->a", "m->b")
+	_, route = routed(t, g, screen, map[string]float64{"m": 200, "a": 100, "b": 300})
+	assertRoute(t, pts(240, 20, 260, 20, 260, -24, 200, -24, 200, 0), route("m->m#0"))
+	assertRoute(t, pts(240, 20, 268, 20, 268, -32, 200, -32, 200, 0), route("m->m#1"))
+	assertRoute(t, pts(240, 20, 306, 20, 306, -40, 200, -40, 200, 0), route("m->m#2"))
 }
 
 func TestRoute_ABackEdgeTakesTheSideAwayFromASelfLoop(t *testing.T) {

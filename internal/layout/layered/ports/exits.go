@@ -127,12 +127,85 @@ func Heading(cx, band, x float64) Vertex {
 	return Bottom
 }
 
-// LoopSide is the side vertex the next self-loop on a diamond or circle
-// leaves from, given the side vertices other ends already hold (S8): the
-// right one, unless it is held and the left one is free.
-func LoopSide(leftHeld, rightHeld bool) Vertex {
-	if rightHeld && !leftHeld {
-		return Left
+// Loop is where a self-loop of a diamond or circle runs (S8, Self-loops):
+// the vertex it leaves, a side vertex or the out-vertex (Bottom), and the
+// side vertex its column rises beside, Out outside that vertex.
+type Loop struct {
+	At, Rise Vertex
+	Out      float64
+}
+
+// Loops places the self-loops of a diamond or circle, in edge order, one
+// per entry of rooms, each loop's room for its label (zero for an
+// unlabelled one, lgraph.Level.LoopRooms), given the side vertices
+// other ends hold, left and right (S8, Self-loops). Each takes a side
+// vertex, the right one unless an end or a loop before it holds it and
+// the left one is free, and rises beside it reach out; one on a side
+// vertex a loop before it leaves nests outside that loop, a step farther
+// out (LoopStep), so that no two loops share a column. From the third
+// loop on, unless ends hold both side vertices, a loop leaves the
+// out-vertex instead, so that it shares no stub with a loop on a side
+// vertex, and rises beside the first loop's side vertex, a step outside
+// every loop column there; every loop after the third shares the
+// out-vertex's stub with the third, as the exits there do, since no
+// vertex is left free. A stub two loops share reads as one wire forking
+// at its vertex: it is kept where ends hold both side vertices, where
+// an out-vertex loop would cross an end's wire, for the second loop
+// where an end holds the left one, and from the fourth loop on. A loop
+// with another inside it, a column nearer its side vertex, has no room
+// inside it for its label: the loop outside it rises its label's room
+// out instead (LoopStep). One with none inside it takes no room: a label
+// that fits inside it lies there, above the node beside its column, and
+// a wider one falls back, as S10 lets it, on a stretch its route shares
+// with another wire.
+func Loops(held [2]bool, rooms []lgraph.LoopRoom, reach, inLaneGap float64) []Loop {
+	both := held[0] && held[1]
+	first := Right
+	if held[1] && !held[0] {
+		first = Left
 	}
-	return Right
+	h := held
+	var columns [2]int               // per side vertex: the loop columns beside it so far
+	next := [2]float64{reach, reach} // per side vertex: how far out the next loop column there rises
+	out := make([]Loop, len(rooms))
+	for j := range out {
+		side := Right
+		if h[1] && !h[0] {
+			side = Left
+		}
+		h[index(side)] = true
+		at := side
+		if j >= 2 && !both {
+			at, side = Bottom, first
+		}
+		k := index(side)
+		out[j] = Loop{At: at, Rise: side, Out: next[k]}
+		room := 0.0
+		if columns[k] > 0 {
+			room = rooms[j].Across
+		}
+		columns[k]++
+		next[k] += LoopStep(inLaneGap, room)
+	}
+	return out
+}
+
+// index is a side vertex's index in a left/right pair: 0 for Left, 1 for
+// Right.
+func index(v Vertex) int {
+	if v == Right {
+		return 1
+	}
+	return 0
+}
+
+// LoopReach is how far outside its left and right side vertex the loops
+// ls of a diamond or circle run (Loops): the farthest column on each side,
+// 0 where none runs.
+func LoopReach(ls []Loop) [2]float64 {
+	var out [2]float64
+	for _, l := range ls {
+		out[index(l.Rise)] = max(out[index(l.Rise)], l.Out)
+	}
+	return out
 }

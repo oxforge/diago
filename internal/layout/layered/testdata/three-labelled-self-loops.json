@@ -1,0 +1,45 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {
+      "id": "s",
+      "label": "start"
+    },
+    {
+      "id": "m",
+      "label": "ok?",
+      "shape": "diamond"
+    },
+    {
+      "id": "a",
+      "label": "done"
+    }
+  ],
+  "edges": [
+    {
+      "from": "s",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "m",
+      "label": "retry"
+    },
+    {
+      "from": "m",
+      "to": "m",
+      "label": "wait"
+    },
+    {
+      "from": "m",
+      "to": "m",
+      "label": "again"
+    },
+    {
+      "from": "m",
+      "to": "a",
+      "label": "yes"
+    }
+  ]
+}

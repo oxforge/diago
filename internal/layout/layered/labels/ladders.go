@@ -1,8 +1,10 @@
 package labels
 
 import (
+	"cmp"
 	"iter"
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -14,10 +16,15 @@ import (
 // row farther each across a wire along the label's row), where in the
 // text profile a ring also tries the spots beside each run one gap along
 // it at a time from its middle; then a self-loop's mouth; last, the
-// slide, whose spots are made only as pick draws on them. In the text
-// profile a spot rounds away from its wire across it, away from a run's
-// end it sits near, and down otherwise.
-func (p *placer) labelSpots(e Edge) iter.Seq[spot] {
+// slide, whose spots are made only as pick draws on them. A self-loop's
+// label keeps off every stretch of its route another edge's route runs
+// along (shared), so that it names one wire: its runs are the stretches
+// of its vertical segments no other wire runs on, and it slides first
+// past the shared stretches, then, where that finds no clear spot, beside
+// every stretch. In the text profile a spot rounds away
+// from its wire across it, away from a run's end it sits near, and down
+// otherwise. Edge e is edges[ei].
+func (p *placer) labelSpots(ei int, e Edge) iter.Seq[spot] {
 	w, h, gap := e.Label.W, e.Label.H, p.o.Gap
 	pts := e.Points
 	var spots []spot
@@ -42,8 +49,17 @@ func (p *placer) labelSpots(e Edge) iter.Seq[spot] {
 	var runs []run
 	for k := 0; k+1 < len(pts); k++ {
 		a, b := pts[k], pts[k+1]
-		if a.X == b.X && math.Abs(b.Y-a.Y) >= h {
-			runs = append(runs, run{a.X, math.Min(a.Y, b.Y), math.Max(a.Y, b.Y)})
+		if a.X != b.X || math.Abs(b.Y-a.Y) < h {
+			continue
+		}
+		spans := [][2]float64{{math.Min(a.Y, b.Y), math.Max(a.Y, b.Y)}}
+		if e.Loop {
+			spans = without(spans[0], p.shared(ei, a, b))
+		}
+		for _, sp := range spans {
+			if sp[1]-sp[0] >= h {
+				runs = append(runs, run{a.X, sp[0], sp[1]})
+			}
 		}
 	}
 	if len(runs) == 0 {
@@ -82,13 +98,7 @@ func (p *placer) labelSpots(e Edge) iter.Seq[spot] {
 		}
 	}
 	if e.Loop {
-		box := p.nodes[e.Source]
-		face, leg := box.X+box.W, pts[0].X
-		for _, q := range pts {
-			leg = math.Max(leg, q.X)
-		}
-		top, bottom := pts[0].Y, pts[len(pts)-1].Y
-		spots = append(spots, spot{Rect: Rect{(face+leg)/2 - w/2, (top+bottom)/2 - h/2, w, h}, ring: 5})
+		spots = append(spots, spot{Rect: p.mouth(ei, e), ring: mouthRing})
 	}
 	return func(yield func(spot) bool) {
 		for _, s := range spots {
@@ -96,8 +106,51 @@ func (p *placer) labelSpots(e Edge) iter.Seq[spot] {
 				return
 			}
 		}
-		p.slide(e, yield)
+		if e.Loop && !p.slide(ei, e, true, yield) {
+			return
+		}
+		p.slide(ei, e, false, yield)
 	}
+}
+
+// mouth is self-loop e's mouth, the spot of its ladder in the mouth's ring
+// (S10): its label's box centered at the mid-height of the loop's two
+// ends and, across, midway between its leg (reach) and the node's side
+// there or, where other loops of its node run out on that side less far,
+// the loops S8 nests inside it, the leg of the outermost of them. So each
+// nested loop has a mouth of its own, in a stretch across no other mouth
+// shares, and a loop on a diamond's or a circle's left vertex has one on
+// that side, outside the node's box. Edge e is edges[ei].
+func (p *placer) mouth(ei int, e Edge) Rect {
+	box := p.nodes[e.Source]
+	side, inner, leg := reach(e.Points, box)
+	for _, k := range p.loops[e.Source] {
+		if k == ei {
+			continue
+		}
+		if s, _, l := reach(p.edges[k].Points, box); s == side && (l-inner)*side > noise && (leg-l)*side > noise {
+			inner = l
+		}
+	}
+	w, h := e.Label.W, e.Label.H
+	top, bottom := e.Points[0].Y, e.Points[len(e.Points)-1].Y
+	return Rect{(inner+leg)/2 - w/2, (top+bottom)/2 - h/2, w, h}
+}
+
+// reach is where a self-loop's route pts runs out from its node's box
+// (S8, Self-loops): the side, 1 for the right and -1 for the left, the
+// node's side there, and its leg, the farthest the route runs out on it.
+// A route runs left only when it runs out left of the box and not right
+// of it.
+func reach(pts []model.Point, box Rect) (side, face, leg float64) {
+	lo, hi := pts[0].X, pts[0].X
+	for _, q := range pts[1:] {
+		lo, hi = math.Min(lo, q.X), math.Max(hi, q.X)
+	}
+	if hi <= box.X+box.W+noise && lo < box.X-noise {
+		return -1, box.X, lo
+	}
+	return 1, box.X + box.W, hi
 }
 
 // slide is the end of an edge label's ladder (S10): beside every segment
@@ -108,10 +161,13 @@ func (p *placer) labelSpots(e Edge) iter.Seq[spot] {
 // eight rings one gap farther out each (out, as for the runs), ring by
 // ring. It serves a label
 // longer than its runs, which overhangs a run's end past a turn, and one
-// hemmed in beside its runs. In the text profile a spot rounds away from
-// its segment across it and down along it. It hands each spot to yield and
-// stops, reporting false, when yield does.
-func (p *placer) slide(e Edge, yield func(spot) bool) bool {
+// hemmed in beside its runs. With keepOff it passes over the stretches
+// its route shares with another edge's (labelSpots): a self-loop's label
+// slides so first, and only then beside every stretch. In the text
+// profile a spot rounds away from its segment across it and down along
+// it. It hands each spot to yield and stops, reporting false, when yield
+// does. Edge e is edges[ei].
+func (p *placer) slide(ei int, e Edge, keepOff bool, yield func(spot) bool) bool {
 	w, h, gap := e.Label.W, e.Label.H, p.o.Gap
 	pts := e.Points
 	for ring := 1; ring <= 8; ring++ {
@@ -122,7 +178,14 @@ func (p *placer) slide(e Edge, yield func(spot) bool) bool {
 			if vertical {
 				lo, hi, along = math.Min(a.Y, b.Y), math.Max(a.Y, b.Y), h
 			}
+			var taken [][2]float64
+			if keepOff {
+				taken = p.shared(ei, a, b)
+			}
 			at := func(c float64) bool {
+				if q := math.Max(lo, math.Min(hi, c)); slices.ContainsFunc(taken, func(sp [2]float64) bool { return q >= sp[0]-noise && q <= sp[1]+noise }) {
+					return true // beside a stretch another wire runs on
+				}
 				if vertical {
 					rows := p.sideways()
 					return yield(spot{Rect{p.out(a.X, ring, gap, w, true, rows), c - h/2, w, h}, true, false, slideRing + ring}) &&
@@ -203,7 +266,61 @@ func (p *placer) cardBeside(a, b model.Point, o float64, ring int, s Size) []spo
 		{Rect{x - s.W/2, p.out(a.Y, n, step, s.H, true, rows), s.W, s.H}, toward, true, ring}}
 }
 
+// mouthRing is the ring of a self-loop's mouth, between the run spots'
+// four rings and the slide (S10).
+const mouthRing = 5
+
 // slideRing numbers the rings of a ladder's last part, the slide and a
 // cardinality's spots along its route, apart from its first: ring
 // slideRing + n is the slide's ring n (S10).
 const slideRing = 10
+
+// shared is the stretches of segment a-b of edges[ei], along its axis
+// and in order, that another edge's segment runs along, longer than noise
+// (S10).
+func (p *placer) shared(ei int, a, b model.Point) [][2]float64 {
+	vertical := a.X == b.X
+	lo, hi := math.Min(a.X, b.X), math.Max(a.X, b.X)
+	if vertical {
+		lo, hi = math.Min(a.Y, b.Y), math.Max(a.Y, b.Y)
+	}
+	var out [][2]float64
+	for k, g := range p.segs {
+		if k >= p.first[ei] && k < p.first[ei+1] {
+			continue
+		}
+		on, glo, ghi := g.H == 0 && g.W > 0 && math.Abs(g.Y-a.Y) <= noise, g.X, g.X+g.W
+		if vertical {
+			on, glo, ghi = g.W == 0 && g.H > 0 && math.Abs(g.X-a.X) <= noise, g.Y, g.Y+g.H
+		}
+		if l, h := math.Max(lo, glo), math.Min(hi, ghi); on && h-l > noise {
+			out = append(out, [2]float64{l, h})
+		}
+	}
+	slices.SortFunc(out, func(x, y [2]float64) int { return cmp.Compare(x[0], y[0]) })
+	merged := out[:0]
+	for _, sp := range out {
+		if n := len(merged); n > 0 && sp[0] <= merged[n-1][1] {
+			merged[n-1][1] = math.Max(merged[n-1][1], sp[1])
+			continue
+		}
+		merged = append(merged, sp)
+	}
+	return merged
+}
+
+// without is span less the sorted, disjoint stretches cut.
+func without(span [2]float64, cut [][2]float64) [][2]float64 {
+	var out [][2]float64
+	from := span[0]
+	for _, c := range cut {
+		if c[0] > from {
+			out = append(out, [2]float64{from, math.Min(c[0], span[1])})
+		}
+		from = math.Max(from, c[1])
+	}
+	if from < span[1] {
+		out = append(out, [2]float64{from, span[1]})
+	}
+	return out
+}

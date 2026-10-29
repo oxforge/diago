@@ -86,11 +86,14 @@ func (r *router) sidePoint(v int, side ports.Vertex) model.Point {
 // j leaves the face h/4 + j LaneGap down, runs ports.LoopOut outside it and
 // returns 3h/4 - j LaneGap down, so its ports lie between the outer loops'
 // ones, in the middle half of the face; loopRoom made the node long
-// enough that the innermost loop's ports keep LaneGap apart.
+// enough that the innermost loop's ports keep the least leg apart, Q2's
+// floor on screen and LaneGap in the text profile, and that a labelled
+// loop's leg holds its label beside it. A loop outside a labelled one runs
+// that one's room for its label outside it (ports.LoopStep).
 func (r *router) faceLoop(v, j int) []model.Point {
 	left, top, w, h := r.box(v)
 	right := left + w
-	leg := right + ports.LoopOut(r.o.Reach, r.o.InLaneGap, j, len(r.loops[v]), r.o.Text)
+	leg := right + ports.LoopOut(r.o.Reach, r.o.InLaneGap, j, r.rooms[v], r.o.Text)
 	in := float64(j) * r.o.LaneGap // how far inward of a lone loop's ports
 	y1, y2 := top+h/4+in, top+3*h/4-in
 	return []model.Point{
@@ -102,20 +105,32 @@ func (r *router) faceLoop(v, j int) []model.Point {
 }
 
 // vertexLoop is a self-loop on a diamond or circle (S8): it leaves its
-// side vertex, rises along the column Reach outside it into its lane in
-// the channel above the node, and runs across to enter the in-vertex.
+// side vertex, rises along its column outside it (lj.sx: Reach out, a
+// step farther for each loop nested inside it, ports.Loops) into its lane
+// in the channel above the node, and runs across to enter the in-vertex.
+// One that leaves the out-vertex first runs down into its lane in the
+// channel below the node and across to its own column beside the first
+// loop's side vertex, a step outside every loop column there, and rises
+// along that.
 func (r *router) vertexLoop(lj loopJog) []model.Point {
 	v := lj.node
-	_, top, _, _ := r.box(v)
-	y := r.laneY(r.g.Vertices[v].Layer-1, lj.lane)
+	_, top, _, h := r.box(v)
+	layer := r.g.Vertices[v].Layer
+	y := r.laneY(layer-1, lj.lane)
 	cx := r.x[v]
-	return []model.Point{
+	up := []model.Point{{X: lj.sx, Y: y}, {X: cx, Y: y}, {X: cx, Y: top}}
+	if lj.side == ports.Bottom {
+		below := r.laneY(layer, lj.below)
+		return append([]model.Point{
+			{X: cx, Y: top + h - r.inset(v, ports.FaceOut, 0)},
+			{X: cx, Y: below},
+			{X: lj.sx, Y: below},
+		}, up...)
+	}
+	return append([]model.Point{
 		{X: r.vertexX(v, lj.side), Y: r.midY(v)},
 		{X: lj.sx, Y: r.midY(v)},
-		{X: lj.sx, Y: y},
-		{X: cx, Y: y},
-		{X: cx, Y: top},
-	}
+	}, up...)
 }
 
 // Simplify drops repeated points and the middle point of three collinear

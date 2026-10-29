@@ -83,8 +83,12 @@ type placer struct {
 	along  []Rect // the cells of the group frames' sides that run along a label's row, in the text profile
 	cross  []Rect // the cells of the group frames' sides that cross a label's row, in the text profile
 	segs   []Rect // every edge's segments, edge by edge in route order, each a box with a zero extent
+	hollow []Rect // per edge: the box a self-loop's route encloses when another loop of its node runs inside it, which its label and cardinalities keep out of; zero for every other edge
 	first  []int  // per edge, its first segment in segs, and one more entry: the end
 	drawn  []Rect // per segment, the cells it is drawn in, in the text profile
+	// loops lists, per node, its self-loops with a route, in edge order:
+	// the loops hollows and a loop's mouth look among
+	loops [][]int
 	// homeless runs a ladder again without the home groups, none of
 	// whose spots was clear inside them (S10)
 	homeless bool
@@ -118,25 +122,7 @@ func Place(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edge
 // placeWith is Place, scoring its spots as sc says: what sc turns off
 // places every label as Place does.
 func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options, sc scoring) []Placed {
-	p := &placer{o: o, nodes: nodes, pinned: pinned, edges: edges, exact: sc.exact}
-	for _, e := range edges {
-		if env, ok := p.envelope(e); ok {
-			p.envs = append(p.envs, env)
-		}
-	}
-	p.first = make([]int, len(edges)+1)
-	for i, e := range edges {
-		p.first[i] = len(p.segs)
-		for k := 0; k+1 < len(e.Points); k++ {
-			a, b := e.Points[k], e.Points[k+1]
-			p.segs = append(p.segs, Rect{min(a.X, b.X), min(a.Y, b.Y), math.Abs(b.X - a.X), math.Abs(b.Y - a.Y)})
-		}
-	}
-	p.first[len(edges)] = len(p.segs)
-	if o.Text {
-		p.drawCells(groups)
-	}
-	p.index(!sc.oneCell)
+	p := newPlacer(nodes, pinned, groups, edges, o, sc)
 	out := make([]Placed, len(edges))
 	copied := make([]bool, len(edges))
 	for _, e := range edges {
@@ -167,12 +153,86 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 		if len(e.Points) < 2 || e.Label.W <= 0 || copied[i] {
 			continue
 		}
-		rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(e), func(e Edge) Size { return e.Label })
+		rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(i, e), func(e Edge) Size { return e.Label })
 		for k, r := range rects {
 			out[k].Label, out[k].LabelUnresolved = r, unresolved
 		}
 	}
 	return out
+}
+
+// newPlacer is the registry placeWith places into, before any label: the
+// adornment envelopes, every edge's segments, the loops' boxes their
+// labels keep out of, in the text profile the cells drawn, and the grids,
+// scoring as sc says.
+func newPlacer(nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options, sc scoring) *placer {
+	p := &placer{o: o, nodes: nodes, pinned: pinned, edges: edges, exact: sc.exact}
+	for _, e := range edges {
+		if env, ok := p.envelope(e); ok {
+			p.envs = append(p.envs, env)
+		}
+	}
+	p.first = make([]int, len(edges)+1)
+	for i, e := range edges {
+		p.first[i] = len(p.segs)
+		for k := 0; k+1 < len(e.Points); k++ {
+			a, b := e.Points[k], e.Points[k+1]
+			p.segs = append(p.segs, Rect{min(a.X, b.X), min(a.Y, b.Y), math.Abs(b.X - a.X), math.Abs(b.Y - a.Y)})
+		}
+	}
+	p.first[len(edges)] = len(p.segs)
+	p.loops = make([][]int, len(nodes))
+	for i, e := range edges {
+		if e.Loop && len(e.Points) >= 2 {
+			p.loops[e.Source] = append(p.loops[e.Source], i)
+		}
+	}
+	p.hollows()
+	if o.Text {
+		p.drawCells(groups)
+	}
+	p.index(!sc.oneCell)
+	return p
+}
+
+// hollows finds the self-loops another loop of their node runs inside
+// (S10): a loop's route encloses a box beside its node, its points' bounds,
+// and one that holds another loop's route there, a loop nested inside it
+// (S8, Self-loops), keeps its label and cardinalities out of that box, so
+// that none lies inside it, beside a loop nested there, where it would
+// name that loop, or in the room S8 keeps there for that loop's label.
+func (p *placer) hollows() {
+	p.hollow = make([]Rect, len(p.edges))
+	bounds := make([]Rect, len(p.edges))
+	for _, loops := range p.loops {
+		for _, i := range loops {
+			bounds[i] = extent(p.edges[i].Points)
+		}
+	}
+	for _, loops := range p.loops {
+		for _, i := range loops {
+			for _, j := range loops {
+				if j != i && within(bounds[j], bounds[i]) {
+					p.hollow[i] = bounds[i]
+					break
+				}
+			}
+		}
+	}
+}
+
+// extent is the bounding box of a route's points.
+func extent(pts []model.Point) Rect {
+	x0, y0, x1, y1 := pts[0].X, pts[0].Y, pts[0].X, pts[0].Y
+	for _, q := range pts[1:] {
+		x0, y0, x1, y1 = math.Min(x0, q.X), math.Min(y0, q.Y), math.Max(x1, q.X), math.Max(y1, q.Y)
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+// within reports whether box a lies inside box b, within float noise.
+func within(a, b Rect) bool {
+	return a.X >= b.X-noise && a.Y >= b.Y-noise && a.X+a.W <= b.X+b.W+noise && a.Y+a.H <= b.Y+b.H+noise
 }
 
 // envelope is the box an adornment reserves at edge e's first point: the

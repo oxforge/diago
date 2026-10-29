@@ -22,7 +22,7 @@ type Options struct {
 	Reach     float64           // a side column's and the innermost self-loop's distance outside its node
 	BaseGap   float64           // a channel's height without lanes
 	LaneGap   float64           // between two lanes of one channel
-	InLaneGap float64           // between two jogs that share a lane, and between nested self-loops
+	InLaneGap float64           // between two jogs that share a lane, and between nested self-loops but beside a labelled one (ports.LoopStep)
 	Snap      float64           // stops this close count as one x
 	Dir       model.Direction   // the output direction, for the face spans and the drawn outlines
 	Text      bool              // the text profile, where every shape is a box
@@ -55,23 +55,24 @@ type sideRail struct {
 }
 
 type router struct {
-	g        *lgraph.Graph
-	x        []float64
-	o        Options
-	ranks    [][2]ports.Rank
-	loops    [][]int // per node: its self-loops, in edge order
-	port     [][2]float64
-	attach   [][2]*attachment
-	taken    [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free
-	wires    []wire   // per edge; empty for a self-loop
-	claims   [][]claim
-	loopAt   []loopJog     // self-loops on pinned nodes, which jog in the channel above their node
-	loopWide [][2]bool     // per node: whether a pinned self-loop reaches Reach out on its left/right
-	rails    [][2]sideRail // per node: what leaves its left and right side vertex, on a pinned node (indexRails)
-	lanes    laneMap
-	rowTop   []float64
-	rowH     []float64
-	nLanes   []int
+	g         *lgraph.Graph
+	x         []float64
+	o         Options
+	ranks     [][2]ports.Rank
+	loops     [][]int             // per node: its self-loops, in edge order
+	rooms     [][]lgraph.LoopRoom // per node: each self-loop's room for its label, in edge order (lgraph.Level.LoopRooms)
+	port      [][2]float64
+	attach    [][2]*attachment
+	taken     [][2]int // per node: the edge (plus one) holding its left and right side, 0 when free
+	wires     []wire   // per edge; empty for a self-loop
+	claims    [][]claim
+	loopAt    []loopJog     // self-loops on pinned nodes: each jogs in the channel above its node, one from the out-vertex in the channel below it too
+	loopReach [][2]float64  // per node: how far beyond its left/right side vertex its pinned self-loops' columns rise, 0 for none
+	rails     [][2]sideRail // per node: what leaves its left and right side vertex, on a pinned node (indexRails)
+	lanes     laneMap
+	rowTop    []float64
+	rowH      []float64
+	nLanes    []int
 }
 
 // Route draws every edge of g, whose vertices sit at the cross-axis
@@ -148,12 +149,13 @@ func (r *router) init() {
 			r.loops[v] = append(r.loops[v], e)
 		}
 	}
+	r.rooms = g.Level.LoopRooms()
 	r.port = make([][2]float64, n)
 	r.attach = make([][2]*attachment, n)
 	r.taken = make([][2]int, len(g.Level.Nodes))
 	r.wires = make([]wire, n)
 	r.claims = make([][]claim, max(0, len(g.Layers)-1))
-	r.loopWide = make([][2]bool, len(g.Level.Nodes))
+	r.loopReach = make([][2]float64, len(g.Level.Nodes))
 }
 
 // node returns level node v's record: its shape and frame extents.
@@ -214,11 +216,16 @@ func (r *router) terminals(l int) bool {
 
 // laneY is the height of lane k of channel c, whose lanes are centered in
 // it: a channel's first lane sits (BaseGap + LaneGap) / 2 below its row.
-// Channel -1 lies above layer 0 and stacks its lanes upward.
+// Channel -1 lies above layer 0 and stacks its lanes upward from as far
+// above it, and channel len(Layers) - 1 below the last layer stacks them
+// downward (S8, Self-loops).
 func (r *router) laneY(c, k int) float64 {
 	pad := (r.o.BaseGap + r.o.LaneGap) / 2
-	if c < 0 {
+	switch {
+	case c < 0:
 		return -pad - float64(k)*r.o.LaneGap
+	case c >= len(r.nLanes):
+		return r.rowTop[c] + r.rowH[c] + pad + float64(k)*r.o.LaneGap
 	}
 	total := r.nLanes[c]
 	height := r.o.BaseGap + float64(total)*r.o.LaneGap

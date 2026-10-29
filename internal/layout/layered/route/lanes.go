@@ -20,14 +20,15 @@ type jog struct {
 	head     int // the chain head this first jog leaves, else -1
 }
 
-// loopJog is a self-loop on a pinned node: it leaves side vertex side,
-// rises along column sx into the channel above its node and runs across
-// it to the in-vertex (S8).
+// loopJog is a self-loop on a pinned node (S8): it leaves side vertex
+// side, or the out-vertex (ports.Bottom), runs down into lane below of the
+// channel below its node and across to column sx; it rises along sx into
+// lane of the channel above its node and runs across it to the in-vertex.
 type loopJog struct {
-	edge, node int
-	side       ports.Vertex
-	sx         float64
-	lane       int
+	edge, node  int
+	side        ports.Vertex
+	sx          float64
+	lane, below int
 }
 
 // unit is what one lane holds: a jog, the jogs of one rail (several wires
@@ -36,6 +37,7 @@ type loopJog struct {
 type unit struct {
 	members []int // jogs, by index
 	loop    int   // the loopJog's index, or -1
+	low     bool  // the loop's run below its node, from its out-vertex
 	lo, hi  float64
 	entries []float64 // columns of the verticals that reach the lane from above
 	exits   []float64 // columns of the verticals that leave the lane downward
@@ -92,30 +94,40 @@ func (r *router) packLanes(ctx context.Context) {
 			channels[w.start+i] = append(channels[w.start+i], j)
 		}
 	}
+	// per layer: the loops rising into the channel above it, and those
+	// running from their out-vertex in the channel below it
 	loopsIn := make([][]int, len(g.Layers))
+	lowsIn := make([][]int, len(g.Layers))
 	for i, lj := range r.loopAt {
 		l := g.Vertices[lj.node].Layer
 		loopsIn[l] = append(loopsIn[l], i)
+		if lj.side == ports.Bottom {
+			lowsIn[l] = append(lowsIn[l], i)
+		}
 	}
 	r.lanes = laneMap{}
 	r.nLanes = make([]int, len(channels))
 	for c, jogs := range channels {
 		// channels has len(Layers)-1 entries and loopsIn has len(Layers), so
 		// loopsIn[c+1] exists.
-		r.nLanes[c] = r.pack(ctx, c, jogs, loopsIn[c+1])
+		r.nLanes[c] = r.pack(ctx, c, jogs, loopsIn[c+1], lowsIn[c])
 	}
-	if len(loopsIn) > 0 {
-		r.pack(ctx, -1, nil, loopsIn[0]) // above layer 0, where nothing else runs
+	if last := len(g.Layers) - 1; last >= 0 {
+		r.pack(ctx, -1, nil, loopsIn[0], nil)     // above layer 0, where nothing else runs
+		r.pack(ctx, last, nil, nil, lowsIn[last]) // below the last layer, likewise
 	}
 }
 
-// pack assigns the lanes of channel c to its jogs and to the self-loops
-// that rise into it, and returns the channel's lane count: the units
+// pack assigns the lanes of channel c to its jogs, to the self-loops
+// that rise into it (loops) and to those that run in it from their
+// out-vertex (lows), and returns the channel's lane count: the units
 // (units) take their lanes in the order their constraints (constraints)
 // sort them in (stackOrder), the pairs of a fan agreeing on one lane
-// where they can (agree). Each unit a cycle releases is logged.
-func (r *router) pack(ctx context.Context, c int, jogs []jog, loops []int) int {
-	units := r.units(jogs, loops)
+// where they can (agree). Each unit a cycle releases is logged. Channel c
+// lies below layer c: channel -1 above layer 0, and channel len(Layers) -
+// 1 below the last layer.
+func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int) int {
+	units := r.units(jogs, loops, lows, c < 0)
 	above, beside, column := r.constraints(units)
 	topo, rels := stackOrder(units, above, beside, column)
 	if len(rels) > 0 && layoutdbg.Armed(ctx) {
@@ -147,7 +159,10 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops []int) int {
 		for _, m := range u.members {
 			r.lanes[[2]int{jogs[m].edge, c}] = u.lane
 		}
-		if u.loop >= 0 {
+		switch {
+		case u.loop >= 0 && u.low:
+			r.loopAt[u.loop].below = u.lane
+		case u.loop >= 0:
 			r.loopAt[u.loop].lane = u.lane
 		}
 	}
@@ -366,8 +381,13 @@ func (r *router) assign(units []unit, topo []int, above [][]int, floor []int) []
 
 // units groups the jogs of one channel: jogs into one in-vertex form a
 // rail, then jogs out of one bottom vertex; every other jog and every
-// self-loop is a unit of its own. Units sort by their lowest edge.
-func (r *router) units(jogs []jog, loops []int) []unit {
+// self-loop's run is a unit of its own. A loop's run above its node
+// leaves its lane downward on the loop's column and on the in-vertex's,
+// and one below it, from the out-vertex, reaches its lane from above on
+// both. Above layer 0 (up), where the lanes stack upward from the row, a
+// run above its node reaches its lane from the first lane's side
+// instead, as a run below does. Units sort by their lowest edge.
+func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 	var units []unit
 	claimed := make([]bool, len(jogs))
 	rail := func(key func(jog) int, ends func([]int) ([]float64, []float64)) {
@@ -425,9 +445,20 @@ func (r *router) units(jogs []jog, loops []int) []unit {
 	for _, li := range loops {
 		lj := r.loopAt[li]
 		cx := r.x[lj.node]
+		u := unit{loop: li, lo: math.Min(cx, lj.sx), hi: math.Max(cx, lj.sx), diverge: -1, lane: -1, key: lj.edge}
+		if up {
+			u.entries = []float64{lj.sx, cx}
+		} else {
+			u.exits = []float64{lj.sx, cx}
+		}
+		units = append(units, u)
+	}
+	for _, li := range lows {
+		lj := r.loopAt[li]
+		cx := r.x[lj.node]
 		units = append(units, unit{
-			loop: li, lo: math.Min(cx, lj.sx), hi: math.Max(cx, lj.sx),
-			exits: []float64{lj.sx, cx}, diverge: -1, lane: -1, key: lj.edge,
+			loop: li, low: true, lo: math.Min(cx, lj.sx), hi: math.Max(cx, lj.sx),
+			entries: []float64{cx, lj.sx}, diverge: -1, lane: -1, key: lj.edge,
 		})
 	}
 	slices.SortStableFunc(units, func(a, b unit) int { return cmp.Compare(a.key, b.key) })

@@ -49,14 +49,28 @@ func Reach(reach float64, text bool) float64 {
 }
 
 // LoopOut is how far outside its node's right face loop j (from 0, in edge
-// order) of the n self-loops on a node with faces runs (S8, Self-loops):
-// the loops nest, the first outermost, each inLaneGap inside the one
-// before it, the innermost Reach out, so that in the text profile every
-// one runs on a cell's middle, as a side column does. Every caller passes
-// the profile, to measure the leg the router draws; with stops and side
-// columns on cell middles, only place's room (S7) turns on the half cell.
-func LoopOut(reach, inLaneGap float64, j, n int, text bool) float64 {
-	return Reach(reach, text) + float64(n-1-j)*inLaneGap
+// order) of the self-loops on a node with faces runs (S8, Self-loops),
+// rooms holding each loop's room for its label (lgraph.Level.LoopRooms),
+// zero for an unlabelled one: the loops nest, the first
+// outermost, the innermost Reach out and each the step of the one inside
+// it farther (LoopStep), so that in the text profile every one runs on a
+// cell's middle, as a side column does. Every caller passes the profile,
+// to measure the leg the router draws; with stops and side columns on cell
+// middles, only place's room (S7) turns on the half cell.
+func LoopOut(reach, inLaneGap float64, j int, rooms []lgraph.LoopRoom, text bool) float64 {
+	out := Reach(reach, text)
+	for _, room := range rooms[j+1:] {
+		out += LoopStep(inLaneGap, room.Across)
+	}
+	return out
+}
+
+// LoopStep is how far outside a self-loop's leg, or its column on a pinned
+// node, the loop nested outside it runs (S8, Self-loops): inLaneGap, or
+// room, the room its label takes across the flow where it has one, when
+// that is more.
+func LoopStep(inLaneGap, room float64) float64 {
+	return max(inLaneGap, room)
 }
 
 // Off turns side attachments into the ends they hold off their faces, as

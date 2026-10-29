@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 )
 
@@ -111,13 +112,14 @@ func (p *placer) sideExits(base []float64, kept []forcedExit, keptRooms []room, 
 // on which sides, left and right, the replay attached one (Options.Side,
 // second pass only); whether a forward chain leaves it; on a pinned node,
 // its forward exits, each heading for the port its first hop ends on; and
-// its node's self-loops.
+// its node's self-loops, by their rooms for their labels
+// (lgraph.Level.LoopRooms).
 type exitFacts struct {
 	counter  []bool
 	backSide [][2]bool
 	leads    []bool
 	exits    [][]ports.Exit
-	loops    []int
+	loops    [][]lgraph.LoopRoom
 }
 
 // readExits reads the exit facts of every vertex against the layout base.
@@ -128,9 +130,9 @@ func (p *placer) readExits(base []float64) exitFacts {
 		backSide: make([][2]bool, len(g.Vertices)),
 		leads:    make([]bool, len(g.Vertices)),
 		exits:    make([][]ports.Exit, len(g.Vertices)),
-		loops:    make([]int, len(g.Vertices)),
+		loops:    make([][]lgraph.LoopRoom, len(g.Vertices)),
 	}
-	loops := g.Level.SelfLoops()
+	loops := g.Level.LoopRooms()
 	for v, vx := range g.Vertices {
 		if vx.Node >= 0 {
 			f.loops[v] = loops[vx.Node]
@@ -310,13 +312,15 @@ func (j *exitJudge) judgeSide(v int, side ports.Vertex, sides []ports.Vertex, pr
 }
 
 // loopOn reports whether a self-loop of pinned vertex v leaves its side
-// vertex side, as the router picks the loops' side vertices once v's
-// exits hold the vertices sides puts them on, and in the second pass its
-// counter-flow ends the replayed ones (S8, Self-loops): each loop the
-// right one, unless an end or a loop before it holds it and the left one
-// is free.
+// vertex side, as the router picks the loops' vertices once v's exits
+// hold the vertices sides puts them on, and in the second pass its
+// counter-flow ends the replayed ones (S8, Self-loops; ports.Loops): each
+// loop a side vertex, the right one unless an end or a loop before it
+// holds it and the left one is free, and from the third loop on the
+// out-vertex, unless ends hold both side vertices, where every loop
+// nests on the right one.
 func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool {
-	if j.loops[v] == 0 {
+	if len(j.loops[v]) == 0 {
 		return false
 	}
 	held := j.backSide[v] // a copy
@@ -328,18 +332,7 @@ func (j *exitJudge) loopOn(v int, side ports.Vertex, sides []ports.Vertex) bool 
 			held[1] = true
 		}
 	}
-	for range j.loops[v] {
-		at := ports.LoopSide(held[0], held[1])
-		if at == side {
-			return true
-		}
-		k := 0
-		if at == ports.Right {
-			k = 1
-		}
-		held[k] = true
-	}
-	return false
+	return slices.ContainsFunc(ports.Loops(held, j.loops[v], 0, 0), func(l ports.Loop) bool { return l.At == side })
 }
 
 // judgeSecondary judges secondary exit sec of diamond v, whose port has
@@ -454,17 +447,19 @@ func (j *exitJudge) blocking(v int, sign, x float64) []int {
 // reach is how far outside its left and right side vertex o's farthest
 // side column or loop leg runs, as blocking and a room count it (S7): as
 // its minimum separations count it (reaches), except a pinned node's
-// self-loops in the first pass, which there leave the side vertices the
-// router picks for them (S8, Self-loops) once the node's exits hold the
-// vertices the exit rule gives them on base (S8, Diamond and circle
-// exits), each loop leg Reach beyond its side vertex, and each side vertex
+// self-loops in the first pass, which there run their columns beside the
+// side vertices the router picks for them (S8, Self-loops; ports.Loops)
+// once the node's exits hold the vertices the exit rule gives them on base
+// (S8, Diamond and circle exits), each loop column Reach beyond its side
+// vertex and farther for each one nested outside another or rising from
+// the out-vertex there (ports.LoopStep), and each side vertex
 // an exit holds counts the exit's column, Reach out, as the separations
 // count a replayed one. A pinned node with a counter-flow end keeps the
 // separations' count: which side vertex its back edge takes, which the
 // router picks before the loops', only the replay tells.
 func (j *exitJudge) reach(o int) [2]float64 {
 	p := j.p
-	if p.o.Side != nil || j.loops[o] == 0 || j.counter[o] || !p.pinned(o) {
+	if p.o.Side != nil || len(j.loops[o]) == 0 || j.counter[o] || !p.pinned(o) {
 		return p.space.out[o]
 	}
 	var held [2]bool
@@ -484,12 +479,9 @@ func (j *exitJudge) reach(o int) [2]float64 {
 			out[k] = ports.Reach(p.o.Reach, p.o.Text) // the exit's column, at least Reach out (S8)
 		}
 	}
-	for range j.loops[o] {
-		k := 0
-		if ports.LoopSide(held[0], held[1]) == ports.Right {
-			k = 1
-		}
-		out[k], held[k] = max(out[k], p.o.Reach), true
+	loops := ports.LoopReach(ports.Loops(held, j.loops[o], p.o.Reach, p.o.InLaneGap))
+	for k := range out {
+		out[k] = max(out[k], loops[k])
 	}
 	return out
 }

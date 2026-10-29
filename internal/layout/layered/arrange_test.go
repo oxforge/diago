@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -424,9 +425,10 @@ func TestArrange_LogsAWidenedFace(t *testing.T) {
 }
 
 // TestArrange_NestedSelfLoopsLengthenTheirNode pins S8's self-loops: a
-// node with faces and n loops is at least LoopMinH and (4n - 2) LaneGap
-// long on the flow axis, set before S4; a diamond's loops leave it as S1
-// sized it.
+// node with faces and n loops is at least LoopMinH long on the flow axis,
+// and 4(n - 1) LaneGaps plus twice the least leg, the node clearance on
+// screen and LaneGap in the text profile, set before S4; a diamond's loops
+// leave it as S1 sized it.
 func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 	length := func(cfg Config, dir model.Direction, specs ...string) float64 {
 		g := graph(t, nil, append(specs, "a->b")...)
@@ -449,10 +451,11 @@ func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 		length float64
 	}{
 		{"one loop: S1's 46.6, over LoopMinH", screen(), model.Down, loops(1, ""), length(screen(), model.Down, "a")},
-		{"two loops: 6 lane gaps", screen(), model.Down, loops(2, ""), 48},
-		{"three loops: 10 lane gaps", screen(), model.Down, loops(3, ""), 80},
+		{"two loops: 4 lane gaps and two clearances", screen(), model.Down, loops(2, ""), 56},
+		{"three loops: 8 lane gaps and two clearances", screen(), model.Down, loops(3, ""), 88},
 		{"text, one loop: LoopMinH", TextConfig(model.Down), model.Down, loops(1, ""), 5},
 		{"text, two loops: 6 rows", TextConfig(model.Down), model.Down, loops(2, ""), 6},
+		{"text, three loops: 10 rows", TextConfig(model.Down), model.Down, loops(3, ""), 10},
 		{"text sideways, two loops: 6 lane gaps of 2 columns", TextConfig(model.Right), model.Right, loops(2, ""), 12},
 		{"a diamond keeps its size", screen(), model.Down, loops(3, ":diamond"), length(screen(), model.Down, "a:diamond")},
 	} {
@@ -460,13 +463,115 @@ func TestArrange_NestedSelfLoopsLengthenTheirNode(t *testing.T) {
 	}
 }
 
+// TestLoopLabelRoom pins the room S8 keeps for a self-loop's label
+// (Self-loops): across the flow, its extent there plus the gap S10's first
+// ring keeps from a leg on each side; along it, the least leg, the label's
+// extent there plus twice the gap the outer loop's stubs keep from it,
+// less twice LaneGap. On screen both gaps are LabelGap (6): "retry",
+// 26.70 x 15.6 px, takes 38.70 across and a 11.6 px leg under DOWN, its
+// extents swapped under RIGHT. In text, under DOWN a blank cell from each
+// leg and from each stub, one and a half cells from their middles, and
+// half a row more for one line, a row for two (textRound): 5 + 3 columns
+// across, a leg of 1 + 1.5 rows, or of 2 + 2; under RIGHT the next row
+// beside each leg and a blank column
+// and a half cell from each stub: 1 + 1 rows across, a leg of 5 - 1
+// columns. An unlabelled loop and an edge that is not a loop take none.
+func TestLoopLabelRoom(t *testing.T) {
+	loop := model.Edge{From: "a", To: "a", Label: "retry"}
+	for _, tt := range []struct {
+		name string
+		e    model.Edge
+		cfg  Config
+		dir  model.Direction
+		want lgraph.LoopRoom
+	}{
+		{"screen, DOWN", loop, screen(), model.Down, lgraph.LoopRoom{Across: 26.703125 + 12, Leg: 15.6 - 4}},
+		{"screen, RIGHT", loop, screen(), model.Right, lgraph.LoopRoom{Across: 15.6 + 12, Leg: 26.703125 - 4}},
+		{"text, DOWN", loop, TextConfig(model.Down), model.Down, lgraph.LoopRoom{Across: 8, Leg: 2.5}},
+		{"text, two lines, UP", model.Edge{From: "a", To: "a", Label: "retry\nlater"}, TextConfig(model.Up), model.Up, lgraph.LoopRoom{Across: 8, Leg: 4}},
+		{"text, RIGHT", loop, TextConfig(model.Right), model.Right, lgraph.LoopRoom{Across: 2, Leg: 4}},
+		{"an unlabelled loop", model.Edge{From: "a", To: "a"}, screen(), model.Down, lgraph.LoopRoom{}},
+		{"not a loop", model.Edge{From: "a", To: "b", Label: "retry"}, screen(), model.Down, lgraph.LoopRoom{}},
+	} {
+		got := loopLabelRoom(tt.e, tt.cfg, tt.dir)
+		assert.InDelta(t, tt.want.Across, got.Across, 1e-9, "%s: across", tt.name)
+		assert.InDelta(t, tt.want.Leg, got.Leg, 1e-9, "%s: leg", tt.name)
+	}
+}
+
+// TestTextRound pins the rounding of a labelled loop's leg in the text
+// profile under DOWN and UP (S8, A nested loop's label): loop j's label,
+// of a given count of lines, takes whole rows that keep 1.5 rows (its gap
+// from its leg) from both stubs of the loop outside it, at h/4 + j - 1 and
+// 3h/4 - j + 1 rows below the node's top, a whole row. From the node's
+// least length, 2 (lines + 1 + rounding + 2j), every greater length fits
+// too, as S4 may stretch the node to its row's tallest box. For an odd
+// count half a row is the least that fits; for an even one no rounding
+// fits at the least length, but fails one row longer, so a whole row.
+func TestTextRound(t *testing.T) {
+	fits := func(h, lines float64, j int) bool {
+		lo := h/4 + float64(j-1) + 1.5
+		hi := 3*h/4 - float64(j-1) - 1.5 - lines
+		return math.Ceil(lo-1e-9) <= hi+1e-9
+	}
+	least := func(lines, round float64, j int) float64 { return 2 * (lines + 1 + round + float64(2*j)) }
+	for lines := 1.0; lines <= 6; lines++ {
+		for j := 1; j <= 3; j++ {
+			h := least(lines, textRound(lines), j)
+			for k := range 8 {
+				assert.True(t, fits(h+float64(k), lines, j), "%v lines, loop %d: %v rows fit", lines, j, h+float64(k))
+			}
+			if int(lines)%2 == 1 {
+				assert.Equal(t, 0.5, textRound(lines))
+				assert.False(t, fits(h-1, lines, j), "%v lines, loop %d: a row shorter does not", lines, j)
+			} else {
+				assert.Equal(t, 1.0, textRound(lines))
+				h0 := least(lines, 0, j)
+				assert.True(t, fits(h0, lines, j), "%v lines, loop %d: no rounding fits at its least length", lines, j)
+				assert.False(t, fits(h0+1, lines, j), "%v lines, loop %d: and fails a row longer", lines, j)
+			}
+		}
+	}
+}
+
+// TestArrange_ALabelledNestedLoopLengthensItsNode pins S8's room for a
+// nested loop's label along the flow: a node with faces is long enough
+// that a labelled loop with another outside it has a leg at least its
+// label's least leg (lgraph.LoopRoom.Leg), on top of the least extent. On
+// screen under DOWN a one-line label beside the inner of two loops needs
+// no more than the 56 px two loops take (11.6 px of the 12 px leg), a
+// two-line one 2 (27.2 + 2 LaneGaps); in the text profile under DOWN,
+// where two loops take 6 rows, a label of one to four lines needs a leg of
+// 2.5, 4, 4.5 and 6 rows (textRound), so 2 (leg + 2) rows: 9, 12, 13 and
+// 16. The outermost loop's label and an unlabelled inner loop add nothing
+// (the controls).
+func TestArrange_ALabelledNestedLoopLengthensItsNode(t *testing.T) {
+	length := func(cfg Config, dir model.Direction, labels ...string) float64 {
+		g := graph(t, nil, "a->a", "a->a", "a->b")
+		g.Direction = dir
+		for i, l := range labels {
+			g.Edges[i].Label = l
+		}
+		a, _ := arrange(t, g, cfg)
+		return a.Level.Nodes[node(t, a, "a")].H
+	}
+	assert.Equal(t, 56.0, length(screen(), model.Down, "", "retry"), "a one-line label beside the least leg")
+	assert.InDelta(t, 2*(31.2-4+16), length(screen(), model.Down, "", "retry\nlater"), 1e-9, "a two-line label")
+	for lines, want := range map[int]float64{1: 9, 2: 12, 3: 13, 4: 16} {
+		label := strings.Repeat("retry\n", lines-1) + "retry"
+		assert.Equal(t, want, length(TextConfig(model.Down), model.Down, "", label), "text: %d lines", lines)
+	}
+	assert.Equal(t, 6.0, length(TextConfig(model.Down), model.Down, "chunk", ""), "text: the outermost loop's label")
+	assert.Equal(t, 6.0, length(TextConfig(model.Down), model.Down), "text: no label")
+}
+
 // TestArrange_LogsALengthenedNode pins loop_lengthened (S8, Self-loops),
 // as face_widened logs a widened face: the node the loop room grows, its
 // self-loops, and its length on the flow axis before and after. In text
 // a's one loop grows it from S1's three rows to LoopMinH, five rows; on
-// screen three loops grow it to ten lane gaps. The controls: on screen one
-// loop leaves S1's height, over LoopMinH, and a diamond's loops leave it
-// as S1 sized it.
+// screen three loops grow it to eight lane gaps and two clearances. The
+// controls: on screen one loop leaves S1's height, over LoopMinH, and a
+// diamond's loops leave it as S1 sized it.
 func TestArrange_LogsALengthenedNode(t *testing.T) {
 	lengthened := func(cfg Config, specs ...string) []map[string]any {
 		ctx, buf := layoutdbgtest.Capture()
@@ -496,7 +601,7 @@ func TestArrange_LogsALengthenedNode(t *testing.T) {
 	text := TextConfig(model.Down)
 	assert.Equal(t, 3.0, sized(text), "S1's three rows")
 	assert.Equal(t, want(1, 3, 5), lengthened(text, "a->a"), "text, one loop: LoopMinH")
-	assert.Equal(t, want(3, sized(screen()), 80), lengthened(screen(), "a->a", "a->a", "a->a"), "three loops: ten lane gaps")
+	assert.Equal(t, want(3, sized(screen()), 88), lengthened(screen(), "a->a", "a->a", "a->a"), "three loops: eight lane gaps and two clearances")
 	assert.Empty(t, lengthened(screen(), "a->a"), "the control: one loop, S1's size over LoopMinH")
 	assert.Empty(t, lengthened(screen(), "a:diamond->a", "a->a", "a->a"), "the control: a diamond")
 }

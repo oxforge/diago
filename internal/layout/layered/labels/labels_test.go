@@ -108,6 +108,66 @@ func TestPlace_ASelfLoopsLabelTakesItsMouthLast(t *testing.T) {
 	assert.False(t, got[0].LabelUnresolved)
 }
 
+// TestPlace_ASelfLoopsLabelKeepsOffAStretchItShares pins S10's self-loop
+// labels: a label keeps off every stretch of its loop that another edge's
+// wire runs along, where it would name either. m's loop leaves m's
+// bottom vertex beside m->a, whose stub it shares down to its lane (40 to
+// 64), and enters m's top vertex beside s->m, whose run it shares from its
+// lane (-40 to 0): the label passes both runs and takes the first spot
+// beside its own column at 268, right of it. The control: the same loop
+// alone takes the spot beside its first run, the stub, right of it.
+func TestPlace_ASelfLoopsLabelKeepsOffAStretchItShares(t *testing.T) {
+	loop := []model.Point{{X: 200, Y: 40}, {X: 200, Y: 64}, {X: 268, Y: 64}, {X: 268, Y: -40}, {X: 200, Y: -40}, {X: 200, Y: 0}}
+	nodes := []Rect{{160, 0, 80, 40}, {160, 88, 80, 40}, {160, -140, 80, 40}}
+	label := Edge{ID: "m->m#0", Points: loop, Label: Size{20, 10}, Source: 0, Loop: true}
+	exit := Edge{ID: "m->a#0", Points: []model.Point{{X: 200, Y: 40}, {X: 200, Y: 88}}, Source: 0}
+	entry := Edge{ID: "s->m#0", Points: []model.Point{{X: 200, Y: -100}, {X: 200, Y: 0}}, Source: 2}
+	got := place(t, nodes, []bool{true, false, false}, screen, label, exit, entry)
+	assert.Equal(t, &Rect{274, 12 - 5, 20, 10}, got[0].Label, "beside its own column's middle")
+	assert.False(t, got[0].LabelUnresolved)
+
+	got = place(t, nodes, []bool{true, false, false}, screen, label)
+	assert.Equal(t, &Rect{206, 52 - 5, 20, 10}, got[0].Label, "the control: beside the stub, which no other wire runs on")
+}
+
+// TestPlace_ASelfLoopsLabelFallsBackOnAStretchItShares pins S10's
+// self-loop labels: where every stretch of a loop is one another edge's
+// wire runs along too (a second wire on the loop's very route), the label
+// still takes a clear spot, beside a shared stretch, and is resolved.
+func TestPlace_ASelfLoopsLabelFallsBackOnAStretchItShares(t *testing.T) {
+	loop := []model.Point{{X: 80, Y: 15}, {X: 120, Y: 15}, {X: 120, Y: 45}, {X: 80, Y: 45}}
+	nodes := []Rect{{0, 0, 80, 60}}
+	got := place(t, nodes, nil, screen,
+		Edge{ID: "a->a#0", Points: loop, Label: Size{10, 10}, Source: 0, Loop: true},
+		Edge{ID: "a->a#1", Points: loop, Source: 0, Loop: true})
+	require.NotNil(t, got[0].Label)
+	assert.False(t, got[0].LabelUnresolved)
+}
+
+// TestPlace_ALoopsLabelKeepsOutOfTheLoopNestedInsideIt pins S10's
+// self-loop labels: a loop whose route holds another loop of its node
+// inside the box its points span keeps its label out of that box, where
+// it would name the inner loop or take the room S8 keeps there for that
+// loop's label. a's outer loop runs 58 px out, its inner one 20; a node
+// right of the outer leg blocks the spots outside it. The outer label
+// passes the spot inside its leg, clear but for the box (132), and takes
+// the first spot of the slide, above its first stub; the inner label
+// takes the room beside its own leg, right of it. The control: the outer
+// loop alone takes the spot inside its leg, a lone loop's label lying
+// inside it where nothing else runs.
+func TestPlace_ALoopsLabelKeepsOutOfTheLoopNestedInsideIt(t *testing.T) {
+	nodes := []Rect{{0, 0, 100, 56}, {170, 0, 40, 56}}
+	outer := Edge{ID: "a->a#0", Points: []model.Point{{X: 100, Y: 14}, {X: 158, Y: 14}, {X: 158, Y: 42}, {X: 100, Y: 42}}, Label: Size{20, 10}, Source: 0, Loop: true}
+	inner := Edge{ID: "a->a#1", Points: []model.Point{{X: 100, Y: 22}, {X: 120, Y: 22}, {X: 120, Y: 34}, {X: 100, Y: 34}}, Label: Size{20, 10}, Source: 0, Loop: true}
+	got := place(t, nodes, nil, screen, outer, inner)
+	assert.Equal(t, &Rect{129 - 10, 14 - 6 - 10, 20, 10}, got[0].Label, "the outer label, above its first stub")
+	assert.Equal(t, &Rect{120 + 6, 28 - 5, 20, 10}, got[1].Label, "the inner label, in the room beside its leg")
+	assert.False(t, got[0].LabelUnresolved || got[1].LabelUnresolved)
+
+	got = place(t, nodes, nil, screen, outer)
+	assert.Equal(t, &Rect{158 - 6 - 20, 28 - 5, 20, 10}, got[0].Label, "the control: inside a lone loop's leg")
+}
+
 func TestPlace_ALabelLongerThanItsRunsSlidesPastATurn(t *testing.T) {
 	// a label turned for RIGHT (10 wide and 50 tall in the engine's frame,
 	// S10) on a wire that leaves a down 20, jogs right and enters b 40

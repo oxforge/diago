@@ -12,7 +12,7 @@ import (
 // seed lays the whole graph out as one level, groups ignored, through
 // place (S0 step 3, S9) and returns each node's cross-axis position there.
 func (n *nesting) seed(ctx context.Context) ([]float64, error) {
-	lv, err := level(n.g, n.sizes, n.dir)
+	lv, err := level(n.g, n.sizes, n.cfg, n.dir)
 	if err != nil {
 		return nil, err
 	}

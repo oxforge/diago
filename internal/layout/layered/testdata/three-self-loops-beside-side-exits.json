@@ -1,0 +1,57 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {
+      "id": "m",
+      "label": "m",
+      "shape": "diamond"
+    },
+    {
+      "id": "a",
+      "label": "a"
+    },
+    {
+      "id": "b",
+      "label": "b"
+    },
+    {
+      "id": "c",
+      "label": "c"
+    }
+  ],
+  "edges": [
+    {
+      "from": "m",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "m"
+    },
+    {
+      "from": "m",
+      "to": "a"
+    },
+    {
+      "from": "m",
+      "to": "b"
+    },
+    {
+      "from": "a",
+      "to": "c"
+    },
+    {
+      "from": "b",
+      "to": "c"
+    }
+  ],
+  "ignore": [
+    "duplicate-edge",
+    "unlabeled-branch"
+  ]
+}
