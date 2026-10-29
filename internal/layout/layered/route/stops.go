@@ -44,10 +44,12 @@ func (r *router) pinnedEnd(e, which int) bool {
 // fixedEnd reports whether edge e's end keeps its x (S8): a pinned node's
 // vertex, which never moves, a side column, which keeps Reach outside its
 // side, or an anchored port on a group's face, which meets its terminal
-// inside the group (S9). A stop within Snap that meets such an end moves
-// onto it (buildWires); the end never gives way as a port (deconflict),
-// slides along its face (slides) or attaches at a side face
-// (attachRect).
+// inside the group (S9). The stops snap toward such an end (buildWires):
+// the stop within Snap that meets it moves onto it where that stop may
+// (yields), and where it may not, or where two such ends meet (meetEnds),
+// the end moves only where it may itself, or the jog stays. The end never
+// gives way as a port (deconflict), slides along its face (slides) or
+// attaches at a side face (attachRect).
 func (r *router) fixedEnd(e, which int) bool {
 	return r.pinnedEnd(e, which) || r.attach[e][which] != nil || r.ranks[e][which].Anchored
 }
@@ -126,7 +128,7 @@ func (r *router) buildWires() {
 		}
 		r.wires[e] = wire{start: g.Vertices[chain[0]].Layer, stops: stops}
 		for i := range stops {
-			r.hold(e, i, stops[i])
+			r.claimStop(e, i)
 		}
 	}
 }
@@ -171,11 +173,10 @@ func (r *router) meetEnds(e int, stops []float64) (tailWins, meets bool) {
 	return anchored[ports.Tail].Anchored || (!anchored[ports.Head].Anchored && !r.reversed(e)), true
 }
 
-// hold records that stop i of edge e's wire holds x in its channels: a stop
-// that moves holds only its new x, so the claim it made before is updated
-// in place and the x it left holds nothing for the stops that move after
-// it (S8).
-func (r *router) hold(e, i int, x float64) {
+// claimStop records the x stop i of edge e's wire holds in its channels as
+// the wire is laid (buildWires): a port's, on its node, or a dummy
+// column's (node -1).
+func (r *router) claimStop(e, i int) {
 	w := r.wires[e]
 	node := -1
 	switch i {
@@ -185,10 +186,18 @@ func (r *router) hold(e, i int, x float64) {
 		node = r.end(e, ports.Tail)
 	}
 	for _, c := range w.channels(i) {
+		r.claims[c] = append(r.claims[c], claim{x: w.stops[i], edge: e, stop: i, node: node})
+	}
+}
+
+// hold records that stop i of edge e's wire, moved, holds x in its
+// channels: a stop that moves holds only its new x, so the claim it made
+// as the wire was laid (claimStop) is updated in place and the x it left
+// holds nothing for the stops that move after it (S8).
+func (r *router) hold(e, i int, x float64) {
+	for _, c := range r.wires[e].channels(i) {
 		if k := slices.IndexFunc(r.claims[c], func(cl claim) bool { return cl.edge == e && cl.stop == i }); k >= 0 {
 			r.claims[c][k].x = x
-			continue
 		}
-		r.claims[c] = append(r.claims[c], claim{x: x, edge: e, stop: i, node: node})
 	}
 }
