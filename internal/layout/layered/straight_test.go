@@ -30,19 +30,31 @@ import (
 // testdata/a-wire-out-of-a-nested-group.json the wire from Cache 1, which
 // leaves Rack 1 and Zone 1, runs straight into Primary DB under DOWN and
 // UP, Primary DB's in-port sliding three columns onto Zone 1's port, whose
-// wire inside leaves a group of its own and so has no slide (under RIGHT
-// and LEFT, the control, it runs straight already). Every layout meets the
-// whole contract in the text profile, with no wire end on a corner cell
-// (C8.6).
+// wire inside leaves a group of its own and so has no slide; in
+// testdata/a-wire-into-a-nested-group.json, the mirror, Primary DB's
+// out-port slides two columns onto Zone 1's in-port, and the wire runs
+// straight into Cache 1 (under RIGHT and LEFT, the control, both run
+// straight already); in testdata/a-wire-from-a-nested-group-onto-a-corner.json
+// Shared collector's in-port slides onto its corner cell under Outer's
+// port, and the node grows two cells there, from 20 to 22 columns, so the
+// end lies inside its corners (S8, Room; under RIGHT and LEFT, the control,
+// Outer's port lies off its box and the wire keeps its two bends, the node
+// its 20 columns). Every layout meets the whole contract in the text
+// profile, with no wire end on a corner cell (C8.6).
 func TestLayout_TextTakesTheRouteWithFewerBends(t *testing.T) {
 	cases := []struct {
 		file, edge string
 		bends      map[model.Direction]int
+		node       string                      // a node whose width in columns width pins, if any
+		width      map[model.Direction]float64 // node's width in columns per direction
 	}{
-		{"a-back-edge-off-its-run.json", "fix->push#0", map[model.Direction]int{model.Down: 1, model.Up: 1, model.Right: 1, model.Left: 1}},
-		{"hops-between-groups.json", "fast->c1#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}},
-		{"hops-between-groups.json", "slow->c2#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}},
-		{"a-wire-out-of-a-nested-group.json", "cache->db#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}},
+		{"a-back-edge-off-its-run.json", "fix->push#0", map[model.Direction]int{model.Down: 1, model.Up: 1, model.Right: 1, model.Left: 1}, "", nil},
+		{"hops-between-groups.json", "fast->c1#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"hops-between-groups.json", "slow->c2#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"a-wire-out-of-a-nested-group.json", "cache->db#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"a-wire-into-a-nested-group.json", "db->cache#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"a-wire-from-a-nested-group-onto-a-corner.json", "n->p#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 2, model.Left: 2},
+			"p", map[model.Direction]float64{model.Down: 22, model.Up: 22, model.Right: 20, model.Left: 20}},
 	}
 	for _, tc := range cases {
 		for _, dir := range textDirs {
@@ -55,6 +67,9 @@ func TestLayout_TextTakesTheRouteWithFewerBends(t *testing.T) {
 				e := edge(t, pg, tc.edge)
 				require.GreaterOrEqual(t, len(e.Points), 2)
 				assert.Equal(t, tc.bends[dir], len(e.Points)-2, "bends: %v", e.Points)
+				if tc.node != "" {
+					assert.Equal(t, tc.width[dir], positioned(t, pg, tc.node).Width/model.TextCellW, "%s's width in columns", tc.node)
+				}
 			})
 		}
 	}

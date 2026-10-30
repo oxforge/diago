@@ -911,8 +911,9 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 // its run (wire_straightened on run), slide an anchored port
 // (wire_straightened with a slid end on a Sleep's wire into its Counter)
 // and slide a port onto an anchored one (wire_straightened with a slid
-// tail on Cache 1's wire into Primary DB), then that each layout repeats
-// byte-identically, 50 times, in every direction, in the text profile.
+// tail on Cache 1's wire into Primary DB, and with a slid head on Primary
+// DB's wire into Cache 1), then that each layout repeats byte-identically,
+// 50 times, in every direction, in the text profile.
 func TestLayout_DeterministicTextFaces(t *testing.T) {
 	var graphs []model.Graph
 	for _, file := range []string{
@@ -920,7 +921,8 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		"testdata/a-back-edge-into-an-even-face.json", "testdata/a-node-whose-out-face-fills.json",
 		"testdata/a-back-edge-into-a-node-with-a-loop.json",
 		"testdata/a-back-edge-off-its-run.json", "testdata/hops-between-groups.json",
-		"testdata/a-wire-out-of-a-nested-group.json",
+		"testdata/a-wire-out-of-a-nested-group.json", "testdata/a-wire-into-a-nested-group.json",
+		"testdata/a-wire-from-a-nested-group-onto-a-corner.json",
 	} {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)
@@ -948,6 +950,8 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 					seen["anchored"]++
 				case d == "wire_straightened" && entry["edge"] == "cache->db#0" && entry["tail"] == "slid":
 					seen["onto anchored"]++
+				case d == "wire_straightened" && entry["edge"] == "db->cache#0" && entry["head"] == "slid":
+					seen["onto anchored in-port"]++
 				}
 			}
 			first := runLayout(t, g, TextConfig(dir))
@@ -956,7 +960,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []string{"grew", "face_roomed", "run", "anchored", "onto anchored"} {
+	for _, k := range []string{"grew", "face_roomed", "run", "anchored", "onto anchored", "onto anchored in-port"} {
 		require.Positive(t, seen[k], "the examples must log %s", k)
 	}
 }

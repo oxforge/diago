@@ -23,7 +23,7 @@ import (
 // other end slides there however far: an anchored port within its
 // anchor's slide, a port on a cell inside its box's corners, and failing
 // both, onto its face's corner cell where its node may grow there
-// (ontoRun); and a wire with dummies runs straight on its run where its
+// (ontoCorner); and a wire with dummies runs straight on its run where its
 // port slides there (portOffRun). Each runs straight through unify.
 // Otherwise, walking up from the in-port, each dummy stop moves onto the
 // stop below it when that is within Span and free (walkUp). Each wire
@@ -42,14 +42,14 @@ func (r *router) straighten(ctx context.Context) {
 		if column, ok := r.backColumn(e); ok && r.straightOn(ctx, e, w, column, "column", farColumn) {
 			continue
 		}
-		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", withinSpan) || r.straightOn(ctx, e, w, stops[0], "out_port", withinSpan)) {
+		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", onFace) || r.straightOn(ctx, e, w, stops[0], "out_port", onFace)) {
 			continue
 		}
-		if r.anchoredHop(e, w) && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", withinSpan) || r.straightOn(ctx, e, w, stops[0], "out_port", withinSpan) ||
-			r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", ontoRun) || r.straightOn(ctx, e, w, stops[0], "out_port", ontoRun)) {
+		if r.anchoredHop(e, w) && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", onFace) || r.straightOn(ctx, e, w, stops[0], "out_port", onFace) ||
+			r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", ontoCorner) || r.straightOn(ctx, e, w, stops[0], "out_port", ontoCorner)) {
 			continue
 		}
-		if run, ok := r.portOffRun(e, w); ok && r.straightOn(ctx, e, w, run, "run", ontoRun) {
+		if run, ok := r.portOffRun(e, w); ok && r.straightOn(ctx, e, w, run, "run", ontoCorner) {
 			continue
 		}
 		if walked, joined := r.walkUp(ctx, e, w); walked > 0 {
@@ -63,14 +63,16 @@ func (r *router) straighten(ctx context.Context) {
 	}
 }
 
-// reach is how far from the x a wire runs straight on its stops may lie
-// (straighten, S8 Stops).
+// reach is where the stops of a wire that runs straight on an x may move
+// to get there (straighten, S8 Stops); how far they may lie from it is the
+// caller's: within Span, or however far for a back edge's column, a run and
+// a one-hop wire at a group's port.
 type reach int
 
 const (
-	withinSpan reach = iota // no wider than Span: a port slides on a cell inside its box's corners
-	farColumn               // a back edge's pinned column, however far: a dummy stop only where its row stays clear (dummyRoom)
-	ontoRun                 // text: its run's x, however far: the port slides onto it, onto its face's corner cell where its node may grow there (grows)
+	onFace     reach = iota // a port slides on a cell inside its box's corners, an anchored one within its anchor's slide
+	farColumn               // a back edge's pinned column: a dummy stop only where its row stays clear (dummyRoom)
+	ontoCorner              // text: as onFace, or a port onto its face's corner cell where its node may grow there (grows): onto its run, or onto the other end's x of a one-hop wire at a group's port
 )
 
 // anchoredHop reports, in the text profile, whether edge e's wire w is one
@@ -157,16 +159,17 @@ func (r *router) straightOn(ctx context.Context, e int, w wire, target float64, 
 // there (straighten), and reports whether it did and how each end got
 // there: slid (a port along its face), shifted (a side column), snapped (a
 // port within Snap) or stayed (on target already). Each end moves as
-// endMoves allows, onto its face's corner cell too for its run (ontoRun),
-// and each dummy stop farther than Snap from target when it is free to;
-// for a back edge's column (farColumn), where target may lie beyond Span,
-// a dummy stop only where its row stays clear at target too (dummyRoom).
+// endMoves allows, onto its face's corner cell too where how allows it
+// (ontoCorner), and each dummy stop farther than Snap from target when it
+// is free to; for a back edge's column (farColumn), where target may lie
+// beyond Span, a dummy stop only where its row stays clear at target too
+// (dummyRoom).
 func (r *router) unify(e int, w wire, target float64, how reach) ([2]string, bool) {
 	stops, last := w.stops, len(w.stops)-1
 	var moved [2]bool
 	var ends [2]string
 	for which, i := range [2]int{0, last} {
-		moves, ok := r.endMoves(e, w, which, i, target, how == ontoRun)
+		moves, ok := r.endMoves(e, w, which, i, target, how == ontoCorner)
 		if !ok {
 			return ends, false
 		}
@@ -309,7 +312,9 @@ func (r *router) slides(w wire, e, i, which int, x float64) bool {
 // slidesOnto is slides, and where corner holds, in the text profile, onto
 // its face's corner cell too, however wide the face, the middle nine
 // tenths no bound to it, where the node may grow there for room where it
-// stands (grows; S8, Stops and Room): a port onto its wire's run.
+// stands (grows; S8, Stops and Room): a port onto its wire's run, or onto
+// the other end's x of a one-hop wire at a group's port (anchoredHop).
+// Neither bounds how far the port slides: the caller does.
 func (r *router) slidesOnto(w wire, e, i, which int, x float64, corner bool) bool {
 	v := r.end(e, which)
 	if a := r.g.Level.End(e, which, r.g.Reversed); a.On && a.Slide != [2]float64{} {
