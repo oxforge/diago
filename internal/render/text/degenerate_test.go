@@ -30,17 +30,21 @@ func degRows(r text.Result) []string {
 	return lines
 }
 
-// degAcross renders a wire from a's right face to b's left face, b at
-// column bCol, and returns the rows of the art.
-func degAcross(t *testing.T, bCol int, dir model.EdgeDirection) ([]string, error) {
-	t.Helper()
-	pg := &model.PositionedGraph{
+// degAcrossGraph is a wire from a's right face to b's left face, b at
+// column bCol.
+func degAcrossGraph(bCol int, dir model.EdgeDirection) *model.PositionedGraph {
+	return &model.PositionedGraph{
 		Nodes: []model.PositionedNode{degBox("a", 0, 0, 7, 3), degBox("b", bCol, 0, 7, 3)},
 		Edges: []model.PositionedEdge{{ID: "a->b#0", From: "a", To: "b", Direction: dir, Style: model.EdgeSolid,
 			Points: []model.Point{{X: 56, Y: 24}, {X: float64(bCol * 8), Y: 24}}}},
 		Width: float64(bCol*8 + 56), Height: 48,
 	}
-	r, err := text.Render(pg)
+}
+
+// degAcross renders degAcrossGraph and returns the rows of the art.
+func degAcross(t *testing.T, bCol int, dir model.EdgeDirection) ([]string, error) {
+	t.Helper()
+	r, err := text.Render(degAcrossGraph(bCol, dir))
 	if err != nil {
 		return nil, err
 	}
@@ -94,9 +98,37 @@ func TestRender_ADegenerateWireMeetsItsBox(t *testing.T) {
 	})
 }
 
+// TestRender_AWireThatCannotBeDrawnIsReported: a wire that collapses to
+// one cell the renderer cannot draw it in is an error naming the edge,
+// never a wire left out: two heads in the one cell of a one-column gap,
+// an adorned relation's end there, and a wire between a bottom and a top
+// face with no row between them, which collapses to one cell with no side
+// gap to hold it.
 func TestRender_AWireThatCannotBeDrawnIsReported(t *testing.T) {
-	// Two heads in one cell cannot be drawn: the error names the edge.
-	_, err := degAcross(t, 8, model.EdgeBoth)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "a->b")
+	t.Run("two heads in one cell", func(t *testing.T) {
+		_, err := degAcross(t, 8, model.EdgeBoth)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "a->b collapses to one cell")
+	})
+	t.Run("an adorned relation's end in one cell", func(t *testing.T) {
+		pg := degAcrossGraph(8, model.EdgeNone)
+		pg.Edges[0].Relation = model.RelationComposition
+		_, err := text.Render(pg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "a->b collapses to one cell")
+		pg.Edges[0].Relation = model.RelationAssociation
+		_, err = text.Render(pg)
+		require.NoError(t, err, "an association has no adornment: its run fits the cell")
+	})
+	t.Run("no row between a bottom and a top face", func(t *testing.T) {
+		pg := &model.PositionedGraph{
+			Nodes: []model.PositionedNode{degBox("a", 0, 0, 7, 3), degBox("b", 0, 3, 7, 3)},
+			Edges: []model.PositionedEdge{{ID: "a->b#0", From: "a", To: "b", Direction: model.EdgeForward, Style: model.EdgeSolid,
+				Points: []model.Point{{X: 28, Y: 48}, {X: 28, Y: 48}}}},
+			Width: 56, Height: 96,
+		}
+		_, err := text.Render(pg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "a->b collapses to one cell")
+	})
 }

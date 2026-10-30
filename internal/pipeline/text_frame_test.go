@@ -23,23 +23,32 @@ import (
 // above (edge -> app under DOWN) and from below (sessions -> orders), the
 // two trading sides under UP, and under RIGHT and LEFT, where no wire
 // crosses a top or bottom side but a flat edge, through the left and
-// right sides. The titled top side is the control.
+// right sides. testdata/group-entries-nested.json nests core in cloud,
+// so that both wires cross cloud's frame and then core's, a junction on
+// each. The titled top side is the control.
 func TestRender_AnArrowheadEnteringAGroupFromBelowTouchesItsNode(t *testing.T) {
-	for _, dir := range []string{"DOWN", "UP", "RIGHT", "LEFT"} {
-		t.Run(dir, func(t *testing.T) {
-			pg, at := textArt(t, inDirection(t, example(t, "group-entries.json"), dir))
-			crossed := map[string]int{}
-			for _, s := range checkGroupEntries(t, pg, at) {
-				crossed[s]++
-			}
-			sides := [2]string{"bottom", "top"}
-			if dir == "RIGHT" || dir == "LEFT" {
-				sides = [2]string{"left", "right"}
-			}
-			for _, s := range sides {
-				assert.Positive(t, crossed[s], "an arrowhead enters the group through its %s side: %v", s, crossed)
-			}
-		})
+	for _, ex := range []struct {
+		file   string
+		groups []string
+	}{{"group-entries.json", []string{"core"}}, {"group-entries-nested.json", []string{"core", "cloud"}}} {
+		for _, dir := range []string{"DOWN", "UP", "RIGHT", "LEFT"} {
+			t.Run(ex.file+"/"+dir, func(t *testing.T) {
+				pg, at := textArt(t, inDirection(t, example(t, ex.file), dir))
+				crossed := map[string]int{}
+				for _, s := range checkGroupEntries(t, pg, at) {
+					crossed[s]++
+				}
+				sides := [2]string{"bottom", "top"}
+				if dir == "RIGHT" || dir == "LEFT" {
+					sides = [2]string{"left", "right"}
+				}
+				for _, g := range ex.groups {
+					for _, s := range sides {
+						assert.Positive(t, crossed[g+" "+s], "an arrowhead enters group %s through its %s side: %v", g, s, crossed)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -80,7 +89,8 @@ func textArt(t *testing.T, raw []byte) (*model.PositionedGraph, func(c, r int) r
 // checkGroupEntries checks every edge whose last segment crosses a side
 // of a group holding its target: its arrowhead is drawn on the cell next
 // to the target's border, and the frame holds a junction where the wire
-// crosses it. It returns the side each such edge crossed.
+// crosses it. It returns the group and the side each such edge crossed,
+// as "<group> <side>", one per frame it crosses.
 func checkGroupEntries(t *testing.T, pg *model.PositionedGraph, at func(c, r int) rune) []string {
 	t.Helper()
 	col := func(x float64) int { return int(math.Floor(x / model.TextCellW)) }
@@ -115,7 +125,7 @@ func checkGroupEntries(t *testing.T, pg *model.PositionedGraph, at func(c, r int
 			}
 			assert.Equal(t, string(head), string(at(headAt[0], headAt[1])), "%s through %s's %s side: the arrowhead at (%d, %d), next to %s's border", e.ID, g.ID, side, headAt[0], headAt[1], e.To)
 			assert.Equal(t, "┼", string(at(frameAt[0], frameAt[1])), "%s through %s's %s side: the frame's junction at (%d, %d)", e.ID, g.ID, side, frameAt[0], frameAt[1])
-			sides = append(sides, side)
+			sides = append(sides, g.ID+" "+side)
 		}
 	}
 	return sides
