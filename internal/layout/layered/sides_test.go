@@ -793,6 +793,51 @@ func TestLayout_ACycleReleaseOnScreenCrossesOnceLess(t *testing.T) {
 	}
 }
 
+// TestLayout_ACycleReleaseKeepsTheContractsCount pins S8's lanes on the
+// finished layout, on screen, in every direction: a cycle's release takes
+// another unit of its tier only where the contract counts no more pairs of
+// verticals on one track or under the track gap, wire by wire. The cases
+// are random grouped graphs of many wires converging on diamonds and
+// circles, minimal for their defect: a cycle whose other unit, a rail of
+// two wires into n9, would cross fewer runs but run n0->n1#0's column
+// 2.40 px beside the rail's column, a pair for each wire (DOWN and UP);
+// and one whose other unit would cross fewer runs but run n7->n10#0's
+// column 4.47 px beside n10->n12#0's, where the first pick's pair lies
+// within the contract's tolerance of the track gap (RIGHT and LEFT). With
+// the first picks, no two edges run on one track or under the track gap
+// (C9).
+func TestLayout_ACycleReleaseKeepsTheContractsCount(t *testing.T) {
+	cases := []struct {
+		name   string
+		specs  []string
+		groups []model.Group
+	}{
+		{"a rail beside a column", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3:circle", "n4:circle", "n6:diamond", "n8", "n9:circle", "n10:diamond",
+			"n0->n10", "n0->n1", "n1->n4", "n1->n8", "n2->n9", "n6->n9", "n1->n2", "n1->n2", "n1->n3", "n9->n10", "n9->n10"},
+			[]model.Group{{ID: "g0", Label: "G0", Contains: []string{"n1", "n9"}}, {ID: "g1", Label: "G1", Contains: []string{"n2", "n6", "n10"}}}},
+		{"a pair under the track gap", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4:diamond", "n5:diamond", "n6:diamond", "n7:circle",
+			"n8", "n9:diamond", "n10:diamond", "n11", "n12:circle",
+			"n1->n5", "n1->n12", "n2->n3", "n2->n3", "n3->n7", "n3->n5", "n4->n11", "n4->n12", "n5->n6", "n5->n7", "n6->n7", "n6->n12",
+			"n7->n10", "n8->n9", "n8->n10", "n10->n11", "n10->n12", "n11->n12", "n0->n1", "n0->n2", "n2->n4", "n3->n4", "n7->n9", "n9->n10", "n6->n12"},
+			[]model.Group{{ID: "g0", Label: "G0", Contains: []string{"n1", "n5", "n9"}}, {ID: "g1", Label: "G1", Contains: []string{"n2", "n6", "n10"}}}},
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				g := grouped(graph(t, nil, c.specs...), c.groups...)
+				g.Direction = dir
+				pg, err := Layout(context.Background(), g, screen(), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+					if strings.HasPrefix(v.Rule, "C9") {
+						t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestLayout_TwoCyclesKeepTheirVerticalsApart pins S8's ports end to end:
 // diamond n0 forms a two-cycle one hop apart with each of diamonds n1 and
 // n2 (the random probe's seed 145). The back edges' side columns land

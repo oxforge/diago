@@ -288,6 +288,66 @@ func TestPack_ACycleReleaseThatAcceptsACrossingKeepsItsFirstPick(t *testing.T) {
 	assert.Equal(t, []int{1, 0, 1, 1, 2, 4, 3}, lanes, "edge 1 (a column from the vertex, a unit of its own), the rail, edge 4, edge 6, edge 5 from the top")
 }
 
+// TestPack_ACycleReleaseKeepsTheFirstPickWhereTheContractCountsMore pins
+// S8's lanes: a cycle's trial counts its pairs of verticals as the
+// contract does, on one track within its 1 px tolerance (C9.1) and under
+// the track gap less it (C9.2), wire by wire. Each case is a channel of
+// random grouped graphs of many wires converging on diamonds and circles
+// (seeds 356 and 729 under RIGHT, 174 under DOWN), remade small: three
+// screen units whose side-by-side constraints form a cycle, the first pick
+// a, the first in edge order, and another unit of its tier crossing fewer
+// runs. Released, a runs its pair 7.19 px apart, which the tolerance
+// accepts against the 8 px track gap, where b would run c's column from
+// above 4.82 px from its own column down (C9.2); a runs its pair 7.34 px
+// apart where b would put a's column from above 0.70 px from its own
+// column down, outside Snap but on one track (C9.1); a runs one pair
+// 3.02 px apart where the rail would run a's column from above 2.58 px
+// from its own column down, a vertical of each of its two wires, two
+// pairs. The first picks stand. The control: the probe's four-cycle,
+// whose other unit leaves fewer pairs as the contract counts them too.
+func TestPack_ACycleReleaseKeepsTheFirstPickWhereTheContractCountsMore(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		o    Options
+		jogs []jog
+		want []int
+		desc string
+	}{
+		{"a pair under the track gap", screen, []jog{
+			{edge: 0, from: 210.42, to: 195.23, toRail: -1, fromRail: -1, head: 1}, // a
+			{edge: 1, from: 202.42, to: 152.59, toRail: -1, fromRail: -1, head: 2}, // b
+			{edge: 2, from: 147.77, to: 211.23, toRail: -1, fromRail: -1, head: 2}, // c
+		}, []int{0, 2, 1}, "a, c, b from the top; b released would put b, a, c"},
+		{"a pair on one track", screen, []jog{
+			{edge: 0, from: 257.85, to: 313.19, toRail: -1, fromRail: -1, head: 5},  // a
+			{edge: 1, from: 369.85, to: 258.55, toRail: -1, fromRail: -1, head: 16}, // b
+			{edge: 2, from: 305.85, to: 375.83, toRail: -1, fromRail: -1, head: 19}, // c
+		}, []int{0, 1, 2}, "a, b, c from the top; b released would put b, c, a"},
+		{"a rail's column, a vertical of each wire", screen, []jog{
+			{edge: 0, from: 171.18, to: 25.76, toRail: -1, fromRail: -1, head: 3}, // a
+			{edge: 1, from: 107.18, to: 173.76, toRail: 2, fromRail: -1, head: 6}, // the rail
+			{edge: 2, from: 123.18, to: 173.76, toRail: 2, fromRail: -1, head: 9},
+			{edge: 3, from: 28.78, to: 105.76, toRail: -1, fromRail: -1, head: 12}, // d
+		}, []int{0, 1, 1, 2}, "a, the rail, d from the top; the rail released would put the rail, d, a"},
+		{"the control", text, []jog{
+			{edge: 0, from: 52.5, to: 73.5, toRail: -1, fromRail: -1, head: -1},
+			{edge: 1, from: 70.5, to: 67.5, toRail: -1, fromRail: -1, head: -1},
+			{edge: 2, from: 73.5, to: 69.5, toRail: -1, fromRail: -1, head: -1},
+			{edge: 3, from: 68.5, to: 53.5, toRail: -1, fromRail: -1, head: -1},
+		}, []int{3, 1, 2, 0}, "the last unit released instead of the first pick"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &router{o: tc.o, lanes: laneMap{}}
+			r.pack(context.Background(), 0, tc.jogs, nil, nil)
+			var lanes []int
+			for _, j := range tc.jogs {
+				lanes = append(lanes, r.lanes[[2]int{j.edge, 0}])
+			}
+			assert.Equal(t, tc.want, lanes, tc.desc)
+		})
+	}
+}
+
 // TestPack_LogsTheUnitACycleReleases pins S8's lane_cycle_released
 // record: the channel, the edges of the unit a cycle of constraints
 // releases (released), the edges of the units it was still to sit below

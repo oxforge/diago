@@ -9,6 +9,7 @@ import (
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layoutdbg"
+	"github.com/oxforge/diago/internal/model"
 )
 
 // jog is a wire's horizontal run in one channel, from the column it
@@ -34,15 +35,17 @@ type loopJog struct {
 
 // unit is what one lane holds: a jog, the jogs of one rail (several wires
 // into one in-vertex, or out of one bottom vertex, drawn as one run), or a
-// self-loop's run.
+// self-loop's run. Its verticals are listed wire by wire: a rail's shared
+// column once for each of its wires.
 type unit struct {
 	members []int // jogs, by index
 	loop    int   // the loopJog's index, or -1
 	low     bool  // the loop's run below its node, from its out-vertex
 	lo, hi  float64
-	entries []float64 // columns of the verticals that reach the lane from above
-	exits   []float64 // columns of the verticals that leave the lane downward
-	diverge int       // a lone first jog's chain head, for the diverging exemption; else -1
+	runs    [][2]float64 // each wire's run in the lane, from its lower x to its higher
+	entries []float64    // columns of the verticals that reach the lane from above
+	exits   []float64    // columns of the verticals that leave the lane downward
+	diverge int          // a lone first jog's chain head, for the diverging exemption; else -1
 	dir     float64
 	lane    int
 	key     int // the lowest edge among its members, for a deterministic order
@@ -532,17 +535,17 @@ type released struct {
 
 // stackOrder sorts units topologically by their constraints (S8, Lanes):
 // each time the first unit left that no unit left must sit above and no
-// other such unit is preferred above (prefs), or the first such unit
-// where each has one, and
-// where a cycle leaves none, the unit release picks, an unavoidable
-// crossing. Where that release accepts two verticals side by side or on
-// one column, every other unit of its tier with as few constraints left is
-// tried too (tryRelease), and released instead where the channel then runs
-// no more verticals on one column, side by side or across another unit's
-// run than with release's pick, and fewer of one kind (verticals): the
-// fewest on one column, then side by side, then crossing, then the first.
-// A release that accepts a crossing keeps its pick. It returns the order
-// and the units the cycles released.
+// other such unit is preferred above (prefs), or the first such unit where
+// each has one, and where a cycle leaves none, the unit release picks, an
+// unavoidable crossing. Where that release accepts two verticals side by
+// side or on one column, every other unit of its tier with as few
+// constraints left is tried too (tryRelease), and released instead where
+// the channel then runs no more pairs of verticals on one track or under
+// the track gap, as the contract counts them, nor verticals across a run,
+// than with release's pick (verticals.noMore), and fewer by the engine's
+// measure (verticals.fewer): the fewest on one column, then side by side,
+// then crossing, then the first. A release that accepts a crossing keeps
+// its pick. It returns the order and the units the cycles released.
 func (r *router) stackOrder(units []unit, above, beside, column [][]int, prefs []preference) (topo []int, rels []released) {
 	s := newSortState(units, above, prefs)
 	var scratch []unit
@@ -690,16 +693,20 @@ func (r *router) tryRelease(units []unit, above, beside, column [][]int, st *sor
 }
 
 // verticals counts, between two of a channel's units one above the other,
-// the verticals of the lower that reach its lane within Snap of one that
-// leaves the upper's lane downward, on one column (meets), or within
-// InLaneGap, side by side (beside), and the verticals of either that pass
-// the other's run, each a crossing (crosses). A rail's verticals count one
-// by one.
-type verticals struct{ column, beside, crossing int }
+// the pairs of a vertical of the lower that reaches its lane from above
+// and one that leaves the upper's lane downward: as the engine measures
+// them, within Snap, on one column (meets), or within InLaneGap, side by
+// side (beside); and as the contract does, within its track tolerance
+// (tolerance), on one track, a shared run (C9.1: track), or under the
+// track gap less it (C9.2: gap). It counts too the verticals of either that
+// pass the other's runs, each a crossing (crossings). All are counted wire
+// by wire.
+type verticals struct{ column, beside, crossing, track, gap int }
 
-// noMore reports whether v counts no more of each kind than w.
+// noMore reports whether v counts no more pairs than w as the contract
+// counts them, on one track or under the track gap, and no more crossings.
 func (v verticals) noMore(w verticals) bool {
-	return v.column <= w.column && v.beside <= w.beside && v.crossing <= w.crossing
+	return v.track <= w.track && v.gap <= w.gap && v.crossing <= w.crossing
 }
 
 // fewer reports whether v comes before w: fewer on one column, then side
@@ -715,7 +722,7 @@ func (r *router) countVerticals(units []unit, topo []int, above [][]int, scratch
 	us := scratch[:len(units)]
 	copy(us, units)
 	r.assign(us, topo, above, nil)
-	inside := func(x float64, u unit) bool { return x > u.lo+r.o.Snap && x < u.hi-r.o.Snap }
+	tol := r.tolerance()
 	var n verticals
 	for _, up := range us {
 		for _, down := range us {
@@ -724,25 +731,40 @@ func (r *router) countVerticals(units []unit, topo []int, above [][]int, scratch
 			}
 			for _, x := range down.entries {
 				for _, y := range up.exits {
-					switch d := math.Abs(x - y); {
+					d := math.Abs(x - y)
+					switch {
 					case d <= r.o.Snap:
 						n.column++
 					case d < r.o.InLaneGap:
 						n.beside++
 					}
-				}
-				if inside(x, up) {
-					n.crossing++
-				}
-			}
-			for _, y := range up.exits {
-				if inside(y, down) {
-					n.crossing++
+					switch {
+					case d <= tol+noise:
+						n.track++
+					case d < r.o.InLaneGap-tol-noise:
+						n.gap++
+					}
 				}
 			}
+			n.crossing += r.crossings(up, down)
 		}
 	}
 	return n
+}
+
+// tolerance is the output contract's track tolerance (C9: 1 px) in the
+// engine's cross-axis units: a px on screen, and in the text profile an
+// eighth of a column under DOWN and UP, a sixteenth of a row under RIGHT
+// and LEFT. Within it two verticals lie on one track; under InLaneGap
+// less it, the track gap, they run side by side (C9.2).
+func (r *router) tolerance() float64 {
+	switch {
+	case !r.o.Text:
+		return 1
+	case r.o.Dir == model.Right || r.o.Dir == model.Left:
+		return 1 / model.TextCellH
+	}
+	return 1 / model.TextCellW
 }
 
 // tier is the units release would pick among for what it accepts: those no
@@ -920,7 +942,7 @@ func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 		for _, m := range ms {
 			en = append(en, jogs[m].from)
 		}
-		return en, []float64{jogs[ms[0]].to}
+		return en, slices.Repeat([]float64{jogs[ms[0]].to}, len(ms))
 	}
 	rail(func(j jog) int {
 		if near(j) {
@@ -940,7 +962,7 @@ func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 			for _, m := range ms {
 				ex = append(ex, jogs[m].to)
 			}
-			return []float64{jogs[ms[0]].from}, ex
+			return slices.Repeat([]float64{jogs[ms[0]].from}, len(ms)), ex
 		})
 	for i, j := range jogs {
 		if claimed[i] {
@@ -957,6 +979,7 @@ func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 		lj := r.loopAt[li]
 		cx := r.x[lj.node]
 		u := unit{loop: li, lo: math.Min(cx, lj.sx), hi: math.Max(cx, lj.sx), diverge: -1, lane: -1, key: lj.edge}
+		u.runs = [][2]float64{{u.lo, u.hi}}
 		if up {
 			u.entries = []float64{lj.sx, cx}
 		} else {
@@ -967,8 +990,9 @@ func (r *router) units(jogs []jog, loops, lows []int, up bool) []unit {
 	for _, li := range lows {
 		lj := r.loopAt[li]
 		cx := r.x[lj.node]
+		lo, hi := math.Min(cx, lj.sx), math.Max(cx, lj.sx)
 		units = append(units, unit{
-			loop: li, low: true, lo: math.Min(cx, lj.sx), hi: math.Max(cx, lj.sx),
+			loop: li, low: true, lo: lo, hi: hi, runs: [][2]float64{{lo, hi}},
 			entries: []float64{cx, lj.sx}, diverge: -1, lane: -1, key: lj.edge,
 		})
 	}
@@ -1036,8 +1060,9 @@ func (r *router) unitOf(jogs []jog, members []int, entries, exits []float64) uni
 	u := unit{members: members, loop: -1, entries: entries, exits: exits, diverge: -1, lane: -1, key: jogs[members[0]].edge}
 	u.lo, u.hi = math.Inf(1), math.Inf(-1)
 	for _, m := range members {
-		u.lo = math.Min(u.lo, math.Min(jogs[m].from, jogs[m].to))
-		u.hi = math.Max(u.hi, math.Max(jogs[m].from, jogs[m].to))
+		lo, hi := math.Min(jogs[m].from, jogs[m].to), math.Max(jogs[m].from, jogs[m].to)
+		u.runs = append(u.runs, [2]float64{lo, hi})
+		u.lo, u.hi = math.Min(u.lo, lo), math.Max(u.hi, hi)
 		u.key = min(u.key, jogs[m].edge)
 	}
 	return u
@@ -1083,6 +1108,30 @@ func (r *router) meets(a, b unit) bool {
 		}
 	}
 	return false
+}
+
+// crossings counts, with unit a sitting above unit b, the verticals of b
+// that reach its lane from above across a run of a and those of a that
+// leave its lane downward across a run of b, wire by wire: a vertical
+// across a rail's run crosses each of its wires whose own run spans it.
+func (r *router) crossings(a, b unit) int {
+	across := func(x float64, u unit) int {
+		n := 0
+		for _, run := range u.runs {
+			if x > run[0]+r.o.Snap && x < run[1]-r.o.Snap {
+				n++
+			}
+		}
+		return n
+	}
+	n := 0
+	for _, x := range b.entries {
+		n += across(x, a)
+	}
+	for _, y := range a.exits {
+		n += across(y, b)
+	}
+	return n
 }
 
 // crosses reports whether unit a sitting above unit b makes their wires
