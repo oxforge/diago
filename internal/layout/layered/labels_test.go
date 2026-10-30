@@ -8,6 +8,7 @@ import (
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
@@ -465,6 +466,81 @@ func TestLayout_AMultiLineLabelSidewaysReadsHorizontally(t *testing.T) {
 			e = edge(t, layText(t, g), "write")
 			require.NotNil(t, e.LabelPos)
 			assert.Equal(t, [2]float64{5 * cellW, 2 * cellH}, [2]float64{e.LabelWidth, e.LabelHeight}, "five columns across, two rows down")
+		})
+	}
+}
+
+// acrossFrames lists the groups whose frame e's label box crosses: the
+// box overlaps the group's box without lying inside it.
+func acrossFrames(e model.PositionedEdge, groups []model.PositionedGroup) []string {
+	if e.LabelPos == nil {
+		return nil
+	}
+	x0, y0 := e.LabelPos.X-e.LabelWidth/2, e.LabelPos.Y-e.LabelHeight/2
+	x1, y1 := x0+e.LabelWidth, y0+e.LabelHeight
+	var out []string
+	for _, g := range groups {
+		overlaps := min(x1, g.X+g.Width)-max(x0, g.X) > noise && min(y1, g.Y+g.Height)-max(y0, g.Y) > noise
+		inside := x0 >= g.X-noise && x1 <= g.X+g.Width+noise && y0 >= g.Y-noise && y1 <= g.Y+g.Height+noise
+		if overlaps && !inside {
+			out = append(out, g.ID)
+		}
+	}
+	return out
+}
+
+// TestLayout_AScreenLabelKeepsOffFramesWhenItCan: on screen a spot clear
+// but for a group's frame wins only when no spot of its ring is clear, as
+// in the text profile, and every frame counts, those the label's own wire
+// crosses too (S10). In the example HTTPS's wire enters the Order services
+// frame and the wires labelled "write\norder row" and
+// "publish\nOrderPlaced", two lines each, leave it; beside the middles of
+// their runs all three would cross the frame. Under DOWN and UP their
+// rings hold clear spots, and no label crosses it. Under RIGHT and LEFT a
+// label's length lies along a run between two layers: where every spot
+// of its ring crosses the frame, the first of them wins, recorded as
+// label_on_border, rather than a spot farther out or the least overlap.
+// So in every direction no label is unresolved, and a label crosses a
+// frame only where label_on_border records it. The control: the text
+// profile under DOWN and UP, where no label crosses the frame.
+func TestLayout_AScreenLabelKeepsOffFramesWhenItCan(t *testing.T) {
+	raw, err := os.ReadFile("testdata/labels-beside-a-group-frame.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g.Direction = dir
+			ctx, log := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, *g, screen(), nil)
+			require.NoError(t, err)
+			for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(*g)}) {
+				t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+			}
+			onBorder := map[string]bool{}
+			for _, r := range layoutdbgtest.Records(t, log) {
+				if r["decision"] == "label_on_border" && r["what"] == "label" {
+					onBorder[r["edge"].(string)] = true
+				}
+			}
+			upright := dir == model.Down || dir == model.Up
+			for _, e := range pg.Edges {
+				require.NotNil(t, e.LabelPos, e.ID)
+				assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
+				across := acrossFrames(e, pg.Groups)
+				if upright {
+					assert.Empty(t, across, "%s crosses a frame", e.ID)
+				}
+				if len(across) > 0 {
+					assert.True(t, onBorder[e.ID], "%s crosses %v though its ring holds a clear spot", e.ID, across)
+				}
+			}
+			if upright {
+				tp := layText(t, *g)
+				for _, e := range tp.Edges {
+					assert.Empty(t, acrossFrames(e, tp.Groups), "text: %s crosses a frame", e.ID)
+				}
+			}
 		})
 	}
 }

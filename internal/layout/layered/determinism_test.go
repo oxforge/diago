@@ -700,7 +700,8 @@ func run(t *testing.T, g model.Graph, cfg Config) string {
 // group (a bundle on its anchors, S8), wires into a group whose node's
 // ports slide onto their terminals (S8), a group stretched in its row
 // (S4), a title off its left slot (S10), an edgeless node riding with its
-// row (S3, S7), and both profiles.
+// row (S3, S7), labels kept off a frame or across it at their ring's end
+// (S10), and both profiles.
 func TestLayout_DeterministicGroups(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -750,6 +751,23 @@ func TestLayout_DeterministicGroups(t *testing.T) {
 			first := runLayout(t, g, TextConfig(dir))
 			for range 49 {
 				require.Equal(t, first, runLayout(t, g, TextConfig(dir)))
+			}
+		})
+	}
+	// labels beside a frame on screen: under DOWN a clear spot of the ring
+	// wins over the first, across the frame; under RIGHT the first spot
+	// across the frame wins its ring's end (S10)
+	raw, err := os.ReadFile("testdata/labels-beside-a-group-frame.json")
+	require.NoError(t, err)
+	framed, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		t.Run("labels beside a frame "+dir.String(), func(t *testing.T) {
+			g := *framed
+			g.Direction = dir
+			first := runLayout(t, g, screen())
+			for range 49 {
+				require.Equal(t, first, runLayout(t, g, screen()))
 			}
 		})
 	}

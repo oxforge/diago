@@ -83,17 +83,6 @@ func (p *placer) ink(s Rect) float64 {
 	return c
 }
 
-// border is how many cells of the group frames' sides that cross its row
-// spot s covers in the text profile, zero on screen: a spot clear but for
-// them is taken only when no spot of its ring is clear outright (S10).
-func (p *placer) border(s Rect) float64 {
-	c := 0.0
-	for _, r := range p.cross {
-		c += area(s, r)
-	}
-	return c
-}
-
 // away is how much of spot s, with the blank before and after it along its
 // row, lies outside the frame of edge e's home group in the text profile:
 // zero when the box and its blanks lie inside the frame, when e has no
