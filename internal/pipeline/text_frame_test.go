@@ -27,7 +27,7 @@ import (
 func TestRender_AnArrowheadEnteringAGroupFromBelowTouchesItsNode(t *testing.T) {
 	for _, dir := range []string{"DOWN", "UP", "RIGHT", "LEFT"} {
 		t.Run(dir, func(t *testing.T) {
-			pg, at := textArt(t, withDirection(t, example(t, "group-entries.json"), dir))
+			pg, at := textArt(t, inDirection(t, example(t, "group-entries.json"), dir))
 			crossed := map[string]int{}
 			for _, s := range checkGroupEntries(t, pg, at) {
 				crossed[s]++
@@ -43,8 +43,8 @@ func TestRender_AnArrowheadEnteringAGroupFromBelowTouchesItsNode(t *testing.T) {
 	}
 }
 
-// withDirection is the spec raw with its direction replaced.
-func withDirection(t *testing.T, raw []byte, dir string) []byte {
+// inDirection is the spec raw with its direction replaced.
+func inDirection(t *testing.T, raw []byte, dir string) []byte {
 	t.Helper()
 	var spec map[string]any
 	require.NoError(t, json.Unmarshal(raw, &spec))
