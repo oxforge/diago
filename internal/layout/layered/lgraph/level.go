@@ -20,18 +20,21 @@ type Node struct {
 
 // Edge is one edge of a level. From and To index Level.Nodes.
 type Edge struct {
-	ID       string
-	From, To int
-	Anchor   [2]Anchor // at the From end and the To end
-	Room     LoopRoom  // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
-	Hold     LabelRoom // the room kept for a label S10 found none for beside its straight wire (S8, Label room); zero for every other edge
+	ID        string
+	From, To  int
+	Anchor    [2]Anchor  // at the From end and the To end
+	Room      LoopRoom   // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
+	Hold      LabelRoom  // the room kept for a label S10 found none for beside its straight wire (S8, Label room), or in the text profile Along for a labelled fan's label (S8, Shape ports); zero for every other edge
+	TextLabel [2]float64 // in the text profile, its label's extents in the engine's frame, across the flow and along it, which a labelled fan keeps room for (S8, Shape ports); zero for an unlabelled edge, a self-loop and on screen
 }
 
 // LabelRoom is the room S8 keeps for an edge's label, or a cardinality,
 // that S10 found no clear spot for beside its straight wire between two
-// nodes (S8, Label room): Along, the least height of the channel its hop
-// crosses; Across, at its From end and at its To end, the least gap
-// between the end's port and the next port right of it on its face.
+// nodes (S8, Label room), or in the text profile for a labelled fan's
+// label (S8, Shape ports, Along alone): Along, the least height of the
+// channel its hop crosses; Across, at its From end and at its To end, the
+// least gap between the end's port and the next port right of it on its
+// face.
 type LabelRoom struct {
 	Along  float64
 	Across [2]float64

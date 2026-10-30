@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/oxforge/diago/internal/font"
@@ -17,13 +18,14 @@ import (
 
 func TestLayout_TextLabelsAreDrawnOnTheirBoxes(t *testing.T) {
 	// web and cli, in a titled group, feed api above them under UP
-	// (the flow-client-server example, pared down). Beside the middle of
-	// its wire's first run, web's label would straddle the group's top
-	// border row and the row above it, and the text renderer, finding the
-	// frame on the border row, would draw it a row up. In the text profile
-	// a label's box is whole cells, clear of every cell drawn there (S10),
-	// so the renderer draws the label on it (C14.5): it takes the row next
-	// to its wire's lane, left of the wire's last run
+	// (the flow-client-server example, pared down). api's in-face, where
+	// web's labelled wire and cli's end, is a labelled fan: its ports
+	// spread for "HTTPS" (S8, Shape ports), and both wires run straight up
+	// from their ports, across the group's top border (blocking its title
+	// there, S10). In the text profile a label's box is whole cells, clear
+	// of every cell drawn there (S10), so the renderer draws the label on
+	// it (C14.5): web's takes the row above the border, right of its wire
+	// with a blank column between
 	g := model.Graph{Direction: model.Up,
 		Nodes: []model.Node{
 			{ID: "web", Label: "Web", Shape: model.ShapeRect}, {ID: "cli", Label: "CLI", Shape: model.ShapeRect},
@@ -37,7 +39,7 @@ func TestLayout_TextLabelsAreDrawnOnTheirBoxes(t *testing.T) {
 	require.NotNil(t, web.LabelPos)
 	assert.False(t, web.LabelUnresolved)
 	left, top := web.LabelPos.X-web.LabelWidth/2, web.LabelPos.Y-web.LabelHeight/2
-	assert.Equal(t, [2]float64{8 * cellW, 5 * cellH}, [2]float64{left, top}, "columns 8..12 of row 5, the row above the lane, a blank column left of the last run")
+	assert.Equal(t, [2]float64{13 * cellW, 6 * cellH}, [2]float64{left, top}, "columns 13..17 of row 6, the row above the border, a blank column right of the wire on column 11")
 }
 
 func TestLayout_ClientServerTextLabelsSitByTheirWires(t *testing.T) {
@@ -253,7 +255,10 @@ func layText(t *testing.T, g model.Graph) *model.PositionedGraph {
 }
 
 func TestLayout_ClientServerTextQueryResultWiresMirror(t *testing.T) {
-	// server and auth sit either side of db, and under RIGHT and LEFT
+	// server and auth sit either side of db, every wire unlabelled, so
+	// that each face spreads for its ends alone (a labelled fan spreads by
+	// its labels and its wires run straight, S8 Shape ports), and under
+	// RIGHT and LEFT
 	// their wires into db jog exactly the in-lane gap apart in text. They
 	// share one lane, so both turn at one flow coordinate and mirror each
 	// other about db's center across the flow (S8 Lanes), rather than
@@ -264,7 +269,7 @@ func TestLayout_ClientServerTextQueryResultWiresMirror(t *testing.T) {
 	// auth's lone ports each take the cell right of their middle line
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
-			pg := layText(t, clientServer(dir))
+			pg := layText(t, unlabelled(clientServer(dir)))
 			s, a := edge(t, pg, "server->db#0").Points, edge(t, pg, "auth->db#0").Points
 			require.Len(t, s, 4)
 			require.Len(t, a, 4)
@@ -333,7 +338,9 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 }
 
 func TestLayout_ClientServerTextCrossesTheBorderStraight(t *testing.T) {
-	// under RIGHT and LEFT the proxy's three in-ports sit one row apart in
+	// under RIGHT and LEFT, every wire unlabelled so that each face
+	// spreads for its ends alone (a labelled fan spreads by its labels, S8
+	// Shape ports), the proxy's three in-ports sit one row apart in
 	// text. The Services level's terminals keep the terminal gap, one
 	// row, so each terminal sits on its port, and the wires jog only
 	// between the frames, as on screen (S7, S9, S14); the lane gap, two
@@ -341,13 +348,22 @@ func TestLayout_ClientServerTextCrossesTheBorderStraight(t *testing.T) {
 	// four bends each
 	for _, dir := range []model.Direction{model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
-			pg := layText(t, clientServer(dir))
+			pg := layText(t, unlabelled(clientServer(dir)))
 			for _, id := range []string{"web->proxy#0", "cli->proxy#0"} {
 				assert.Len(t, edge(t, pg, id).Points, 4, "%s: two bends", id)
 			}
 			assert.Len(t, edge(t, pg, "mobile->proxy#0").Points, 2, "mobile: straight")
 		})
 	}
+}
+
+// unlabelled is g with every edge label cleared.
+func unlabelled(g model.Graph) model.Graph {
+	g.Edges = slices.Clone(g.Edges)
+	for i := range g.Edges {
+		g.Edges[i].Label = ""
+	}
+	return g
 }
 
 func TestLayout_TextALabelLeavesAGroupTooNarrowForIt(t *testing.T) {

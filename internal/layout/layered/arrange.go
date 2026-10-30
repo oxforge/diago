@@ -324,16 +324,36 @@ func loopLeg(cfg Config) float64 {
 // screen to the width whose usable span spreads them InLaneGap / 2 apart,
 // a rake's port gap (C9.2). A face's ends are every edge's end on it but a
 // self-loop's, a counter-flow end counted even where the router later
-// attaches it at a side. Each node that grows is logged.
+// attaches it at a side. In the text profile a labelled fan, a face of two
+// or more ends one of which is a labelled edge's, also keeps its labels
+// room: the node widens to n + 1 pitches for its n ends (fanPitch, the
+// widest of its labels'), rounded up to even under DOWN and UP, so that
+// its ports spread at least a pitch apart, however narrow its own label
+// makes it; and each labelled edge with an end on it keeps its label's
+// room along the flow in the channel its hop crosses (fanChannel,
+// lgraph.LabelRoom.Along). Each node that grows is logged, with the pitch
+// that widened it (0 for its ends alone).
 func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction) {
 	ends := make([][2]int, len(lv.Nodes))
-	for e := range lv.Edges {
+	widest := make([][2]float64, len(lv.Nodes)) // per node and face: its labels' widest extent across the flow
+	for e, ed := range lv.Edges {
 		if lv.SelfLoop(e) {
 			continue
 		}
 		upper, lower := lv.Oriented(e, reversed)
 		ends[upper][ports.Head]++
 		ends[lower][ports.Tail]++
+		widest[upper][ports.Head] = max(widest[upper][ports.Head], ed.TextLabel[0])
+		widest[lower][ports.Tail] = max(widest[lower][ports.Tail], ed.TextLabel[0])
+	}
+	fan := func(node, face int) bool { return cfg.Text && ends[node][face] >= 2 && widest[node][face] > 0 }
+	for e, ed := range lv.Edges {
+		if lv.SelfLoop(e) || ed.TextLabel[0] == 0 {
+			continue
+		}
+		if upper, lower := lv.Oriented(e, reversed); fan(upper, ports.Head) || fan(lower, ports.Tail) {
+			lv.Edges[e].Hold.Along = max(ed.Hold.Along, fanChannel(ed.TextLabel[1], cfg))
+		}
 	}
 	for i, n := range ends {
 		node := &lv.Nodes[i]
@@ -345,8 +365,17 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 		}
 		busier := max(n[0], n[1])
 		w := ports.Room(node.Shape, float64(busier+1)*cfg.InLaneGap/2, node.H, dir)
+		pitch := 0.0
 		if cfg.Text {
 			w = float64(busier + 2)
+			for face, k := range n {
+				if fan(i, face) {
+					p := fanPitch(widest[i][face], cfg)
+					if float64(k+1)*p > w {
+						w, pitch = float64(k+1)*p, p
+					}
+				}
+			}
 			if !sideways(cfg.Dir) {
 				w += math.Mod(w, 2)
 			}
@@ -356,9 +385,51 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 		}
 		layoutdbg.Decision(ctx, "face_widened",
 			"phase", "route", "module", "diago", "spec_ref", "S8",
-			"node", node.ID, "ends", busier, "from", node.W, "to", w)
+			"node", node.ID, "ends", busier, "pitch", pitch, "from", node.W, "to", w)
 		node.W = w
 	}
+}
+
+// textLabel is edge e's label as a labelled fan keeps room for it in the
+// text profile (S8, Shape ports): its extents in the engine's frame,
+// across the flow and along it, its display width by its rows (S1),
+// swapped under RIGHT and LEFT. Zero on screen, for an unlabelled edge and
+// for a self-loop, whose label has a room of its own (loopLabelRoom).
+func textLabel(e model.Edge, cfg Config, dir model.Direction) [2]float64 {
+	if !cfg.Text || e.Label == "" || e.From == e.To {
+		return [2]float64{}
+	}
+	across, along := size.Label(e.Label, cfg.Size)
+	if sideways(dir) {
+		across, along = along, across
+	}
+	return [2]float64{across, along}
+}
+
+// fanPitch is how far apart, in cells, the ports of a labelled fan keep
+// for a label of extent across across the flow (S8, Shape ports): the
+// label, the cell its own wire takes and a blank before the next wire
+// (LabelPad), and under DOWN and UP, where the wire crosses the label's
+// row, the gap S10's first ring keeps from it (LabelGap): there a blank
+// cell lies on each side of the label. Under RIGHT and LEFT that ring is
+// the row next to the wire.
+func fanPitch(across float64, cfg Config) float64 {
+	pitch := across + 1 + cfg.LabelPad
+	if !sideways(cfg.Dir) {
+		pitch += cfg.LabelGap
+	}
+	return pitch
+}
+
+// fanChannel is the least height of the channel a labelled fan's hop
+// crosses, in cells, for a label of extent along along the flow (S8,
+// Shape ports): the label, and under RIGHT and LEFT, where its row runs
+// along the flow, the blank it keeps at each end of it (LabelPad).
+func fanChannel(along float64, cfg Config) float64 {
+	if sideways(cfg.Dir) {
+		return along + 2*cfg.LabelPad
+	}
+	return along
 }
 
 // holdRoom widens, after S6, each node with faces whose face holds the
@@ -470,7 +541,7 @@ func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, he
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("layered: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Hold: held[e.ID]}
+		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Hold: held[e.ID], TextLabel: textLabel(e, cfg, dir)}
 	}
 	return lv, nil
 }

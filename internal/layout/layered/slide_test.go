@@ -117,9 +117,10 @@ func TestTerminalSlide_RefusesWhatItsRunWouldMeet(t *testing.T) {
 // Bottom-up; S12): a group in a set of congruent groups, or inside one,
 // whose levels copy one level, gives its anchors no slide, so the copies
 // keep their wires alike, while a group in no such set does. In
-// testdata/hops-between-groups.json under RIGHT the two interface groups
-// are congruent and the channels are not; in twoDCs' two congruent data
-// centers each holds a group of its own, inside the congruent one.
+// testdata/hops-between-groups.json under RIGHT, unlabelled so that each
+// face spreads for its ends alone (S8, Shape ports), the two interface
+// groups are congruent and the channels are not; in twoDCs' two congruent
+// data centers each holds a group of its own, inside the congruent one.
 func TestLayout_NoAnchorSlidesInACongruentGroup(t *testing.T) {
 	cfg := TextConfig(model.Right)
 	nestOf := func(t *testing.T, g model.Graph) *nesting {
@@ -143,7 +144,7 @@ func TestLayout_NoAnchorSlidesInACongruentGroup(t *testing.T) {
 	require.NoError(t, err)
 	hops, err := schema.ParseFlow(raw)
 	require.NoError(t, err)
-	n := nestOf(t, *hops)
+	n := nestOf(t, unlabelled(*hops))
 	for _, name := range []string{"iface_fast", "iface_slow"} {
 		c := byName(n, name)
 		assert.True(t, n.congruent(c), "%s is congruent", name)

@@ -137,8 +137,10 @@ func TestLayout_TextLanesSitOnTheCellGrid(t *testing.T) {
 }
 
 func TestLayout_TextPortsMirrorAboutTheirFace(t *testing.T) {
-	// The flow-loop example pared down, under RIGHT: the loop back from
-	// inc counts on the decision's out-face, so
+	// The flow-loop example pared down, under RIGHT, its exits unlabelled
+	// so that the decision's out-face spreads for its ends alone (a
+	// labelled fan spreads by its labels, S8 Shape ports): the loop back
+	// from inc counts on the decision's out-face, so
 	// the decision is five rows tall, and its two exits leave its right
 	// face. The face's two thirds fall on the lines between rows; each port
 	// takes the row farther from the middle, one above it and one below,
@@ -153,8 +155,8 @@ func TestLayout_TextPortsMirrorAboutTheirFace(t *testing.T) {
 		},
 		Edges: []model.Edge{
 			{ID: "init->check#0", From: "init", To: "check"},
-			{ID: "check->process#0", From: "check", To: "process", Label: "true"},
-			{ID: "check->done#0", From: "check", To: "done", Label: "false"},
+			{ID: "check->process#0", From: "check", To: "process"},
+			{ID: "check->done#0", From: "check", To: "done"},
 			{ID: "process->inc#0", From: "process", To: "inc"},
 			{ID: "inc->check#0", From: "inc", To: "check"},
 		},

@@ -161,7 +161,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 			continue
 		}
 		l.edgeAt[e] = len(l.lv.Edges)
-		l.lv.Edges = append(l.lv.Edges, lgraph.Edge{ID: ed.ID, From: rep(index[ed.From]), To: rep(index[ed.To]), Room: loopLabelRoom(ed, n.cfg, n.dir), Hold: n.held[ed.ID]})
+		l.lv.Edges = append(l.lv.Edges, lgraph.Edge{ID: ed.ID, From: rep(index[ed.From]), To: rep(index[ed.To]), Room: loopLabelRoom(ed, n.cfg, n.dir), Hold: n.held[ed.ID], TextLabel: textLabel(ed, n.cfg, n.dir)})
 		l.carries = append(l.carries, e)
 		flips = append(flips, n.prevR[ed.ID])
 	}
@@ -180,7 +180,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 			term := len(l.lv.Nodes)
 			l.lv.Nodes = append(l.lv.Nodes, lgraph.Node{ID: ed.ID + "@" + n.g.Groups[t.Containers[c].Group].ID, Terminal: true, W: n.cfg.DummyWidth})
 			l.stands = append(l.stands, nest.Child{Node: -1, Container: -1})
-			le := lgraph.Edge{ID: ed.ID, From: rep(node), To: term}
+			le := lgraph.Edge{ID: ed.ID, From: rep(node), To: term, TextLabel: textLabel(ed, n.cfg, n.dir)}
 			if end == 1 {
 				le.From, le.To = term, rep(node)
 			}
