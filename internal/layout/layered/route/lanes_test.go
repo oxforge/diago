@@ -173,6 +173,53 @@ func TestPack_ACycleReleaseKeepsItsFirstPickWhereAnotherWouldCrossMore(t *testin
 	assert.Equal(t, []int{1, 0, 2, 3}, lanes, "1, 0, 2, 3 from the top, as the first picks leave them")
 }
 
+// TestPack_ACycleThatAcceptsTwoVerticalsOnOneColumnReleasesTheUnitThatLeavesFewer
+// pins S8's lanes for a release that accepts two verticals on one column
+// (a random case): every unit left is held by a one-column constraint, and
+// the first pick, edge 1, leaves one pair on one column and one side by
+// side; edge 3, with as few constraints left, leaves the pair on one
+// column alone and crosses no more runs, so it is released instead.
+func TestPack_ACycleThatAcceptsTwoVerticalsOnOneColumnReleasesTheUnitThatLeavesFewer(t *testing.T) {
+	r := &router{o: text, lanes: laneMap{}}
+	jogs := []jog{
+		{edge: 0, from: 2.5, to: 10.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 1, from: 0.5, to: 7.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 2, from: 7.5, to: 6.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 3, from: 6.5, to: 0.5, toRail: -1, fromRail: -1, head: -1},
+	}
+	assert.Equal(t, 4, r.pack(context.Background(), 0, jogs, nil, nil))
+	lanes := []int{r.lanes[[2]int{0, 0}], r.lanes[[2]int{1, 0}], r.lanes[[2]int{2, 0}], r.lanes[[2]int{3, 0}]}
+	assert.Equal(t, []int{0, 3, 2, 1}, lanes, "0, 3, 2, 1 from the top; the first pick put 0, 1, 3, 2")
+}
+
+// TestPack_ACycleReleaseThatAcceptsACrossingKeepsItsFirstPick pins S8's
+// lanes for a release that accepts a crossing (a random case): a rail of
+// three wires into one in-vertex and four jogs, in a cycle of constraints
+// that none of side by side holds. The first picks release the rail, then
+// edge 4's unit. Counted by unit pair, releasing edge 4's unit first would
+// seem to cross one run fewer, the rail crossing as one unit, but the
+// wires would cross 12 times instead of 10: no other unit of a crossing
+// release is tried (in the probe's anchored seed 178 such a trial crossed
+// 20 more times).
+func TestPack_ACycleReleaseThatAcceptsACrossingKeepsItsFirstPick(t *testing.T) {
+	r := &router{o: text, lanes: laneMap{}}
+	jogs := []jog{
+		{edge: 0, from: 7.5, to: 2.5, toRail: 9, fromRail: -1, head: -1},
+		{edge: 1, from: 1.5, to: 2.5, toRail: 9, fromRail: -1, head: -1},
+		{edge: 2, from: 8.5, to: 2.5, toRail: 9, fromRail: -1, head: -1},
+		{edge: 3, from: 13.5, to: 2.5, toRail: 9, fromRail: -1, head: -1},
+		{edge: 4, from: 10.5, to: 3.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 5, from: 6.5, to: 1.5, toRail: -1, fromRail: -1, head: -1},
+		{edge: 6, from: 0.5, to: 10.5, toRail: -1, fromRail: -1, head: -1},
+	}
+	assert.Equal(t, 5, r.pack(context.Background(), 0, jogs, nil, nil))
+	var lanes []int
+	for e := range jogs {
+		lanes = append(lanes, r.lanes[[2]int{e, 0}])
+	}
+	assert.Equal(t, []int{1, 0, 1, 1, 2, 4, 3}, lanes, "edge 1 (a column from the vertex, a unit of its own), the rail, edge 4, edge 6, edge 5 from the top")
+}
+
 // TestPack_LogsTheUnitACycleReleases pins S8's lane_cycle_released
 // record: the channel, the edges of the unit a cycle of constraints
 // releases (released), the edges of the units it was still to sit below
@@ -212,6 +259,7 @@ func TestPack_LogsTheUnitACycleReleases(t *testing.T) {
 		{"a crossing", text, jog3([2]float64{35.5, 46.5}, [2]float64{37.5, 32.5}, [2]float64{39.5, 34.5}, [2]float64{32.5, 39.5}), []map[string]any{releaseRec("c", "b", "crossing")}},
 		{"two verticals side by side", text, jog3([2]float64{21, 0}, [2]float64{0, 10}, [2]float64{11, 20}), []map[string]any{releaseRec("q", "r", "side_by_side")}},
 		{"two verticals on one column", text, jog3([2]float64{20, 0}, [2]float64{0, 10}, [2]float64{10, 20}), []map[string]any{releaseRec("p", "q", "one_column")}},
+		{"another unit of a one-column tier", text, jog3([2]float64{2.5, 10.5}, [2]float64{0.5, 7.5}, [2]float64{7.5, 6.5}, [2]float64{6.5, 0.5}), []map[string]any{releaseRec("d", "b", "one_column", "b")}},
 		{"another unit of the tier", text, jog3([2]float64{52.5, 73.5}, [2]float64{70.5, 67.5}, [2]float64{73.5, 69.5}, [2]float64{68.5, 53.5}), []map[string]any{releaseRec("d", "a", "side_by_side", "b")}},
 		{"the control", screen, jog3([2]float64{40, -20}, [2]float64{-20, 100}), nil},
 	} {

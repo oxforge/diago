@@ -745,6 +745,54 @@ func TestLayout_AFartherExitSharesALeavingEndsSide(t *testing.T) {
 	}
 }
 
+// TestLayout_ACycleReleaseOnScreenCrossesOnceLess pins S8's lanes on a
+// screen layout, in every direction (the random probe's pinned seed 390,
+// shrunk): pinned n5's exits into G1 and n3's into G0 meet in a cycle of
+// side-by-side constraints in the channel between the groups. Released,
+// the first pick, n3->n7, runs beside another wire and the wires cross
+// twice; released instead, n2->n5 runs beside n5->n3, the one pair the
+// cycle still leaves side by side, and the wires cross once. In text the
+// cycle does not form, and the layout meets the whole contract.
+func TestLayout_ACycleReleaseOnScreenCrossesOnceLess(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		g := graph(t, nil, "n0:circle", "n2:circle", "n3:circle", "n4:diamond", "n5:parallelogram", "n7:circle",
+			"n3->n7", "n2->n5", "n5->n3", "n5->n4")
+		g = grouped(g, model.Group{ID: "g0", Label: "G0", Contains: []string{"n0", "n5", "n7"}},
+			model.Group{ID: "g1", Label: "G1", Contains: []string{"n2", "n3"}})
+		g.Direction = dir
+		t.Run("screen/"+dir.String(), func(t *testing.T) {
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, g, screen(), nil)
+			require.NoError(t, err)
+			var got []string
+			for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+				got = append(got, v.Rule+" "+v.Subject+": "+v.Detail)
+			}
+			assert.Equal(t, []string{"C9.2 n2->n5#0: segment 1 is 4.00 px from segment 2 of edge n5->n3#0, under the 8 px track gap"}, got,
+				"only the pair the cycle leaves")
+			var routes [][]model.Point
+			for _, e := range pg.Edges {
+				routes = append(routes, e.Points)
+			}
+			crossings := 0
+			for _, cs := range route.Crossings(routes, 5) {
+				crossings += len(cs)
+			}
+			assert.Equal(t, 1, crossings, "the first pick's order crossed twice")
+			var released []any
+			for _, r := range layoutdbgtest.Records(t, buf) {
+				if r["decision"] == "lane_cycle_released" {
+					released = append(released, []any{r["released"], r["instead_of"]})
+				}
+			}
+			assert.Equal(t, []any{[]any{[]any{"n2->n5#0"}, []any{"n3->n7#0"}}}, released, "n2->n5 released instead of n3->n7")
+		})
+		t.Run("text/"+dir.String(), func(t *testing.T) {
+			layText(t, g)
+		})
+	}
+}
+
 // TestLayout_TwoCyclesKeepTheirVerticalsApart pins S8's ports end to end:
 // diamond n0 forms a two-cycle one hop apart with each of diamonds n1 and
 // n2 (the random probe's seed 145). The back edges' side columns land
