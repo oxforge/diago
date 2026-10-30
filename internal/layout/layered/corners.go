@@ -147,7 +147,8 @@ func roomCorners(ctx context.Context, out *levelLayout, cfg Config, fans []bool)
 // growBefore grows every node whose row kept it from growing for a corner
 // end where it stood (roomCorners), before placement, once at each corner
 // (before marks the corners a node grew at so already, low and high; the
-// source of a congruence's fan-out grows at both ends at once): by its
+// source of a congruence's fan-out, under DOWN and UP, grows at both ends
+// at once): by its
 // room at that corner (growths), its ports keeping their places
 // (lgraph.Node.Room). Each node that grows is logged. It reports whether
 // any grew.

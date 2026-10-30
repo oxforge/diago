@@ -42,10 +42,10 @@ func textCheck(g model.Graph, pg *model.PositionedGraph, dir model.Direction) []
 }
 
 // cornerEnds lists the wire ends of pg on a corner cell of their node's box
-// (C8.6), merged ones and those on crowded nodes included: an end whose
-// terminal segment is vertical on the box's first or last column, one
-// whose terminal segment is horizontal on its first or last row, a point
-// on a cell boundary in the cell right of it or below it.
+// (C8.6): an end whose terminal segment is vertical on the box's first or
+// last column, one whose terminal segment is horizontal on its first or
+// last row, a point on a cell boundary in the cell right of it or below
+// it.
 func cornerEnds(pg *model.PositionedGraph) []string {
 	cell := func(v, size float64) float64 { return math.Floor(v/size + 1e-9) }
 	nodes := map[string]model.PositionedNode{}

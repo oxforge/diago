@@ -37,6 +37,10 @@ func terminalSlide(out *levelLayout, le int, cfg Config) ([2]float64, bool) {
 	if nd.Group || nd.Terminal {
 		return [2]float64{}, false
 	}
+	// the port lies on v's in-face or out-face as the wire enters or
+	// leaves v; the slide runs only in the text profile, where both faces
+	// are the whole side, in cells, and keep the same room (FacesOf), so
+	// the in-face's stretch serves either end
 	in, _ := ports.FacesOf(nd, cfg.Dir, cfg.Text)
 	lo, hi := in.Inside()
 	y0, y1 := math.Min(pts[0].Y, pts[last].Y), math.Max(pts[0].Y, pts[last].Y)
