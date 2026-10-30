@@ -111,42 +111,34 @@ func fanSources(lv *lgraph.Level, fans [][]int) []bool {
 
 // roomCorners grows, in the text profile, every node with faces whose wire
 // end lands on a corner cell of its in- or out-face (S8, Room) where it
-// stands: by its room at that corner (growths), up to its cap (S1), so the
-// end meets the box's side, where the node takes no side attachment on a
-// side it grows at and every other node of its row keeps the node gap and
-// every segment but its own edges' terminal ones at it the node clearance
-// from the grown box (C5, C11). The cells it gains are kept out of its
-// ports' spread (lgraph.Node.Room). It returns the corners whose node its
-// row kept from growing there; a node its cap keeps from growing is
-// crowded (C8.6). Each growth tried is logged.
+// stands: by its room at that corner (growths), so the end meets the box's
+// side, where the node takes no side attachment on a side it grows at and
+// every other node of its row keeps the node gap and every segment but its
+// own edges' terminal ones at it the node clearance from the grown box
+// (C5, C11). The cells it gains are kept out of its ports' spread
+// (lgraph.Node.Room). It returns the corners whose node its row kept from
+// growing there. Each growth tried is logged.
 func roomCorners(ctx context.Context, out *levelLayout, cfg Config, fans []bool) (blocked [][2]bool) {
 	lv, lg := out.Level, out.Graph
 	room := ports.CornerRoom(cfg.Dir)
 	need, side := cornerNeeds(out)
 	blocked = make([][2]bool, len(lv.Nodes))
-	for v := range lv.Nodes {
-		lv.Nodes[v].Crowded = false
-	}
 	for v := range need {
 		for _, g := range growths(need[v], room, fans[v]) {
 			nd := &lv.Nodes[v]
 			x := out.X[v] + (g[1]-g[0])/2
 			w := nd.W + g[0] + g[1]
-			capped := w > nd.Cap
-			grew := !capped && !(g[0] > 0 && side[v][0]) && !(g[1] > 0 && side[v][1]) && roomy(out, v, x, w, cfg)
+			grew := !(g[0] > 0 && side[v][0]) && !(g[1] > 0 && side[v][1]) && roomy(out, v, x, w, cfg)
 			layoutdbg.Decision(ctx, "corner_roomed",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
-				"node", nd.ID, "side", corners(g), "grew", grew, "capped", capped, "from", nd.W, "to", w)
-			switch {
-			case capped:
-				nd.Crowded = true
-			case !grew:
+				"node", nd.ID, "side", corners(g), "grew", grew, "from", nd.W, "to", w)
+			if !grew {
 				blocked[v][0] = blocked[v][0] || g[0] > 0
 				blocked[v][1] = blocked[v][1] || g[1] > 0
-			default:
-				out.X[v], nd.W, lg.Vertices[v].W = x, w, w
-				nd.Room[0], nd.Room[1] = nd.Room[0]+g[0], nd.Room[1]+g[1]
+				continue
 			}
+			out.X[v], nd.W, lg.Vertices[v].W = x, w, w
+			nd.Room[0], nd.Room[1] = nd.Room[0]+g[0], nd.Room[1]+g[1]
 		}
 	}
 	return blocked
@@ -155,8 +147,8 @@ func roomCorners(ctx context.Context, out *levelLayout, cfg Config, fans []bool)
 // growBefore grows every node whose row kept it from growing for a corner
 // end where it stood (roomCorners), before placement, once (before marks
 // the nodes that grew so already): by its room at that corner (growths),
-// up to its cap, its ports keeping their places (lgraph.Node.Room). Each
-// node that grows is logged. It reports whether any grew.
+// its ports keeping their places (lgraph.Node.Room). Each node that grows
+// is logged. It reports whether any grew.
 func growBefore(ctx context.Context, lg *lgraph.Graph, blocked [][2]bool, cfg Config, fans, before []bool) bool {
 	room := ports.CornerRoom(cfg.Dir)
 	grew := false
@@ -167,10 +159,8 @@ func growBefore(ctx context.Context, lg *lgraph.Graph, blocked [][2]bool, cfg Co
 		n := &lg.Level.Nodes[v]
 		gain, w := n.Room, n.W
 		for _, g := range growths(b, room, fans[v]) {
-			if w+g[0]+g[1] <= n.Cap {
-				gain[0], gain[1] = gain[0]+g[0], gain[1]+g[1]
-				w += g[0] + g[1]
-			}
+			gain[0], gain[1] = gain[0]+g[0], gain[1]+g[1]
+			w += g[0] + g[1]
 		}
 		if w <= n.W {
 			continue

@@ -139,9 +139,6 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 		anchored = pv.seed(ctx, lg, kept) > 0
 	}
 	lg.Layers = order.Minimize(ctx, lg, order.Options{Anchored: anchored, Text: cfg.Text})
-	if cfg.Text {
-		mergeEnds(ctx, lg, reversed, dir)
-	}
 	return &plan{
 		levelLayout: levelLayout{Level: lv, Layers: layers, Graph: lg},
 		place: place.Options{
@@ -325,10 +322,7 @@ func loopLeg(cfg Config) float64 {
 // screen to the width whose usable span spreads them InLaneGap / 2 apart,
 // a rake's port gap (C9.2). A face's ends are every edge's end on it but a
 // self-loop's, a counter-flow end counted even where the router later
-// attaches it at a side. In the text profile it first sets each such
-// node's cap from the size S1 measured (size.TextCap), past which a
-// widened node's ends merge after S6 (mergeEnds). Each node that grows is
-// logged.
+// attaches it at a side. Each node that grows is logged.
 func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction) {
 	ends := make([][2]int, len(lv.Nodes))
 	for e := range lv.Edges {
@@ -346,9 +340,6 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 		// ends share its vertices (C8).
 		if node.Group || node.Terminal || ports.Pinned(node.Shape, cfg.Text) {
 			continue
-		}
-		if cfg.Text {
-			node.Cap = size.TextCap(node.W, !sideways(cfg.Dir))
 		}
 		busier := max(n[0], n[1])
 		w := ports.Room(node.Shape, float64(busier+1)*cfg.InLaneGap/2, node.H, dir)
@@ -396,7 +387,7 @@ func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction) (*
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("layered: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Alike: alike(e)}
+		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir)}
 	}
 	return lv, nil
 }

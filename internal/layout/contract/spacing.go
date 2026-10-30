@@ -76,32 +76,18 @@ func (c *checker) checkPair(ea model.PositionedEdge, ta terminals, eb model.Posi
 }
 
 // vertexBundle reports whether segment i of ea and segment j of eb lie in
-// terminal segments (ta, tb) at the same diamond or circle vertex, or, in
-// the text profile, at their targets' one merged port (S8, Merged ends): a
+// terminal segments (ta, tb) at the same diamond or circle vertex: a
 // shared-vertex bundle, exempt from C9.
 func (c *checker) vertexBundle(ea model.PositionedEdge, ta terminals, i int, eb model.PositionedEdge, tb terminals, j int) bool {
-	if c.oneMerge(ea, ta.atTarget(i), eb, tb.atTarget(j)) {
-		return true
-	}
 	return c.oneVertex(terminalEnds(ea, ta, i), terminalEnds(eb, tb, j))
 }
 
 // rail reports whether segment i of ea and segment j of eb both lie within
-// two segments of their ends at the same diamond or circle vertex, or of
-// their targets' one merged port in the text profile: wires converging on
-// the vertex or the port, or diverging from the vertex, along one run (a
-// rail, S8), exempt from C9.1.
+// two segments of their ends at the same diamond or circle vertex: wires
+// converging on the vertex, or diverging from it, along one run (a rail,
+// S8), exempt from C9.1.
 func (c *checker) rail(ea model.PositionedEdge, i int, eb model.PositionedEdge, j int) bool {
-	if c.oneMerge(ea, nearEnd(ea, i, ea.To), eb, nearEnd(eb, j, eb.To)) {
-		return true
-	}
 	return c.oneVertex(nearEnds(ea, i), nearEnds(eb, j))
-}
-
-// oneMerge reports whether, in the text profile, ea and eb, each near its
-// target (atA, atB), end there at one merged port (mergedPair).
-func (c *checker) oneMerge(ea model.PositionedEdge, atA bool, eb model.PositionedEdge, atB bool) bool {
-	return c.opts.Text && atA && atB && mergedPair(ea, eb)
 }
 
 // oneVertex reports whether an end in as and an end in bs lie at the same

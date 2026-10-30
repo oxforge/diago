@@ -117,7 +117,7 @@ func (r *router) jogAt(e, i int) jog {
 	j := jog{edge: e, from: w.stops[i], to: w.stops[i+1], toRail: -1, fromRail: -1, head: -1}
 	if i == len(w.stops)-2 {
 		tail := r.end(e, ports.Tail)
-		if r.pinnedEnd(e, ports.Tail) && math.Abs(j.to-r.port[e][ports.Tail]) <= r.o.Snap {
+		if r.pinned(tail) && r.attach[e][ports.Tail] == nil && math.Abs(j.to-r.x[tail]) <= r.o.Snap {
 			j.toRail = tail
 		}
 	}

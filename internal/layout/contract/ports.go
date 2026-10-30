@@ -194,15 +194,12 @@ func (c *checker) checkShapePorts() {
 // vertical, on the top or bottom side, on the box's first or last column,
 // and one whose terminal segment is horizontal, on the left or right
 // side, on its first or last row, a point on a cell boundary lying in the
-// cell right of it or below it (C6.2). Exempt: a merged end (merged), and
-// every end on a node marked crowded, whose face its cap kept from
-// growing.
+// cell right of it or below it (C6.2).
 func (c *checker) checkCornerEnds() {
 	if !c.opts.Text || c.lim.CellW <= 0 || c.lim.CellH <= 0 {
 		return
 	}
 	cell := func(v, size float64) float64 { return math.Floor(v/size + 1e-9) }
-	merged := c.mergedEnds()
 	for _, e := range c.pg.Edges {
 		if !routed(e) {
 			continue
@@ -212,13 +209,12 @@ func (c *checker) checkCornerEnds() {
 			node   string
 			p, nxt model.Point
 			name   string
-			target bool
 		}{
-			{e.From, e.Points[0], first.end, "source", false},
-			{e.To, e.Points[len(e.Points)-1], last.end, "target", true},
+			{e.From, e.Points[0], first.end, "source"},
+			{e.To, e.Points[len(e.Points)-1], last.end, "target"},
 		} {
 			n, ok := c.nodes[end.node]
-			if !ok || n.Crowded || end.target && merged[e.ID] {
+			if !ok {
 				continue
 			}
 			b := nodeBox(n)
@@ -232,31 +228,4 @@ func (c *checker) checkCornerEnds() {
 			}
 		}
 	}
-}
-
-// mergedEnds returns, in the text profile, the edges whose end at their
-// target is merged: it lies at one point of its node with another edge's
-// end at its target, the two alike in style, color, arrowhead and class
-// relation (S8, Merged ends).
-func (c *checker) mergedEnds() map[string]bool {
-	out := map[string]bool{}
-	if !c.opts.Text {
-		return out
-	}
-	edges := c.pg.Edges
-	for i, a := range edges {
-		for _, b := range edges[i+1:] {
-			if routed(a) && routed(b) && mergedPair(a, b) {
-				out[a.ID], out[b.ID] = true, true
-			}
-		}
-	}
-	return out
-}
-
-// mergedPair reports whether a and b end at their targets at one point
-// of one node and are alike (S8, Merged ends).
-func mergedPair(a, b model.PositionedEdge) bool {
-	return a.To == b.To && a.From != a.To && b.From != b.To && dist(a.Points[len(a.Points)-1], b.Points[len(b.Points)-1]) <= attachTol &&
-		a.Style == b.Style && a.Color == b.Color && a.Direction == b.Direction && a.Relation == b.Relation && a.Directed == b.Directed
 }

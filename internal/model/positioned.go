@@ -78,11 +78,6 @@ type PositionedNode struct {
 	// Members is the laid-out record box, populated when this node is a
 	// UML class. Nil for a plain flow node.
 	Members *PositionedMembers `json:"members,omitempty"`
-
-	// Crowded marks a text-profile node with a wire end on a corner cell of
-	// a face its cap (S1) kept from growing (C8.6): a sanctioned
-	// degradation, which the contract exempts.
-	Crowded bool `json:"crowded,omitempty"`
 }
 
 // PositionedEdge is an edge with computed polyline waypoints.

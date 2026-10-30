@@ -133,17 +133,3 @@ func TestLoopOut(t *testing.T) {
 	assert.Equal(t, 8.0, LoopStep(8, 0), "an unlabelled loop's step")
 	assert.Equal(t, 38.0, LoopStep(8, 38), "a labelled one's")
 }
-
-// TestRanks_MergedTailsShareASlot pins S8's merged ends in the slots: the
-// chain tails lgraph.Graph.Merged merges, adjacent on their face, take one
-// slot, the face counting them once; the ends of no merge keep theirs.
-func TestRanks_MergedTailsShareASlot(t *testing.T) {
-	g := graph(t, "a->t", "b->t", "c->t", "d->t")
-	g.Merged = []int{-1, 1, 1, -1}
-	r := Ranks(g, nil)
-	assert.Equal(t, Rank{At: 0, Of: 3}, r[0][Tail])
-	assert.Equal(t, Rank{At: 1, Of: 3, Merged: true}, r[1][Tail])
-	assert.Equal(t, Rank{At: 1, Of: 3, Merged: true}, r[2][Tail])
-	assert.Equal(t, Rank{At: 2, Of: 3}, r[3][Tail])
-	assert.Equal(t, Rank{At: 0, Of: 1}, r[1][Head], "a merge holds only the tails")
-}

@@ -86,7 +86,6 @@ func (n *nesting) copyLevel(c int, cp copying) *levelLayout {
 	for v, mv := range nodeOf {
 		x[mv], layers[mv] = ro.X[v], ro.Layers[v]
 		lv.Nodes[mv].W, lv.Nodes[mv].H = ro.Level.Nodes[v].W, ro.Level.Nodes[v].H
-		lv.Nodes[mv].Crowded = ro.Level.Nodes[v].Crowded
 	}
 	edges := make([][]model.Point, len(lv.Edges))
 	for le, me := range edgeOf {

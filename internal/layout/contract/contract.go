@@ -117,8 +117,7 @@ type Options struct {
 	// segment is drawn in, C14.5 requires every label box to lie on whole
 	// cells, C16 rounds the geometry's extent out to whole cells, C17.1
 	// lets a copy's label lie up to half a cell off the translation, and
-	// C8.6 rejects a wire end on a corner cell of its node's box, merged
-	// ends and crowded nodes aside, whose merged ends C9 exempts too.
+	// C8.6 rejects a wire end on a corner cell of its node's box.
 	Text bool
 }
 
