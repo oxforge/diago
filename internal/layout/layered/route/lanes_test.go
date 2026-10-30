@@ -950,9 +950,12 @@ func TestRoute_ANearSwapMovesAStopOffTheColumnItFaces(t *testing.T) {
 // runs straight down at -16 from an anchored port to Y, of no width, and
 // holds N's left port off the one spot it could give way to, exactly
 // InLaneGap beside G->M's column (-9; S8, Ports); N's right port's spot
-// there (7) would release the cycle, so neither gives way. It returns the
-// routes, the columns_swapped records and the port_gave_way ones.
-func cycled(t *testing.T, shape string, w float64, held, below bool) ([][]model.Point, []map[string]any, []map[string]any) {
+// there (7) would release the cycle, so neither gives way. With twin too,
+// G->Z runs straight down at 15 from an anchored port to Z, of no width,
+// whose column puts that spot 7 exactly InLaneGap beside it as well. It
+// returns the routes, the columns_swapped records and the port_gave_way
+// ones.
+func cycled(t *testing.T, shape string, w float64, held, below, twin bool) ([][]model.Point, []map[string]any, []map[string]any) {
 	t.Helper()
 	specs := []string{"G->N", "G->N", "G->M:" + shape}
 	xs := map[string]float64{"G": 20, "N": 0, "M": 40}
@@ -960,6 +963,11 @@ func cycled(t *testing.T, shape string, w float64, held, below bool) ([][]model.
 	if held {
 		specs = append(specs, "G->Y")
 		xs["Y"] = -16
+		ranks = append(ranks, 1)
+	}
+	if twin {
+		specs = append(specs, "G->Z")
+		xs["Z"] = 15
 		ranks = append(ranks, 1)
 	}
 	if below {
@@ -975,6 +983,11 @@ func cycled(t *testing.T, shape string, w float64, held, below bool) ([][]model.
 	if held {
 		lv.Nodes[3].W = 0
 		lv.Edges[3].Anchor[0] = lgraph.Anchor{On: true, At: -36}
+	}
+	if twin {
+		z := len(lv.Nodes) - 1
+		lv.Nodes[z].W = 0
+		lv.Edges[len(lv.Edges)-1].Anchor[0] = lgraph.Anchor{On: true, At: -5}
 	}
 	g, err := lgraph.Build(lv, ranks, nil, 8)
 	require.NoError(t, err)
@@ -1002,7 +1015,7 @@ func cycled(t *testing.T, shape string, w float64, held, below bool) ([][]model.
 // side by side, and G->N#0 and G->N#1 cross nowhere.
 func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 	t.Run("none left", func(t *testing.T) {
-		edges, recs, gave := cycled(t, "diamond", 40, true, false)
+		edges, recs, gave := cycled(t, "diamond", 40, true, false, false)
 		assert.Equal(t, 4.0, edges[1][len(edges[1])-1].X, "G->N#1 keeps its port")
 		require.Len(t, gave, 2, "N's ports give way, finding no spot")
 		assert.Equal(t, "G->N#1", gave[1]["edge"])
@@ -1015,7 +1028,7 @@ func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 		})}, recs)
 	})
 	t.Run("the next move", func(t *testing.T) {
-		edges, recs, _ := cycled(t, "rect", 16, true, true)
+		edges, recs, _ := cycled(t, "rect", 16, true, true, false)
 		assert.Empty(t, sideBySide(edges, screen.Snap, screen.InLaneGap), "no verticals side by side")
 		assert.Equal(t, 33.0, edges[2][len(edges[2])-1].X, "M's port InLaneGap inside G->N#1's column")
 		assert.Empty(t, Crossings(edges[:2], model.HopRadius)[1], "G->N#0 and G->N#1 cross nowhere")
@@ -1024,8 +1037,16 @@ func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 			"moved": "G->M#0", "stops": 2.0, "from": 40.0, "to": 33.0, "refused": 1.0,
 		})}, recs)
 	})
+	t.Run("a spot beside two ends, tried once", func(t *testing.T) {
+		edges, _, gave := cycled(t, "diamond", 40, true, false, true)
+		assert.Equal(t, 4.0, edges[1][len(edges[1])-1].X, "G->N#1 keeps its port")
+		require.Len(t, gave, 3, "N's ports and Z's give way, finding no spot")
+		assert.Equal(t, "G->N#1", gave[1]["edge"])
+		assert.Equal(t, false, gave[1]["found"], "G->N#1's port finds no spot")
+		assert.Equal(t, 1.0, gave[1]["refused"], "its spot beside G->M's and G->Z's columns, refused once")
+	})
 	t.Run("both ports give way", func(t *testing.T) {
-		edges, recs, gave := cycled(t, "diamond", 40, false, false)
+		edges, recs, gave := cycled(t, "diamond", 40, false, false, false)
 		assert.Empty(t, recs, "no near swap")
 		assert.Equal(t, -9.0, edges[0][len(edges[0])-1].X, "G->N#0's port InLaneGap beside G->M's column")
 		assert.Equal(t, 7.0, edges[1][len(edges[1])-1].X, "G->N#1's port InLaneGap beside it")
@@ -1038,3 +1059,4 @@ func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 		}
 	})
 }
+

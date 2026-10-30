@@ -359,6 +359,8 @@ func TestRoute_APortGivesWayToAnAnchoredPort(t *testing.T) {
 // u->h's port stays, logged as finding no spot. With u at 5, the spot 3
 // would leave u->h a 2 px jog, under Q2's floor: the port takes the next
 // one, -13, exactly InLaneGap beside r's and 8 from p's, an 18 px jog.
+// With u at 0, u->h runs straight on its in-port's x, and a spot beside
+// would give it two bends: the port stays.
 func TestRoute_APortGivesWayExactlyInLaneGapBesideTheEndsItMustClear(t *testing.T) {
 	level := func(t *testing.T, specs ...string) *lgraph.Graph {
 		return shaped(t, func(lv *lgraph.Level) {
@@ -387,6 +389,8 @@ func TestRoute_APortGivesWayExactlyInLaneGapBesideTheEndsItMustClear(t *testing.
 			map[string]float64{"r": -20, "p": 3, "q": 15, "u": 100, "w": -100, "h": 0, "a": 200, "b": 300, "c": 400}, 20.0 / 3, false, false},
 		{"a jog under the floor", []string{"r->c", "p->a", "q->b", "u->h"},
 			map[string]float64{"r": -21, "p": -5, "q": 11, "u": 5, "h": 0, "a": 200, "b": 300, "c": 400}, -13, true, true},
+		{"a straight run", []string{"r->c", "p->a", "q->b", "u->h"},
+			map[string]float64{"r": -21, "p": -5, "q": 11, "u": 0, "h": 0, "a": 200, "b": 300, "c": 400}, 0, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := level(t, tc.specs...)
@@ -421,6 +425,51 @@ func TestRoute_APortGivesWayExactlyInLaneGapBesideTheEndsItMustClear(t *testing.
 			delete(got, "to")
 			assert.Equal(t, rec("port_gave_way", map[string]any{"edge": "u->h#0", "end": "tail",
 				"passes": false, "reordered": 0.0, "column_followed": false, "found": tc.found, "beside": tc.beside, "refused": 0.0}), got)
+		})
+	}
+}
+
+// TestRoute_ATerminalsPortTakesNoSpotBeside pins S8's ports: a terminal's
+// port whose steps are all hemmed takes no spot beside the ends it must
+// clear, since the parent level anchors its wire there (S9). Terminals r,
+// p and q sit in the row of terminal u, 40 wide (the middle nine tenths of
+// its face ±18), at -21, -5 and 11, and u's out-port at 0 lands 5 px from
+// p's: each step is hemmed, +8 and +16 by q, -8 by p, -16 by r, and ±24
+// lie off the face, and the one clear spot beside, 3, lies on it. u keeps
+// its port, logged as finding no spot. The control: with q at 19 the step
+// +8 is clear, and u's port takes it.
+func TestRoute_ATerminalsPortTakesNoSpotBeside(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		q, at float64
+		found bool
+	}{
+		{"every step hemmed", 11, 0, false},
+		{"the control", 19, 8, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := shaped(t, func(lv *lgraph.Level) {
+				for i := range lv.Nodes {
+					switch lv.Nodes[i].ID {
+					case "r", "p", "q":
+						lv.Nodes[i].Terminal, lv.Nodes[i].W, lv.Nodes[i].H = true, 8, 0
+					case "u":
+						lv.Nodes[i].Terminal, lv.Nodes[i].W, lv.Nodes[i].H = true, 40, 0
+					}
+				}
+			}, "r->c", "p->a", "q->b", "u->h")
+			xs := map[string]float64{"r": -21, "p": -5, "q": tc.q, "u": 0, "h": 100, "a": 200, "b": 300, "c": 400}
+			_, route := routed(t, g, screen, xs)
+			assert.InDelta(t, tc.at, route("u->h#0")[0].X, 1e-9, "u->h's out-port")
+			var gave []map[string]any
+			for _, rc := range logged(t, g, screen, xs, "port_gave_way") {
+				if rc["edge"] == "u->h#0" && rc["end"] == "head" {
+					gave = append(gave, rc)
+				}
+			}
+			require.Len(t, gave, 1, "u->h's port gives way once, found or not")
+			assert.Equal(t, tc.found, gave[0]["found"])
+			assert.Equal(t, false, gave[0]["beside"])
 		})
 	}
 }

@@ -22,8 +22,10 @@ import (
 // column of the exit whose first hop ends on the port follows it (follow).
 // Where no step of the port's lands on a clear spot, it takes one exactly
 // InLaneGap beside the ends it must clear (besideSpot), unless it is a
-// terminal's, where the parent level anchors its wire (S9). Each port
-// that gives way is logged, found or not.
+// terminal's, where the parent level anchors its wire (S9), or its wire
+// runs straight from it on its x to the next stop, which a spot beside
+// would give two bends (straightAt). Each port that gives way is logged,
+// found or not.
 func (r *router) deconflict(ctx context.Context) {
 	for e, chain := range r.g.Chains {
 		if len(chain) < 2 {
@@ -47,7 +49,7 @@ func (r *router) deconflict(ctx context.Context) {
 			}
 			x, passes, ok := r.spot(c, e, v, which, x0)
 			beside, refused := false, 0
-			if !ok && !r.g.IsTerminal(v) {
+			if !ok && !r.g.IsTerminal(v) && !r.straightAt(e, which) {
 				x, refused, ok = r.besideSpot(c, e, v, which, i, x0)
 				beside = ok
 			}
@@ -121,12 +123,23 @@ func (r *router) spot(c, e, v, which int, x0 float64) (x float64, passes, ok boo
 	return x, passes, ok
 }
 
+// straightAt reports whether the wire of edge e runs straight from its
+// end which (its head or its tail) on its x to the next stop, through the
+// end's channel (S8, Ports).
+func (r *router) straightAt(e, which int) bool {
+	st := r.wires[e].stops
+	if which == ports.Tail {
+		return math.Abs(st[len(st)-1]-st[len(st)-2]) <= noise
+	}
+	return math.Abs(st[1]-st[0]) <= noise
+}
+
 // besideSpot is the spot a port of edge e on node v (which: its head or
 // its tail), stop i of its wire at x0 in channel c, gives way to where no
 // step of spot is clear (S8, Ports): of the spots exactly InLaneGap
 // beside another node's port or side column, or a dummy column, in
 // channel c, within four steps of x0, nearest first, right before left,
-// the first that lies over the middle nine tenths of its face's usable
+// each once (two within float noise one spot), the first that lies over the middle nine tenths of its face's usable
 // span, is clear as a step's spot must be, passes no other end of v,
 // leaves its wire no jog shorter than Q2's floor (jogFloor) against the
 // stop next to it, and leaves the channel's lane order releasing no more
@@ -157,6 +170,8 @@ func (r *router) besideSpot(c, e, v, which, i int, x0 float64) (x float64, refus
 		}
 		return cmp.Compare(b, a) // right before left
 	})
+	// Two ends 2 × InLaneGap apart give the spot between them twice.
+	spots = slices.CompactFunc(spots, func(a, b float64) bool { return math.Abs(a-b) <= noise })
 	next := r.wires[e].stops[1]
 	if which == ports.Tail {
 		next = r.wires[e].stops[i-1]
