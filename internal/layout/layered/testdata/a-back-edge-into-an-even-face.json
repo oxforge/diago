@@ -1,0 +1,87 @@
+{
+  "type": "flow",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "n0",
+      "shape": "circle"
+    },
+    {
+      "id": "n1",
+      "label": "n1",
+      "shape": "hexagon"
+    },
+    {
+      "id": "n2",
+      "label": "n2",
+      "shape": "rect"
+    },
+    {
+      "id": "n3",
+      "label": "n3",
+      "shape": "hexagon"
+    },
+    {
+      "id": "n4",
+      "label": "n4",
+      "shape": "cylinder"
+    },
+    {
+      "id": "n5",
+      "label": "n5",
+      "shape": "circle"
+    }
+  ],
+  "edges": [
+    {
+      "id": "n5->n3#0",
+      "from": "n5",
+      "to": "n3"
+    },
+    {
+      "id": "n3->n2#0",
+      "from": "n3",
+      "to": "n2"
+    },
+    {
+      "id": "n0->n5#0",
+      "from": "n0",
+      "to": "n5"
+    },
+    {
+      "id": "n2->n3#0",
+      "from": "n2",
+      "to": "n3"
+    },
+    {
+      "id": "n0->n5#1",
+      "from": "n0",
+      "to": "n5"
+    },
+    {
+      "id": "n0->n5#2",
+      "from": "n0",
+      "to": "n5"
+    },
+    {
+      "id": "n0->n3#0",
+      "from": "n0",
+      "to": "n3"
+    },
+    {
+      "id": "n1->n5#0",
+      "from": "n1",
+      "to": "n5"
+    },
+    {
+      "id": "n4->n0#0",
+      "from": "n4",
+      "to": "n0"
+    },
+    {
+      "id": "n5->n2#0",
+      "from": "n5",
+      "to": "n2"
+    }
+  ]
+}

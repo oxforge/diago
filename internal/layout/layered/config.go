@@ -37,6 +37,7 @@ type Config struct {
 	MarginY     float64         // S11: the canvas margin above and below, in the output frame
 	GroupPadX   float64         // S9: a group's padding left and right of its content, in the output frame
 	GroupPadY   float64         // S9: a group's padding below its content, and above it when untitled, in the output frame
+	HeadRow     float64         // S9: what a group that holds anything adds to GroupPadY, a row for a head between a face and the frame in text under DOWN and UP; 0 elsewhere
 	TitleInset  float64         // S9, C13: a group title's start, from its group's left side, in the output frame
 	TitleMid    float64         // S9, C13: a group title's center, below its group's top side, in the output frame
 	TitleGap    float64         // S9: the clear space between a group title and the content below it, in the output frame
@@ -67,11 +68,14 @@ func ScreenConfig(node, member, label, group size.Font) Config {
 // records in Dir. The cross axis is columns under DOWN and UP and rows
 // under RIGHT and LEFT; a row is twice as tall as a column is wide, so the
 // cross-axis distances shrink and the flow-axis ones grow under RIGHT and
-// LEFT. The size values and the margins are in the output frame and stay.
-// Layout rejects a text Config built for AUTO or for the other axis than
-// the direction it resolves: DOWN and UP share their values, as do RIGHT
-// and LEFT, so a Config built for DOWN serves UP. Resolve AUTO with
-// frame.Resolve before building one.
+// LEFT. The size values and the margins are in the output frame and stay,
+// but for the head row: one under DOWN and UP, where the terminals lie on
+// a group's top and bottom sides, so a head entering there keeps a row
+// inside the frame (S9), and none under RIGHT and LEFT. Layout rejects a
+// text Config built for AUTO or for the other axis than the direction it
+// resolves: DOWN and UP share their values, as do RIGHT and LEFT, so a
+// Config built for DOWN serves UP. Resolve AUTO with frame.Resolve before
+// building one.
 func TextConfig(dir model.Direction) Config {
 	c := Config{
 		Text:    true,
@@ -81,12 +85,13 @@ func TextConfig(dir model.Direction) Config {
 		LoopMinH: 5, BaseGap: 3, LaneGap: 1, InLaneGap: 2, TerminalGap: 2, Snap: 0.5,
 		LabelGap: 1, CardStep: 1, EnvDepth: 1, EnvHalf: 1,
 		MarginX: 2, MarginY: 1,
-		GroupPadX: 3, GroupPadY: 1, TitleInset: 3, TitleMid: 0.5, TitleGap: 1, TitlePad: 1,
+		GroupPadX: 3, GroupPadY: 1, HeadRow: 1, TitleInset: 3, TitleMid: 0.5, TitleGap: 1, TitlePad: 1,
 		LabelPad: 1,
 	}
 	if sideways(dir) {
 		c.NodeGap, c.Clearance, c.Reach = 2, 1, 2
 		c.BaseGap, c.LaneGap, c.InLaneGap, c.TerminalGap = 4, 2, 1, 1
+		c.HeadRow = 0
 	}
 	return c
 }

@@ -1,0 +1,19 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "m", "label": "M"},
+    {"id": "n", "label": "N"},
+    {"id": "q", "label": "Feed"},
+    {"id": "p", "label": "Shared collector"}
+  ],
+  "edges": [
+    {"from": "m", "to": "n"},
+    {"from": "n", "to": "p"},
+    {"from": "q", "to": "p"}
+  ],
+  "groups": [
+    {"id": "g", "label": "Outer", "contains": ["h"]},
+    {"id": "h", "label": "Inner", "contains": ["m", "n"]}
+  ]
+}

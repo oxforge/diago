@@ -165,6 +165,142 @@ func TestLayout_AnUntitledGroupPadsItsTopLikeItsBottom(t *testing.T) {
 	assert.Zero(t, gr.LabelWidth)
 }
 
+// TestLayout_AWireEnteringATextGroupHeadsInsideItsFrame pins S9's text
+// padding: a wire that crosses a group's side to a node inside it ends
+// on that node's face with the cell just outside the face, where the
+// text art draws a head, inside the group's box and off its frame, the
+// box's edge cells (C6.2), so the head touches the face and the frame
+// keeps a junction in the wire's column. A back edge and a forward one
+// enter a group of two stacked nodes, titled or not, and nested in an
+// untitled group with Notifier, through both frames: under DOWN and UP
+// through each group's bottom side and its top side alike, under RIGHT
+// and LEFT, where no terminal lies on a top or bottom side, through their
+// left and right sides; each fixture enters each of its groups through
+// both. The titled top side, its band's gap row inside the frame, is the
+// control.
+func TestLayout_AWireEnteringATextGroupHeadsInsideItsFrame(t *testing.T) {
+	entries := func(title string, outer bool) model.Graph {
+		g := graph(t, map[string]string{"browser": "Browser", "edge": "CDN Edge", "app": "App Server", "sessions": "Session Store", "orders": "Orders DB", "notify": "Notifier"},
+			"browser:rounded->edge", "edge->app", "app->sessions:cylinder", "app->orders:cylinder", "sessions->orders", "app->notify")
+		groups := []model.Group{{ID: "core", Label: title, Contains: []string{"app", "orders"}}}
+		if outer {
+			groups = append(groups, model.Group{ID: "cloud", Contains: []string{"notify"}, Children: []string{"core"}})
+		}
+		return grouped(g, groups...)
+	}
+	fixtures := []struct {
+		name   string
+		g      model.Graph
+		groups []string
+	}{
+		{"titled", entries("Core", false), []string{"core"}},
+		{"untitled", entries("", false), []string{"core"}},
+		{"nested", entries("", true), []string{"core", "cloud"}},
+	}
+	col := func(x float64) int { return int(math.Floor(x / cellW)) }
+	row := func(y float64) int { return int(math.Floor(y / cellH)) }
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			crossed := map[string]map[string]int{}
+			for _, f := range fixtures {
+				crossed[f.name] = map[string]int{}
+				g := f.g
+				g.Direction = dir
+				pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.TextLimits(dir), Direction: dir, EdgeIDs: ids(g), Text: true}) {
+					t.Errorf("%s: %s %s: %s", f.name, v.Rule, v.Subject, v.Detail)
+				}
+				for _, e := range pg.Edges {
+					last := len(e.Points) - 1
+					for _, end := range []struct {
+						node     string
+						at, next model.Point
+					}{{e.From, e.Points[0], e.Points[1]}, {e.To, e.Points[last], e.Points[last-1]}} {
+						n := box(positioned(t, pg, end.node))
+						// the cell outside the face the end lies on, and the
+						// side of a group's box the terminal segment crosses
+						// when its next point lies beyond that side
+						var c, r int
+						var side func(gr model.PositionedGroup) string
+						switch {
+						case end.at.X == end.next.X && math.Abs(end.at.Y-n[3]) < 0.5:
+							c, r = col(end.at.X), row(n[3])
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.Y > gr.Y+gr.Height, "bottom") }
+						case end.at.X == end.next.X && math.Abs(end.at.Y-n[1]) < 0.5:
+							c, r = col(end.at.X), row(n[1])-1
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.Y < gr.Y, "top") }
+						case end.at.Y == end.next.Y && math.Abs(end.at.X-n[2]) < 0.5:
+							c, r = col(n[2]), row(end.at.Y)
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.X > gr.X+gr.Width, "right") }
+						case end.at.Y == end.next.Y && math.Abs(end.at.X-n[0]) < 0.5:
+							c, r = col(n[0])-1, row(end.at.Y)
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.X < gr.X, "left") }
+						default:
+							t.Fatalf("%s: %s: an end off its node %s's box: %v", f.name, e.ID, end.node, end.at)
+						}
+						for _, gr := range pg.Groups {
+							left, top, right, bottom := col(gr.X), row(gr.Y), col(gr.X+gr.Width)-1, row(gr.Y+gr.Height)-1
+							if c < left || c > right || r < top || r > bottom {
+								continue
+							}
+							assert.True(t, c > left && c < right && r > top && r < bottom,
+								"%s: %s at %s: its head's cell (%d, %d) lies on group %s's frame, columns %d to %d, rows %d to %d", f.name, e.ID, end.node, c, r, gr.ID, left, right, top, bottom)
+							if s := side(gr); s != "" {
+								crossed[f.name][gr.ID+" "+s]++
+							}
+						}
+					}
+				}
+			}
+			sides := [2]string{"bottom", "top"}
+			if dir == model.Right || dir == model.Left {
+				sides = [2]string{"left", "right"}
+			}
+			for _, f := range fixtures {
+				for _, gr := range f.groups {
+					for _, s := range sides {
+						assert.Positive(t, crossed[f.name][gr+" "+s], "%s: a wire enters group %s through its %s side: %v", f.name, gr, s, crossed[f.name])
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestLayout_ATextGroupKeepsAHeadRowUnderDownAndUp pins S9's head row:
+// in text a group that holds anything pads its content by GroupPadY +
+// HeadRow below, two rows under DOWN and UP and one under RIGHT and
+// LEFT, and an empty group, which has no face, keeps GroupPadY under its
+// title band.
+func TestLayout_ATextGroupKeepsAHeadRowUnderDownAndUp(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := grouped(graph(t, nil, "x->a"),
+				model.Group{ID: "full", Label: "Full", Contains: []string{"a"}},
+				model.Group{ID: "empty", Label: "Empty"})
+			g.Direction = dir
+			pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
+			require.NoError(t, err)
+			a, full, empty := box(positioned(t, pg, "a")), group(t, pg, "full"), group(t, pg, "empty")
+			rows := 2.0
+			if dir == model.Right || dir == model.Left {
+				rows = 1
+			}
+			assert.InDelta(t, rows*cellH, full.Y+full.Height-a[3], 1e-9, "below the content: GroupPadY and the head row")
+			assert.InDelta(t, band("Empty", TextConfig(dir))*cellH+cellH, empty.Height, 1e-9, "an empty group: its title band and GroupPadY")
+		})
+	}
+}
+
+// sideIf is the side s when ok, else "".
+func sideIf(ok bool, s string) string {
+	if ok {
+		return s
+	}
+	return ""
+}
+
 // TestLayout_AnEdgelessNodeJoinsARowWithRoom pins S3's isolated nodes in
 // a group: iso, connected to nothing, joins the short last row beside c
 // instead of widening the first row, where every source sits, so the

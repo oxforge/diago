@@ -1,0 +1,38 @@
+{
+  "type": "flow",
+  "nodes": [
+    {
+      "id": "run",
+      "label": "Run job"
+    },
+    {
+      "id": "retry",
+      "label": "Retry?",
+      "shape": "rounded"
+    },
+    {
+      "id": "done",
+      "label": "Done"
+    }
+  ],
+  "edges": [
+    {
+      "from": "run",
+      "to": "retry"
+    },
+    {
+      "from": "retry",
+      "to": "run",
+      "label": "again"
+    },
+    {
+      "from": "retry",
+      "to": "retry",
+      "label": "wait"
+    },
+    {
+      "from": "retry",
+      "to": "done"
+    }
+  ]
+}

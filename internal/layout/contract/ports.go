@@ -1,6 +1,8 @@
 package contract
 
 import (
+	"math"
+
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -181,6 +183,48 @@ func (c *checker) checkShapePorts() {
 					c.add("C8.5", starts[j].edge, "leaves %s %s from the %v vertex that edge %s already uses",
 						n.Shape, n.ID, starts[j].at, starts[i].edge)
 				}
+			}
+		}
+	}
+}
+
+// checkCornerEnds verifies C8.6: in the text profile, with the Limits'
+// cell set, no wire end lies on a corner cell of its node's box, where the
+// wire would meet the box at its corner: an end whose terminal segment is
+// vertical, on the top or bottom side, on the box's first or last column,
+// and one whose terminal segment is horizontal, on the left or right
+// side, on its first or last row, a point on a cell boundary lying in the
+// cell right of it or below it (C6.2).
+func (c *checker) checkCornerEnds() {
+	if !c.opts.Text || c.lim.CellW <= 0 || c.lim.CellH <= 0 {
+		return
+	}
+	cell := func(v, size float64) float64 { return math.Floor(v/size + 1e-9) }
+	for _, e := range c.pg.Edges {
+		if !routed(e) {
+			continue
+		}
+		first, last := stubRuns(e.Points)
+		for _, end := range []struct {
+			node   string
+			p, nxt model.Point
+			name   string
+		}{
+			{e.From, e.Points[0], first.end, "source"},
+			{e.To, e.Points[len(e.Points)-1], last.end, "target"},
+		} {
+			n, ok := c.nodes[end.node]
+			if !ok {
+				continue
+			}
+			b := nodeBox(n)
+			at, lo, hi, axis := cell(end.p.Y, c.lim.CellH), cell(b.top, c.lim.CellH), cell(b.bottom, c.lim.CellH)-1, "row"
+			if math.Abs(end.p.Y-end.nxt.Y) > orthoTol {
+				at, lo, hi, axis = cell(end.p.X, c.lim.CellW), cell(b.left, c.lim.CellW), cell(b.right, c.lim.CellW)-1, "column"
+			}
+			if at <= lo || at >= hi {
+				c.add("C8.6", e.ID, "%s end (%.2f,%.2f) on %s %s lies on a corner cell, %s %.0f of %.0f to %.0f",
+					end.name, end.p.X, end.p.Y, n.Shape, n.ID, axis, at, lo, hi)
 			}
 		}
 	}

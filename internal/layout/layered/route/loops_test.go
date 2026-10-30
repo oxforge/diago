@@ -233,11 +233,15 @@ func TestRoute_APinnedSelfLoopBlocksANeighborsSideColumn(t *testing.T) {
 	// m's right vertex column, Reach outside it, is where its own loop
 	// runs; n->u's side attachment on n's end would otherwise land on
 	// that same column and run right through the loop's leg. Replayed,
-	// n->u leaves u's side face and is no member of u->n's bundle: the
-	// channel holds three lanes.
+	// n->u leaves u's side face and is no member of u->n's bundle: its
+	// port on n's face ranks before u->n's, on the left side its head
+	// attaches at (S8, Ports), and runs straight up to its column, one
+	// bend; the channel holds two lanes.
 	r, route := twice(t, g, screen, map[string]float64{"u": 370, "m": 200, "n": 320})
-	assertRoute(t, pts(240, 124, 260, 124, 260, 72, 200, 72, 200, 104), route("m->m#0"))
+	assertRoute(t, pts(240, 116, 260, 116, 260, 72, 200, 72, 200, 96), route("m->m#0"))
+	assert.Equal(t, []int{2}, r.Lanes, "the channel's lanes")
 	nu := route("n->u#0")
+	assert.Len(t, nu, 3, "n->u runs straight up to its column: %v", nu)
 	for _, p := range nu {
 		assert.GreaterOrEqual(t, math.Abs(p.X-260), screen.LaneGap, "n->u keeps a lane gap from m's loop column: %v", nu)
 	}

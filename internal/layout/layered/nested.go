@@ -44,8 +44,10 @@ type scope struct {
 	out      *levelLayout
 
 	// After layout, in the level's own frame:
-	lo, hi model.Point     // the content's bounds: node boxes and routes
-	at     map[int]float64 // per graph edge with a terminal here: the terminal's cross-axis position
+	lo, hi model.Point        // the content's bounds: node boxes and routes
+	at     map[int]float64    // per graph edge with a terminal here: the terminal's cross-axis position
+	slide  map[int][2]float64 // per graph edge with a terminal here: the shifts its anchor may take along with its wire inside (terminalSlide), in the text profile
+	shift  map[int]float64    // per graph edge with a terminal here: the shift its anchor took in the parent level (S8, Stops), which its wire inside takes along
 	// A group's box, around its content (S9):
 	w, h  float64     // its extents before S4 stretches it in its parent level
 	in    model.Point // the content's top-left corner, from the box's
@@ -227,7 +229,7 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 					continue
 				}
 				k := n.levels[ch.Container]
-				ed.Anchor[end] = lgraph.Anchor{On: true, At: k.at[l.carries[le]] - k.lo.X + k.in.X - k.w/2}
+				ed.Anchor[end] = lgraph.Anchor{On: true, At: k.at[l.carries[le]] - k.lo.X + k.in.X - k.w/2, Slide: k.slide[l.carries[le]]}
 			}
 		}
 		out, err := arrangeLevel(ctx, l.lv, l.reversed, n.cfg, n.dir, n.keys(c), n.fans(c), n.scopePrevious(c))
@@ -238,6 +240,8 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 	}
 	l.bounds(n.cfg.Text)
 	l.at = map[int]float64{}
+	l.slide, l.shift = map[int][2]float64{}, map[int]float64{}
+	still := n.cfg.Text && !n.congruent(c)
 	for le, ed := range l.lv.Edges {
 		pts := l.out.Route.Edges[le]
 		switch {
@@ -245,8 +249,16 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 			l.at[l.carries[le]] = pts[0].X
 		case l.lv.Nodes[ed.To].Terminal:
 			l.at[l.carries[le]] = pts[len(pts)-1].X
+		default:
+			continue
+		}
+		if still {
+			if sl, ok := terminalSlide(l.out, le, n.cfg); ok {
+				l.slide[l.carries[le]] = sl
+			}
 		}
 	}
+	n.shifts(c)
 	// a group's level logs its box; the root's, which has none, its
 	// content's extents
 	w, h := l.hi.X-l.lo.X, l.hi.Y-l.lo.Y

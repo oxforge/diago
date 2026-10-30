@@ -100,8 +100,10 @@ func (r *router) follow(c, e int) bool {
 // spot returns the spot that a port of edge e on node v (which: its head
 // or its tail), at x0 in channel c, gives way to (S8, Ports): of the
 // spots the in-lane gap apart, up to four times, right before left, that
-// lie over the middle nine tenths of its face's usable span, are clear of
-// other nodes' ports and side columns and of dummy columns and keep half
+// lie over the middle nine tenths of its face's usable span (a text
+// face's corner cells included, where its node then grows for room, S8
+// Room), are clear of other nodes' ports and side columns and of dummy
+// columns and keep half
 // the in-lane gap from v's other ends, the first that passes no other end
 // of v, else the first, which passes one. ok is false when no spot is
 // clear.
@@ -371,8 +373,12 @@ func (r *router) span(v, which int) ports.Span {
 // off the span a port would sit on a cylinder's cap or a hexagon's or
 // parallelogram's angled side, where no stub along the flow axis leaves
 // its side (C7). In the text profile the nine tenths may reach a corner
-// cell of the box: a port gives way (spot) or snaps (endMoves) there, but
-// never slides there (slides, Span.Inside).
+// cell of the box: a port gives way (spot) or snaps (endMoves) there, its
+// node then growing there for room (S8, Room). A port slides onto a
+// corner cell only onto its wire's run, or onto the other end's x of a
+// one-hop wire at a group's port (anchoredHop), where its node may grow
+// there, and there whether or not the nine tenths reach it (slidesOnto,
+// grows).
 func (r *router) onSpan(v, which int, x float64) bool {
 	lo, hi := r.span(v, which).Inner()
 	off := x - r.x[v]

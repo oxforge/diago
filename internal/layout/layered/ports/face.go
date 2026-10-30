@@ -10,6 +10,7 @@ package ports
 import (
 	"math"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -36,6 +37,7 @@ func Pinned(s model.Shape, text bool) bool {
 type Span struct {
 	Lo, Hi float64
 	Cells  bool
+	Pad    [2]float64 // room at the low and the high end that the ports do not spread over (S8, Room): a text face grown for a corner end keeps its ports where they were
 }
 
 // At is the position of port k (from 0) of n spread evenly over the span:
@@ -47,6 +49,9 @@ type Span struct {
 // one on the middle itself the cell after it. The zero Span puts every
 // port on the center.
 func (s Span) At(k, n int) float64 {
+	if s.Pad != [2]float64{} {
+		return Span{Lo: s.Lo + s.Pad[0], Hi: s.Hi - s.Pad[1], Cells: s.Cells}.At(k, n)
+	}
 	if !s.Cells {
 		return s.Lo + (s.Hi-s.Lo)*float64(k+1)/float64(n+1)
 	}
@@ -121,6 +126,24 @@ func Faces(s model.Shape, w, h float64, dir model.Direction, text bool) (in, out
 		}
 	}
 	return full, full
+}
+
+// CornerRoom is the cells a text-profile node grows by at a corner of its
+// faces where a wire end lands on its corner cell (S8, Room): one under
+// RIGHT and LEFT, two under DOWN and UP, where widths stay even (S1).
+func CornerRoom(dir model.Direction) float64 {
+	if dir == model.Right || dir == model.Left {
+		return 1
+	}
+	return 2
+}
+
+// FacesOf is Faces for level node nd, whose in- and out-face keep the
+// room it grew by (lgraph.Node.Room) out of their ports' spread (Span.Pad).
+func FacesOf(nd lgraph.Node, dir model.Direction, text bool) (in, out Span) {
+	in, out = Faces(nd.Shape, nd.W, nd.H, dir, text)
+	in.Pad, out.Pad = nd.Room, nd.Room
+	return in, out
 }
 
 // Sides returns the usable spans of the left and the right face of a node

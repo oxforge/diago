@@ -17,6 +17,7 @@ import (
 
 // Options carries S8's values from the Config (S14).
 type Options struct {
+	Gap       float64           // the node gap: clear space between neighbors in a layer (S7), which a node growing for a corner end keeps (S8, Room)
 	Clearance float64           // the node clearance: a side column keeps it from the other vertices of its row
 	Span      float64           // the straighten span: a jog this short is closed by moving a stop, not drawn
 	Reach     float64           // a side column's and the innermost self-loop's distance outside its node
@@ -142,7 +143,7 @@ func sum(xs []int) int {
 func (r *router) init() {
 	g := r.g
 	n := len(g.Level.Edges)
-	r.ranks = ports.Ranks(g, ports.Off(r.o.Side))
+	r.ranks = ports.Ranks(g, r.o.Side)
 	r.loops = make([][]int, len(g.Level.Nodes))
 	for e := range g.Level.Edges {
 		if g.Level.SelfLoop(e) {
@@ -173,7 +174,7 @@ func (r *router) reversed(e int) bool { return r.g.Reversed != nil && r.g.Revers
 // faces returns node v's in- and out-face spans (S8, Shape ports).
 func (r *router) faces(v int) (in, out ports.Span) {
 	n := r.node(v)
-	return ports.Faces(n.Shape, n.W, n.H, r.o.Dir, r.o.Text)
+	return ports.FacesOf(n, r.o.Dir, r.o.Text)
 }
 
 // inset is how far inside node v's box its drawn outline lies on face f at

@@ -14,6 +14,7 @@ type Node struct {
 	Group    bool // a laid-out child group, entering its parent level as a box (S9)
 	Terminal bool // where an edge that crosses the level's container meets its border (S9)
 	W, H     float64
+	Room     [2]float64 // in the text profile, the cells W grew by at its low and high end for a corner end (S8, Room), which its ports do not spread over
 }
 
 // Edge is one edge of a level. From and To index Level.Nodes.
@@ -34,10 +35,13 @@ type LoopRoom struct{ Across, Leg float64 }
 
 // Anchor fixes an edge end's port on a group's face (S9): At is the
 // cross-axis offset from the group's center of the terminal that carries
-// the edge on inside the group.
+// the edge on inside the group. In the text profile Slide is the least and
+// the greatest shift from At, a whole number of cells, that the port may
+// take along with the wire inside the group (S8, Stops): zero for none.
 type Anchor struct {
-	On bool
-	At float64
+	On    bool
+	At    float64
+	Slide [2]float64
 }
 
 // Level is one scope's nodes and edges, each in declaration order: the

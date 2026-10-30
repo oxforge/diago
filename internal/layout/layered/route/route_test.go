@@ -240,4 +240,4 @@ func TestRoute_ATerminalChannelCloses(t *testing.T) {
 }
 
 // text is the S14 text Config's routing under DOWN, in cells.
-var text = Options{Clearance: 2, Span: 1, Reach: 3, BaseGap: 3, LaneGap: 1, InLaneGap: 2, Snap: 0.5, Dir: model.Down, Text: true}
+var text = Options{Gap: 5, Clearance: 2, Span: 1, Reach: 3, BaseGap: 3, LaneGap: 1, InLaneGap: 2, Snap: 0.5, Dir: model.Down, Text: true}

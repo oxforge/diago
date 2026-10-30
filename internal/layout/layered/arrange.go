@@ -47,22 +47,54 @@ func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Co
 		return nil, fmt.Errorf("layered: %w", err)
 	}
 	pl.route.Fans = fans
+	if err := pass(ctx, pl); err != nil {
+		return nil, err
+	}
+	if cfg.Text {
+		// A node grows for a corner end where it stands (S8, Room); one
+		// that its row keeps from it grows before placement, once at each
+		// corner, and the level is placed and routed again, up to
+		// roomPasses times.
+		sources := fanSources(pl.Level, fans)
+		blocked := roomCorners(ctx, &pl.levelLayout, cfg, sources)
+		before := make([][2]bool, len(pl.Level.Nodes))
+		for range roomPasses {
+			if !growBefore(ctx, pl.Graph, blocked, cfg, sources, before) {
+				break
+			}
+			if err := pass(ctx, pl); err != nil {
+				return nil, err
+			}
+			blocked = roomCorners(ctx, &pl.levelLayout, cfg, sources)
+		}
+	}
+	return &pl.levelLayout, nil
+}
+
+// roomPasses is how many times at most a text level is placed and routed
+// again for the nodes its rows keep from growing for a corner end where
+// they stand (S8, Room): a count, unit-free (S0).
+const roomPasses = 3
+
+// pass places and routes pl's level, a second time when the router
+// attaches an end at a side (S7, S8).
+func pass(ctx context.Context, pl *plan) error {
 	lg, po, ro := pl.Graph, pl.place, pl.route
 	x := place.Place(ctx, lg, po)
 	routed := route.Route(ctx, lg, x, ro)
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("layered: %w", err)
+		return fmt.Errorf("layered: %w", err)
 	}
 	if anySide(routed.Side) {
 		po.Side, ro.Side = routed.Side, routed.Side
 		x = place.Place(ctx, lg, po)
 		routed = route.Route(ctx, lg, x, ro)
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("layered: %w", err)
+			return fmt.Errorf("layered: %w", err)
 		}
 	}
 	pl.X, pl.Route = x, routed
-	return &pl.levelLayout, nil
+	return nil
 }
 
 // plan is a level through S6, with the options S7 and S8 take.
@@ -115,7 +147,7 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 			InLaneGap: cfg.InLaneGap, Dir: dir, Text: cfg.Text,
 		},
 		route: route.Options{
-			Clearance: cfg.Clearance, Span: cfg.Span, Reach: cfg.Reach,
+			Gap: cfg.NodeGap, Clearance: cfg.Clearance, Span: cfg.Span, Reach: cfg.Reach,
 			BaseGap: cfg.BaseGap, LaneGap: cfg.LaneGap, InLaneGap: cfg.InLaneGap, Snap: cfg.Snap,
 			Dir: dir, Text: cfg.Text,
 		},

@@ -43,7 +43,7 @@ func TestTextConfig_IsTheS14Table(t *testing.T) {
 			Text: true, Dir: dir, Size: sizes, NodeGap: 5, DummyWidth: 1, Clearance: 2, Span: 1, Reach: 3,
 			LoopMinH: 5, BaseGap: 3, LaneGap: 1, InLaneGap: 2, TerminalGap: 2, Snap: 0.5,
 			LabelGap: 1, CardStep: 1, EnvDepth: 1, EnvHalf: 1, MarginX: 2, MarginY: 1,
-			GroupPadX: 3, GroupPadY: 1, TitleInset: 3, TitleMid: 0.5, TitleGap: 1, TitlePad: 1,
+			GroupPadX: 3, GroupPadY: 1, HeadRow: 1, TitleInset: 3, TitleMid: 0.5, TitleGap: 1, TitlePad: 1,
 			LabelPad: 1,
 		}
 	}

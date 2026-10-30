@@ -41,7 +41,7 @@ func Toward(g *lgraph.Graph, ranks [][2]Rank, x []float64, e int, dir model.Dire
 		return x[next]
 	}
 	nd := g.Level.Nodes[n]
-	in, _ := Faces(nd.Shape, nd.W, nd.H, dir, text)
+	in, _ := FacesOf(nd, dir, text)
 	return x[next] + ranks[e][Tail].Offset(in)
 }
 

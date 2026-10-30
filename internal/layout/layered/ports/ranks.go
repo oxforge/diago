@@ -73,42 +73,38 @@ func LoopStep(inLaneGap, room float64) float64 {
 	return max(inLaneGap, room)
 }
 
-// Off turns side attachments into the ends they hold off their faces, as
-// Ranks takes them; nil stays nil.
-func Off(side [][2]Vertex) [][2]bool {
-	if side == nil {
-		return nil
-	}
-	out := make([][2]bool, len(side))
-	for e, s := range side {
-		out[e] = [2]bool{s[0] != Bottom, s[1] != Bottom}
-	}
-	return out
-}
-
 // Ranks derives every chain end's slot from the ordering (S8). The ends on
 // a node's out-face sort by the in-layer index of the next vertex along
 // their chains, the ends on its in-face by the index of the previous
 // vertex. A tie is a bundle of one-hop edges between the same two
 // vertices: it goes by the far ends' anchors when those are anchored on a
 // group's face (S9), the order the router lays the bundle in, so that the
-// slots placement aligns on are the ones it routes; then by edge order.
-// side marks the ends the router attached at a side, nil for none: they
-// take no slot, and the rest spread over the face without them. An
-// anchored end (S9) takes its anchor and no slot.
-func Ranks(g *lgraph.Graph, side [][2]bool) [][2]Rank {
+// slots placement aligns on are the ones it routes; then by the side the
+// router attached the far end at, the left before the rest and the right
+// after them, where the wire runs, so that the bundle crosses nothing;
+// then by edge order. side holds the side the router attached each end at
+// (Bottom for none), nil for none: those ends take no slot, and the rest
+// spread over the face without them. An anchored end (S9) takes its
+// anchor and no slot.
+func Ranks(g *lgraph.Graph, side [][2]Vertex) [][2]Rank {
 	type end struct{ edge, key int }
 	idx := g.Index()
+	at := func(e, which int) Vertex {
+		if side == nil {
+			return Bottom
+		}
+		return side[e][which]
+	}
 	faces := make([][2][]end, len(g.Vertices))
 	for e, chain := range g.Chains {
 		if len(chain) < 2 {
 			continue
 		}
 		head, tail := chain[0], chain[len(chain)-1]
-		if side == nil || !side[e][Head] {
+		if at(e, Head) == Bottom {
 			faces[head][Head] = append(faces[head][Head], end{e, idx[chain[1]]})
 		}
-		if side == nil || !side[e][Tail] {
+		if at(e, Tail) == Bottom {
 			faces[tail][Tail] = append(faces[tail][Tail], end{e, idx[chain[len(chain)-2]]})
 		}
 	}
@@ -127,7 +123,8 @@ func Ranks(g *lgraph.Graph, side [][2]bool) [][2]Rank {
 				if fa, fb := ranks[a.edge][1-which], ranks[b.edge][1-which]; fa.Anchored && fb.Anchored {
 					byAnchor = cmp.Compare(fa.Fixed, fb.Fixed)
 				}
-				return cmp.Or(cmp.Compare(a.key, b.key), byAnchor, cmp.Compare(a.edge, b.edge))
+				bySide := cmp.Compare(sideOrder(at(a.edge, 1-which)), sideOrder(at(b.edge, 1-which)))
+				return cmp.Or(cmp.Compare(a.key, b.key), byAnchor, bySide, cmp.Compare(a.edge, b.edge))
 			})
 			ends = slices.DeleteFunc(ends, func(en end) bool { return ranks[en.edge][which].Anchored })
 			for k, en := range ends {
@@ -136,4 +133,17 @@ func Ranks(g *lgraph.Graph, side [][2]bool) [][2]Rank {
 		}
 	}
 	return ranks
+}
+
+// sideOrder ranks a far end's side among the ends of a bundle (Ranks): an
+// end attached at the left side before one on its face, one at the right
+// side after.
+func sideOrder(v Vertex) int {
+	switch v {
+	case Left:
+		return -1
+	case Right:
+		return 1
+	}
+	return 0
 }

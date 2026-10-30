@@ -1,0 +1,24 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "feat", "label": "Feature eng"},
+    {"id": "train", "label": "Train model"},
+    {"id": "tune", "label": "Hyperparam tune"},
+    {"id": "eval", "label": "Evaluate"},
+    {"id": "good", "label": "Metrics pass?", "shape": "diamond"},
+    {"id": "monitor", "label": "Monitor drift"},
+    {"id": "retrain", "label": "Schedule retrain"}
+  ],
+  "edges": [
+    {"from": "feat", "to": "train"},
+    {"from": "train", "to": "tune"},
+    {"from": "tune", "to": "train"},
+    {"from": "train", "to": "eval"},
+    {"from": "eval", "to": "good"},
+    {"from": "good", "to": "feat"},
+    {"from": "monitor", "to": "retrain"},
+    {"from": "retrain", "to": "train"},
+    {"from": "good", "to": "monitor"}
+  ]
+}

@@ -230,9 +230,10 @@ func TestRoute_ARailRunsStraightIntoItsOwnEnd(t *testing.T) {
 // profile, which the rule does not exempt: a side column that lands within
 // InLaneGap of another edge's port in the channel it enters moves outward
 // by InLaneGap. Replayed, the one-hop back edge b->a leaves both left
-// faces; its column on a, aimed over b's center (10), lands half a cell
-// from a->b's in-port on b (10.5): the column steps out two cells, to 8,
-// and the port stays.
+// faces; its column on a, aimed over b's center (10), a cell line, aims
+// at the cell a lone port takes there, the cell after it (10.5, S8 Side
+// attachments), and lands on a->b's in-port on b (10.5): the column steps
+// out two cells, to 8.5, on a cell's middle, and the port stays.
 func TestRoute_ASideColumnGivesWayInText(t *testing.T) {
 	g := graph(t, map[string]float64{"a": 8, "b": 8}, "a->b", "b->a")
 	for i := range g.Level.Nodes {
@@ -240,7 +241,7 @@ func TestRoute_ASideColumnGivesWayInText(t *testing.T) {
 	}
 	_, route := twice(t, g, text, map[string]float64{"a": 20, "b": 10})
 	assertRoute(t, pts(20.5, 3, 20.5, 5, 10.5, 5, 10.5, 7), route("a->b#0"))
-	assertRoute(t, pts(6, 8.5, 2.5, 8.5, 2.5, 5, 8, 5, 8, 1.5, 16, 1.5), route("b->a#0"))
+	assertRoute(t, pts(6, 8.5, 2.5, 8.5, 2.5, 5, 8.5, 5, 8.5, 1.5, 16, 1.5), route("b->a#0"))
 }
 
 // TestRoute_AColumnFollowsItsPortWhenItGivesWay pins S8's ports: b's port

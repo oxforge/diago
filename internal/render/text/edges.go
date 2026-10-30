@@ -74,6 +74,12 @@ func toCellEdge(e model.PositionedEdge, nodes map[string]model.PositionedNode) (
 	if hasTo {
 		ce.pts[last] = faceCell(ce.pts[last], e.Points[last], e.Points[last-1], to)
 	}
+	if hasFrom {
+		liftBottomEnd(ce.pts, e.Points, 0, 1, from)
+	}
+	if hasTo {
+		liftBottomEnd(ce.pts, e.Points, last, last-1, to)
+	}
 	if i := firstDiagonal(ce.pts); i >= 0 {
 		return ce, errNotAxisAligned(e.From, e.To, i)
 	}
@@ -101,7 +107,35 @@ func toCellEdge(e model.PositionedEdge, nodes map[string]model.PositionedNode) (
 	if i := firstDiagonal(ce.pts); i >= 0 {
 		return ce, errNotAxisAligned(e.From, e.To, i)
 	}
+	if len(ce.pts) == 1 {
+		// The wire collapsed to the one cell between two side faces a
+		// column apart. It is drawn there, as its head or a run, when that
+		// cell can say it; else the wire would vanish, and it is reported.
+		if !ce.sideDeparture || !ce.sideArrival || ce.dir == model.EdgeBoth || (ce.relation != model.RelationNone && ce.relation.Adorned()) {
+			return ce, errCollapsed(e.From, e.To)
+		}
+	}
 	return ce, nil
+}
+
+// liftBottomEnd moves a side end that sits exactly on its box's bottom
+// edge, leaving along that edge, onto the box's last row, with the bend
+// after it (on the same row) so the wire stays straight: the cell row
+// below the box would draw it apart from the box. It applies to the end
+// at index end of the polyline cells, whose neighbor is at index adj.
+func liftBottomEnd(pts []cellPoint, src []model.Point, end, adj int, node model.PositionedNode) {
+	bottom := node.Y + node.Height/2
+	at := src[end]
+	if abs(at.Y-bottom) >= 0.5 || px2row(at.Y) != px2row(src[adj].Y) {
+		return
+	}
+	if left, right := node.X-node.Width/2, node.X+node.Width/2; abs(at.X-left) >= 0.5 && abs(at.X-right) >= 0.5 {
+		return
+	}
+	pts[end].y--
+	if adj != 0 && adj != len(pts)-1 {
+		pts[adj].y--
+	}
 }
 
 // faceCell maps an endpoint, the pixel point at in cell p, onto the border
@@ -267,6 +301,10 @@ func verticalStyleAt(edges []cellEdge, skip, col, row int) lineStyle {
 // drawHeads places ▼ ▲ ► ◄ one cell before the terminal point (the terminal
 // point is on the node border), flush when the end was side-snapped.
 func drawHeads(g *charGrid, ce cellEdge) {
+	if len(ce.pts) == 1 {
+		drawGapCell(g, ce)
+		return
+	}
 	if len(ce.pts) < 2 {
 		return
 	}
@@ -308,4 +346,20 @@ func drawHeads(g *charGrid, ce cellEdge) {
 	default:
 		place(ce.pts[n-1], ce.pts[n-2], ce.sideArrival, ce.arrivalHead)
 	}
+}
+
+// drawGapCell draws a wire that collapsed to the one cell between two
+// side faces: the head of its direction pointing into the face it
+// reaches, else a plain run.
+func drawGapCell(g *charGrid, ce cellEdge) {
+	p := ce.pts[0]
+	head := ce.arrivalHead
+	switch {
+	case ce.relation != model.RelationNone && !ce.directed, ce.dir == model.EdgeNone:
+		g.setGlyph(p.x, p.y, '─')
+		return
+	case ce.relation == model.RelationNone && ce.dir == model.EdgeBackward:
+		head = ce.departureHead
+	}
+	g.setGlyph(p.x, p.y, head)
 }

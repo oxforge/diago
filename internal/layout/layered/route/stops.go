@@ -48,8 +48,9 @@ func (r *router) pinnedEnd(e, which int) bool {
 // the stop within Snap that meets it moves onto it where that stop may
 // (yields), and where it may not, or where two such ends meet (meetEnds),
 // the end moves only where it may itself, or the jog stays. The end never
-// gives way as a port (deconflict), slides along its face (slides) or
-// attaches at a side face (attachRect).
+// gives way as a port (deconflict) or attaches at a side face
+// (attachRect), nor slides along its face (slides) but an anchored port
+// within its anchor's slide (anchorSlides).
 func (r *router) fixedEnd(e, which int) bool {
 	return r.pinnedEnd(e, which) || r.attach[e][which] != nil || r.ranks[e][which].Anchored
 }

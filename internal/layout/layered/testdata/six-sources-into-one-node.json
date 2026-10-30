@@ -1,0 +1,20 @@
+{
+  "type": "flow",
+  "nodes": [
+    {"id": "a", "label": "Source A"},
+    {"id": "b", "label": "Source B"},
+    {"id": "c", "label": "Source C"},
+    {"id": "d", "label": "Source D"},
+    {"id": "e", "label": "Source E"},
+    {"id": "f", "label": "Source F"},
+    {"id": "hub", "label": "Hub"}
+  ],
+  "edges": [
+    {"from": "a", "to": "hub"},
+    {"from": "b", "to": "hub"},
+    {"from": "c", "to": "hub"},
+    {"from": "d", "to": "hub"},
+    {"from": "e", "to": "hub"},
+    {"from": "f", "to": "hub"}
+  ]
+}

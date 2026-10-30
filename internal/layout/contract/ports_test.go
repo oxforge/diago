@@ -244,3 +244,49 @@ func TestCheck_RuleOrder(t *testing.T) {
 			"rule order violated: %s should not come after %s", vs2[i-1].Rule, vs2[i].Rule)
 	}
 }
+
+// TestC8_6_NoEndOnATextFacesCornerCell pins C8.6 on a text-profile scene
+// under DOWN: a on columns 5..14 and rows 1..3 (x 40 to 120, y 16 to
+// 64), b below it on the same columns, rows 8..10, and c beside a on
+// columns 20..29. A wire end on a box's first or last column, its
+// terminal segment vertical, or on its first or last row, its terminal
+// segment horizontal, lies on a corner cell; a point on a cell boundary
+// lies in the cell right of it or below it. The screen profile has no
+// such clause.
+func TestC8_6_NoEndOnATextFacesCornerCell(t *testing.T) {
+	text := Options{Limits: TextLimits(model.Down), Direction: model.Down, Text: true}
+	box := func(id string, x, y float64) model.PositionedNode {
+		return model.PositionedNode{ID: id, Shape: model.ShapeRect, X: x, Y: y, Width: 80, Height: 48}
+	}
+	scene := func(e ...model.PositionedEdge) *model.PositionedGraph {
+		return layout(320, 240, []model.PositionedNode{box("a", 80, 40), box("b", 80, 152), box("c", 200, 40)}, e...)
+	}
+	for _, tc := range []struct {
+		name     string
+		edge     model.PositionedEdge
+		corner   bool
+		subjects string
+	}{
+		{"down the middle, column 10", wire("a", "b", 84, 64, 84, 128), false, ""},
+		{"on the last column, 14", wire("a", "b", 116, 64, 116, 128), true, "a->b#0"},
+		{"on the first column, 5", wire("a", "b", 44, 64, 44, 128), true, "a->b#0"},
+		{"on the boundary of columns 5 and 6, drawn in 6", wire("a", "b", 48, 64, 48, 128), false, ""},
+		{"on the boundary of columns 13 and 14, drawn in 14", wire("a", "b", 112, 64, 112, 128), true, "a->b#0"},
+		{"across from a's right side on its middle row", wire("a", "c", 120, 40, 160, 40), false, ""},
+		{"across from a's right side on its first row", wire("a", "c", 120, 24, 160, 24), true, "a->c#0"},
+		{"across from a's right side on its last row", wire("a", "c", 120, 56, 160, 56), true, "a->c#0"},
+	} {
+		vs := Check(scene(tc.edge), text)
+		assert.Equal(t, tc.corner, has(vs, "C8.6", tc.edge.ID), "%s: %v", tc.name, vs)
+		assert.False(t, has(check(scene(tc.edge)), "C8.6", tc.edge.ID), "%s: the screen profile has no C8.6", tc.name)
+	}
+	// both ends of a wire on the corner columns of both boxes: one finding
+	// per end
+	n := 0
+	for _, v := range Check(scene(wire("a", "b", 116, 64, 116, 128)), text) {
+		if v.Rule == "C8.6" {
+			n++
+		}
+	}
+	assert.Equal(t, 2, n, "the source end and the target end")
+}
