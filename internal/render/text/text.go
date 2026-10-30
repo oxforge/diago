@@ -183,3 +183,9 @@ func drawGroup(g *charGrid, grp model.PositionedGroup, st lineStyle) {
 func errNotAxisAligned(from, to string, seg int) error {
 	return fmt.Errorf("text: edge %s->%s segment %d is not axis-aligned after cell mapping", from, to, seg)
 }
+
+// errCollapsed is the error for edge from->to when its wire collapses to
+// one cell that cannot draw it.
+func errCollapsed(from, to string) error {
+	return fmt.Errorf("text: edge %s->%s collapses to one cell that cannot draw it", from, to)
+}
