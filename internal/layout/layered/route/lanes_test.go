@@ -1060,3 +1060,47 @@ func TestRoute_ANearSwapTakesNoMoveThatReleasesALaneCycle(t *testing.T) {
 	})
 }
 
+// TestRoute_TwoJogsOfOneRailSwapNothing pins S8's lanes: group G's two
+// wires into diamond D, below it, leave anchored ports 3 px either side of
+// D's in-vertex, each jog reaching its lane within InLaneGap of the column
+// the other leaves its lane on, as two jogs that nearly swap columns do;
+// but both end on D's in-vertex, one rail that shares its run, and no swap
+// is logged. The control: N, a rect of no width, in D's place, whose two
+// in-ports sit on one x but form no rail: the two jogs nearly swap, and
+// with none of their stops free to move, the swap is logged moving none.
+func TestRoute_TwoJogsOfOneRailSwapNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name, to string
+		want     []map[string]any
+	}{
+		{"a rail", "D:diamond", nil},
+		{"the control", "N", []map[string]any{rec("columns_swapped", map[string]any{
+			"channel": 0.0, "edges": []any{"G->N#0", "G->N#1"}, "near": true,
+			"moved": "", "stops": 0.0, "from": 0.0, "to": 0.0, "refused": 0.0,
+		})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := shaped(t, func(lv *lgraph.Level) {
+				lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 100, 40
+				lv.Nodes[1].W = 0
+				lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: -3}
+				lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: 3}
+			}, "G->"+tc.to, "G->"+tc.to[:1])
+			ctx, buf := layoutdbgtest.Capture()
+			Route(ctx, g, []float64{0, 0}, screen)
+			assert.Equal(t, tc.want, named(t, buf, "columns_swapped"))
+		})
+	}
+}
+
+// TestClean_ComparesTheReleasesOfEachChannel pins S8's lanes: a near
+// swap's move, or a port's spot beside, is taken only where each channel
+// its stops run through releases no more units from a cycle than it does
+// now; a move that trades a release from one channel to another is
+// refused, though the two release as many in all.
+func TestClean_ComparesTheReleasesOfEachChannel(t *testing.T) {
+	assert.True(t, noMoreReleases([]int{1, 0}, []int{1, 0}), "as many in each")
+	assert.True(t, noMoreReleases([]int{1, 2}, []int{0, 2}), "fewer in one")
+	assert.False(t, noMoreReleases([]int{1, 0}, []int{0, 1}), "one traded to the other channel")
+	assert.False(t, noMoreReleases([]int{0}, []int{1}), "one more")
+}

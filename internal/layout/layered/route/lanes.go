@@ -97,30 +97,38 @@ func (r *router) channelJogs() [][]jog {
 			continue
 		}
 		for i := 0; i+1 < len(w.stops); i++ {
-			j := jog{edge: e, from: w.stops[i], to: w.stops[i+1], toRail: -1, fromRail: -1, head: -1}
 			// settle leaves stops equal, more than Snap apart, or, against an
 			// end that may not move (S8, Stops), apart by less: every jog but
 			// float noise takes a lane
-			if math.Abs(j.to-j.from) <= noise {
+			if math.Abs(w.stops[i+1]-w.stops[i]) <= noise {
 				continue
 			}
-			if i == len(w.stops)-2 {
-				tail := r.end(e, ports.Tail)
-				if r.pinned(tail) && r.attach[e][ports.Tail] == nil && math.Abs(j.to-r.x[tail]) <= r.o.Snap {
-					j.toRail = tail
-				}
-			}
-			if i == 0 {
-				head := r.end(e, ports.Head)
-				j.head = head
-				if r.pinned(head) && r.attach[e][ports.Head] == nil && math.Abs(j.from-r.x[head]) <= r.o.Snap {
-					j.fromRail = head
-				}
-			}
-			channels[w.start+i] = append(channels[w.start+i], j)
+			channels[w.start+i] = append(channels[w.start+i], r.jogAt(e, i))
 		}
 	}
 	return channels
+}
+
+// jogAt is the jog of edge e's wire from its stop i to stop i + 1, its
+// columns as the stops stand, and the pinned in-vertex it ends on or the
+// pinned bottom vertex it starts on, where a rail forms (units).
+func (r *router) jogAt(e, i int) jog {
+	w := r.wires[e]
+	j := jog{edge: e, from: w.stops[i], to: w.stops[i+1], toRail: -1, fromRail: -1, head: -1}
+	if i == len(w.stops)-2 {
+		tail := r.end(e, ports.Tail)
+		if r.pinned(tail) && r.attach[e][ports.Tail] == nil && math.Abs(j.to-r.x[tail]) <= r.o.Snap {
+			j.toRail = tail
+		}
+	}
+	if i == 0 {
+		head := r.end(e, ports.Head)
+		j.head = head
+		if r.pinned(head) && r.attach[e][ports.Head] == nil && math.Abs(j.from-r.x[head]) <= r.o.Snap {
+			j.fromRail = head
+		}
+	}
+	return j
 }
 
 // loopRuns returns, per layer, the self-loops rising into the channel
@@ -163,9 +171,11 @@ type swapMove struct {
 // column the other leaves its lane on but not both within Snap, run two
 // verticals side by side in either order (C9.2): one of their stops moves
 // likewise, on its own side of the stop it faces, by the same choice, but
-// only where the lane order then releases no unit it does not release now
-// (clean); else the next move is tried. The claims take the settled stops
-// first. Each swap is logged (columns_swapped): the channel, the two
+// only where the lane order of each channel its stops run through then
+// releases no more units than it does now (clean); else the next move is
+// tried. Two jogs of one rail, into one pinned in-vertex or out of one
+// bottom vertex, swap nothing: they share their run. The claims take the
+// settled stops first. Each swap is logged (columns_swapped): the channel, the two
 // edges, whether they nearly swap, the edge whose stops moved and how
 // many, from and to which x, and how many moves a near swap refused for a
 // cycle; where none moved, no edge and the first edge's lower stop, which
@@ -196,6 +206,9 @@ func (r *router) unswap(ctx context.Context) {
 func (r *router) unswapPair(ctx context.Context, c int, a, b [2]int) {
 	sa, sb := r.wires[a[0]].stops, r.wires[b[0]].stops
 	af, at, bf, bt := sa[a[1]], sa[a[1]+1], sb[b[1]], sb[b[1]+1]
+	if ja, jb := r.jogAt(a[0], a[1]), r.jogAt(b[0], b[1]); (ja.toRail >= 0 && ja.toRail == jb.toRail) || (ja.fromRail >= 0 && ja.fromRail == jb.fromRail) {
+		return
+	}
 	if math.Abs(at-af) <= noise || math.Abs(bt-bf) <= noise || math.Abs(af-bt) >= r.o.InLaneGap || math.Abs(bf-at) >= r.o.InLaneGap {
 		return
 	}
@@ -320,14 +333,15 @@ func (r *router) swapOff(e, s, other int, partner float64) (swapMove, bool) {
 	return swapMove{e: e, s: s, step: step, run: (k - s) * step, gain: gain, x: x, dist: math.Abs(x - st[s])}, true
 }
 
-// clean reports whether move m leaves the lane order of every channel its
+// clean reports whether move m leaves the lane order of each channel its
 // stops run through releasing no more units from a cycle of constraints
 // than it does now (unswap; S8, Lanes), as a port that gives way to a spot
 // beside other ends must too (besideSpot; S8, Ports): a unit released
 // crosses another wire, or runs beside one, to keep the two apart. The
 // releases are counted with each cycle's first pick (release), no other
-// unit of a tier tried. It tries the stops alone, which are all the lane
-// order reads, and puts them back.
+// unit of a tier tried, and compared channel by channel (noMoreReleases).
+// It tries the stops alone, which are all the lane order reads, and puts
+// them back.
 func (r *router) clean(m swapMove) bool {
 	w := r.wires[m.e]
 	var channels []int
@@ -338,18 +352,18 @@ func (r *router) clean(m swapMove) bool {
 			}
 		}
 	}
-	released := func() int {
+	released := func() []int {
 		jogs := r.channelJogs()
 		loopsIn, lowsIn := r.loopRuns()
-		n := 0
-		for _, c := range channels {
+		n := make([]int, len(channels))
+		for k, c := range channels {
 			units := r.units(jogs[c], loopsIn[c+1], lowsIn[c], false)
 			// The gap preferences order only units no constraint left
 			// holds, so they change no release: the sort runs without them.
 			above, beside, column, _ := r.constraints(units)
 			s := newSortState(units, above, nil)
 			s.sort(units, above, beside, column, nil)
-			n += len(s.rels)
+			n[k] = len(s.rels)
 		}
 		return n
 	}
@@ -360,7 +374,19 @@ func (r *router) clean(m swapMove) bool {
 	}
 	after := released()
 	copy(w.stops, saved)
-	return after <= before
+	return noMoreReleases(before, after)
+}
+
+// noMoreReleases reports whether each channel releases no more units after
+// a move than before it (clean): a move that trades a release from one
+// channel to another is refused.
+func noMoreReleases(before, after []int) bool {
+	for k := range before {
+		if after[k] > before[k] {
+			return false
+		}
+	}
+	return true
 }
 
 // applySwap moves the run of stops m names to its x (unswap), and an end
