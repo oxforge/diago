@@ -978,8 +978,10 @@ func TestRoute_AHeldDummyRunMeetsASideColumnAtItsTailWithoutAStep(t *testing.T) 
 // there, inside a's corners. Onto a's corner cell, 3.5 on a face from -4
 // to 4, it slides where a may grow there for room (S8, Room): with
 // nothing beside it, or with c 5 cells, the node gap, beyond the grown
-// box; with c a cell nearer the jog stays. Outside the text profile (the
-// control) the jog stays.
+// box; with c a cell nearer the jog stays. It slides onto the corner cell
+// of a face wider than ten cells too, 5.5 on a face from -6 to 6, outside
+// the face's middle nine tenths. Outside the text profile (the control)
+// the jog stays.
 func TestRoute_APortSlidesOntoItsRunInText(t *testing.T) {
 	cells := func(widths map[string]float64) func(lv *lgraph.Level) {
 		return func(lv *lgraph.Level) {
@@ -1001,6 +1003,9 @@ func TestRoute_APortSlidesOntoItsRunInText(t *testing.T) {
 	off.Text = false
 	_, route = routed(t, wide, off, at)
 	assertRoute(t, pts(2, 3, 2, 5, 4.5, 5, 4.5, 14), route("a->b#0"))
+
+	_, route = routed(t, wide, text, map[string]float64{"a": 0, "x": -20, "b": 4, "a->b#0@1": 5.5})
+	assertRoute(t, pts(5.5, 3, 5.5, 14), route("a->b#0"))
 
 	corner := map[string]float64{"a": 0, "x": -20, "b": 2, "a->b#0@1": 3.5}
 	_, route = routed(t, shaped(t, cells(nil), "a->x", "x->b", "a->b"), text, corner)

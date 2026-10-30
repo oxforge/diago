@@ -374,8 +374,9 @@ func (r *router) span(v, which int) ports.Span {
 // parallelogram's angled side, where no stub along the flow axis leaves
 // its side (C7). In the text profile the nine tenths may reach a corner
 // cell of the box: a port gives way (spot) or snaps (endMoves) there, its
-// node then growing there for room (S8, Room), and slides there only onto
-// its wire's run, where its node may grow there (slidesOnto, grows).
+// node then growing there for room (S8, Room). A port slides onto a
+// corner cell only onto its wire's run, where its node may grow there,
+// and there whether or not the nine tenths reach it (slidesOnto, grows).
 func (r *router) onSpan(v, which int, x float64) bool {
 	lo, hi := r.span(v, which).Inner()
 	off := x - r.x[v]

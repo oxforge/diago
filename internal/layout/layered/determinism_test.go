@@ -901,8 +901,13 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 
 // TestLayout_DeterministicTextFaces is C1 for S8's room for a text face's
 // ports: the corners a node grows at, in place or before placement, in
-// node order and low corner first. It confirms that the examples grow a
-// node in place and one before placement (corner_roomed, face_roomed),
+// node order and low corner first; and for S8's two slides of the text
+// profile, a port onto its wire's run (its head tried before its tail)
+// and a port anchored on a group's face, the wire inside the group
+// following it. It confirms that the examples grow a node in place and
+// one before placement (corner_roomed, face_roomed), run a wire straight
+// on its run (wire_straightened on run) and slide an anchored port
+// (wire_straightened with a slid end on a Sleep's wire into its Counter),
 // then that each layout repeats byte-identically, 50 times, in every
 // direction, in the text profile.
 func TestLayout_DeterministicTextFaces(t *testing.T) {
@@ -911,6 +916,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		"testdata/six-sources-into-one-node.json", "testdata/a-small-node-many-edges-reach.json",
 		"testdata/a-back-edge-into-an-even-face.json", "testdata/a-node-whose-out-face-fills.json",
 		"testdata/a-back-edge-into-a-node-with-a-loop.json",
+		"testdata/a-back-edge-off-its-run.json", "testdata/hops-between-groups.json",
 	} {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)
@@ -931,6 +937,11 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 					seen["grew"]++
 				case d == "face_roomed":
 					seen["face_roomed"]++
+				case d == "wire_straightened" && entry["on"] == "run":
+					seen["run"]++
+				case d == "wire_straightened" && (entry["edge"] == "fast->c1#0" || entry["edge"] == "slow->c2#0") &&
+					(entry["head"] == "slid" || entry["tail"] == "slid"):
+					seen["anchored"]++
 				}
 			}
 			first := runLayout(t, g, TextConfig(dir))
@@ -939,7 +950,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []string{"grew", "face_roomed"} {
+	for _, k := range []string{"grew", "face_roomed", "run", "anchored"} {
 		require.Positive(t, seen[k], "the examples must log %s", k)
 	}
 }

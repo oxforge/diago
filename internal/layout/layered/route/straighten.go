@@ -280,8 +280,9 @@ func (r *router) slides(w wire, e, i, which int, x float64) bool {
 }
 
 // slidesOnto is slides, and where corner holds, in the text profile, onto
-// its face's corner cell too, where the node may grow there for room
-// where it stands (grows; S8, Stops and Room): a port onto its wire's run.
+// its face's corner cell too, however wide the face, the middle nine
+// tenths no bound to it, where the node may grow there for room where it
+// stands (grows; S8, Stops and Room): a port onto its wire's run.
 func (r *router) slidesOnto(w wire, e, i, which int, x float64, corner bool) bool {
 	v := r.end(e, which)
 	if a := r.g.Level.End(e, which, r.g.Reversed); a.On && a.Slide != [2]float64{} {
@@ -293,11 +294,11 @@ func (r *router) slidesOnto(w wire, e, i, which int, x float64, corner bool) boo
 	lo, hi := r.span(v, which).Inside()
 	if off := x - r.x[v]; corner && (off < lo || off > hi) {
 		// a corner cell, where the node then grows for room (S8, Room)
-		ilo, ihi := r.span(v, which).Inner()
-		if off < ilo || off > ihi || !r.grows(v, off > hi) {
+		sp := r.span(v, which)
+		if off < sp.Lo || off > sp.Hi || !r.grows(v, off > hi) {
 			return false
 		}
-		lo, hi = ilo, ihi
+		lo, hi = sp.Lo, sp.Hi
 	}
 	if off := x - r.x[v]; off < lo || off > hi {
 		return false
