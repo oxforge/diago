@@ -937,7 +937,7 @@ func testNesting(t *testing.T, g model.Graph) *nesting {
 	t.Helper()
 	cfg := screen()
 	sizes := size.Measure(context.Background(), g, cfg.Size)
-	n, err := arrangeNested(context.Background(), g, sizes, cfg, model.Down, nil)
+	n, err := arrangeNested(context.Background(), g, sizes, cfg, model.Down, nil, nil)
 	require.NoError(t, err)
 	return n
 }

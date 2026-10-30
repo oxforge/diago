@@ -212,12 +212,13 @@ func clientServer(dir model.Direction) model.Graph {
 
 func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
 	// flow-client-server under RIGHT and LEFT, proxy->auth labelled
-	// "/oauth/*", a little longer than the example's "/auth/*", so that no
-	// spot beside its own wire is clear: 24 from its own wire and 18.6 from
-	// proxy->assets', it would read as that edge's. A label resolved sits
-	// where no other wire lies nearer than its own, beyond the slack, or
-	// falls back, marked unresolved (S10); only proxy->auth's falls back,
-	// so the check covers every other label
+	// "/oauth/*", a little longer than the example's "/auth/*", so that on
+	// the first layout no spot beside its own wire is clear: 24 from its
+	// own wire and 18.6 from proxy->assets', it would read as that edge's,
+	// and it falls back (S10). Its wire is straight between proxy and
+	// auth, shorter than it, so S8 keeps room for it and lays the graph
+	// out again (Label room), where it resolves. Every label sits where no
+	// other wire lies nearer than its own, beyond the slack
 	for _, dir := range []model.Direction{model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
 			g := clientServer(dir)
@@ -228,17 +229,12 @@ func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
 			}
 			cfg := screen()
 			pg := lay(t, g, cfg, dir)
-			var unresolved []string
 			for i, e := range pg.Edges {
 				require.NotNil(t, e.LabelPos, e.ID)
-				if e.LabelUnresolved {
-					unresolved = append(unresolved, e.ID)
-					continue
-				}
+				assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
 				b := [4]float64{e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2, e.LabelPos.X + e.LabelWidth/2, e.LabelPos.Y + e.LabelHeight/2}
-				assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack, "%s: another wire lies nearer", e.ID)
+				assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack+1e-6, "%s: another wire lies nearer", e.ID)
 			}
-			assert.Equal(t, []string{"proxy->auth#0"}, unresolved, "the labels that fall back")
 		})
 	}
 }
@@ -298,9 +294,11 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 	// truck, a wire or fleet's cardinality, placed first, so depot's
 	// "0..*" follows its route around the turn, clear, within four rings
 	// of it (S10), rather than falling back to its least overlap. Every
-	// cardinality resolved lies nearer its own wire than another's, beyond
-	// the slack; fleet's "1..*", between chargeable's wire and depot's 16
-	// px either side of its own, finds no such spot and falls back
+	// cardinality lies nearer its own wire than another's, beyond the
+	// slack. On the first layout fleet's "1..*", between chargeable's wire
+	// and depot's 16 px either side of its own, finds no such spot and
+	// falls back; its wire is straight, so S8 spreads truck's in-face for
+	// it and lays the graph out again (Label room), where it resolves
 	record := func(id, label string, attrs ...string) model.Node {
 		m := &model.Members{}
 		for _, a := range attrs {
@@ -324,10 +322,6 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 				continue
 			}
 			require.NotNil(t, c.Pos, "%s %s", e.ID, c.Text)
-			if e.ID == "fleet->truck#0" && c == e.ToCard {
-				assert.True(t, c.Unresolved, "%s %s: no spot of its own", e.ID, c.Text)
-				continue
-			}
 			assert.False(t, c.Unresolved, "%s %s: unresolved", e.ID, c.Text)
 			b := [4]float64{c.Pos.X - c.Width/2, c.Pos.Y - c.Height/2, c.Pos.X + c.Width/2, c.Pos.Y + c.Height/2}
 			assert.LessOrEqual(t, gapTo(b, e.Points), 4*cfg.CardStep, "%s %s: beside its own wire", e.ID, c.Text)

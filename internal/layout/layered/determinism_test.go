@@ -773,6 +773,26 @@ func TestLayout_DeterministicGroups(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicLabelRoom is C1 for S8's room for a label S10
+// found none for (Label room): 50 in-process runs of each hemmed example
+// under RIGHT and LEFT give byte-identical positioned graphs. The cases
+// aim at its choices: the second run kept over the first, the edges kept
+// room for in edge order, and their labels placed before the others
+// (S10).
+func TestLayout_DeterministicLabelRoom(t *testing.T) {
+	for _, c := range hemmedCases {
+		for _, dir := range []model.Direction{model.Right, model.Left} {
+			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
+				g := hemmedGraph(t, c.path, c.parse, c.edge, c.label, dir)
+				first := runLayout(t, g, screen())
+				for range 49 {
+					require.Equal(t, first, runLayout(t, g, screen()))
+				}
+			})
+		}
+	}
+}
+
 // TestLayout_DeterministicCongruences is C1 for S12: 50 in-process runs of
 // each congruent graph give byte-identical positioned graphs. The cases
 // aim at its maps and choices: nested sets whose copies reach one group

@@ -241,3 +241,54 @@ func TestRoute_ATerminalChannelCloses(t *testing.T) {
 
 // text is the S14 text Config's routing under DOWN, in cells.
 var text = Options{Gap: 5, Clearance: 2, Span: 1, Reach: 3, BaseGap: 3, LaneGap: 1, InLaneGap: 2, Snap: 0.5, Dir: model.Down, Text: true}
+
+// TestRoute_AChannelKeepsALabelsRoom pins S8 (Label room, Rows and
+// channels): a hop between two nodes of adjacent layers that keeps room
+// for its label makes its channel at least that tall, its lanes centered
+// in it, and logs channel_held. The controls: the same level without the
+// room, and the room on a hop that joins no two nodes (a terminal's) or
+// on an edge that spans two layers, which keep the channel as lanes make
+// it.
+func TestRoute_AChannelKeepsALabelsRoom(t *testing.T) {
+	xs := map[string]float64{"a": 100, "b": 100, "c": 300}
+	hold := func(id string, along float64) func(lv *lgraph.Level) {
+		return func(lv *lgraph.Level) {
+			for e := range lv.Edges {
+				if lv.Edges[e].ID == id {
+					lv.Edges[e].Hold.Along = along
+				}
+			}
+		}
+	}
+	t.Run("held", func(t *testing.T) {
+		g := shaped(t, hold("a->b#0", 100), "a->b", "a->c")
+		res, route := routed(t, g, screen, xs)
+		assert.Equal(t, []float64{0, 140}, res.RowTop, "the channel holds the room: 100 tall")
+		require.Len(t, route("a->c#0"), 4)
+		assert.InDelta(t, 90, route("a->c#0")[1].Y, 1e-9, "its lane centered in it")
+		assert.Equal(t, []map[string]any{rec("channel_held", map[string]any{"channel": float64(0), "from": float64(48), "to": float64(100)})},
+			logged(t, g, screen, xs, "channel_held"))
+	})
+	t.Run("control: no room", func(t *testing.T) {
+		res, route := routed(t, shaped(t, func(*lgraph.Level) {}, "a->b", "a->c"), screen, xs)
+		assert.Equal(t, []float64{0, 88}, res.RowTop, "BaseGap and one lane")
+		require.Len(t, route("a->c#0"), 4)
+		assert.InDelta(t, 64, route("a->c#0")[1].Y, 1e-9)
+	})
+	t.Run("control: a room shorter than the channel", func(t *testing.T) {
+		res, _ := routed(t, shaped(t, hold("a->b#0", 30), "a->b", "a->c"), screen, xs)
+		assert.Equal(t, []float64{0, 88}, res.RowTop)
+	})
+	t.Run("control: a terminal's hop", func(t *testing.T) {
+		fix := func(lv *lgraph.Level) {
+			hold("t->n#0", 100)(lv)
+			lv.Nodes[0].Terminal, lv.Nodes[0].W, lv.Nodes[0].H = true, 8, 0
+		}
+		res, _ := routed(t, shaped(t, fix, "t->n"), screen, map[string]float64{"t": 30, "n": 0})
+		assert.Equal(t, []float64{0, 48}, res.RowTop, "a jog keeps BaseGap and its lane")
+	})
+	t.Run("control: a long edge", func(t *testing.T) {
+		res, _ := routed(t, shaped(t, hold("a->c#0", 100), "a->b", "b->c", "a->c"), screen, map[string]float64{"a": 100, "b": 100, "c": 100, "a->c#0@1": 160})
+		assert.Equal(t, []float64{0, 88, 176}, res.RowTop, "each channel as its lanes make it")
+	})
+}

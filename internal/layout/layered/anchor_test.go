@@ -183,7 +183,8 @@ func TestAnchoring_ExactReproduction(t *testing.T) {
 	// C18.1: an unchanged spec anchored on its own carrier gives the same
 	// layout, carrier included. The cases: base215; a K3,3, which ends
 	// with crossings; a back edge that skips layers; nested groups and a
-	// congruence.
+	// congruence; a label and a relation's label and cardinality S8 keeps
+	// room for (Label room) under RIGHT, on the run that keeps it.
 	backEdge := graph(t, map[string]string{"client": "Web Client", "lb": "Load Balancer", "api": "API Gateway", "auth": "Auth Service",
 		"db": "Postgres", "cache": "Redis Cache", "queue": "Job Queue", "worker": "Email Worker", "smtp": "SMTP Relay"},
 		"client->lb", "lb->api", "api->auth", "api->db:cylinder", "auth->db", "api->cache:cylinder", "api->queue", "queue->worker", "worker->db", "smtp")
@@ -200,6 +201,9 @@ func TestAnchoring_ExactReproduction(t *testing.T) {
 		{"back edge", backEdge},
 		{"nested groups", datacenters(t)},
 		{"congruence", twoDCs(t)},
+		// S8's room for a label S10 found none for, kept under RIGHT
+		{"a label hemmed between two nodes", hemmedGraph(t, hemmedCases[0].path, hemmedCases[0].parse, "", "", model.Down)},
+		{"a relation label hemmed between two classes", hemmedGraph(t, hemmedCases[1].path, hemmedCases[1].parse, "", "", model.Down)},
 	}
 	for _, tc := range cases {
 		for _, dir := range []model.Direction{model.Down, model.Right} {

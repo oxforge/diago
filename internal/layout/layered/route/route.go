@@ -74,6 +74,7 @@ type router struct {
 	rowTop    []float64
 	rowH      []float64
 	nLanes    []int
+	gaps      []float64 // per channel: its height (rows)
 }
 
 // Route draws every edge of g, whose vertices sit at the cross-axis
@@ -93,7 +94,7 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	r.settle()
 	r.unswap(ctx)
 	r.packLanes(ctx)
-	r.rows()
+	r.rows(ctx)
 	res := &Result{RowTop: r.rowTop, RowH: r.rowH, Lanes: r.nLanes, Edges: r.emit(), Side: make([][2]ports.Vertex, len(g.Level.Edges))}
 	for e := range g.Level.Edges {
 		for end := range 2 {
@@ -185,10 +186,11 @@ func (r *router) inset(v int, f ports.Face, off float64) float64 {
 }
 
 // rows sets each layer's row: its height is its tallest node, and a
-// channel of BaseGap plus a LaneGap per lane separates it from the next.
-// A channel beside a row of terminals that holds no lane closes (S9): its
-// wires run straight on across the group's padding.
-func (r *router) rows() {
+// channel of BaseGap plus a LaneGap per lane separates it from the next,
+// at least as tall as the room each hop across it keeps for its label
+// (held). A channel beside a row of terminals that holds no lane closes
+// (S9): its wires run straight on across the group's padding.
+func (r *router) rows(ctx context.Context) {
 	g := r.g
 	r.rowH = make([]float64, len(g.Layers))
 	for _, v := range g.Vertices {
@@ -196,14 +198,50 @@ func (r *router) rows() {
 			r.rowH[v.Layer] = math.Max(r.rowH[v.Layer], g.Level.Nodes[v.Node].H)
 		}
 	}
+	held := r.held()
 	r.rowTop = make([]float64, len(g.Layers))
+	r.gaps = make([]float64, max(0, len(g.Layers)-1))
 	for l := 1; l < len(g.Layers); l++ {
 		gap := r.o.BaseGap + float64(r.nLanes[l-1])*r.o.LaneGap
+		if held[l-1] > gap {
+			layoutdbg.Decision(ctx, "channel_held",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"channel", l-1, "from", gap, "to", held[l-1])
+			gap = held[l-1]
+		}
 		if r.nLanes[l-1] == 0 && (r.terminals(l-1) || r.terminals(l)) {
 			gap = 0
 		}
+		r.gaps[l-1] = gap
 		r.rowTop[l] = r.rowTop[l-1] + r.rowH[l-1] + gap
 	}
+}
+
+// held is, per channel, the room the hops across it keep for their labels
+// (S8, Label room): the greatest lgraph.LabelRoom.Along of an edge that
+// joins two nodes of adjacent layers across it, zero for none.
+func (r *router) held() []float64 {
+	g := r.g
+	out := make([]float64, max(0, len(g.Layers)-1))
+	for e, ed := range g.Level.Edges {
+		chain := g.Chains[e]
+		if ed.Hold.Along <= 0 || len(chain) != 2 || r.plain(chain[0]) < 0 || r.plain(chain[1]) < 0 {
+			continue
+		}
+		c := g.Vertices[chain[0]].Layer
+		out[c] = max(out[c], ed.Hold.Along)
+	}
+	return out
+}
+
+// plain returns vertex v's node when it is a node of the level that is
+// neither a group nor a terminal (S9), else -1.
+func (r *router) plain(v int) int {
+	n := r.g.Vertices[v].Node
+	if n < 0 || r.node(n).Group || r.node(n).Terminal {
+		return -1
+	}
+	return n
 }
 
 // terminals reports whether layer l holds terminals only (S9).
@@ -230,7 +268,7 @@ func (r *router) laneY(c, k int) float64 {
 		return r.rowTop[c] + r.rowH[c] + pad + float64(k)*r.o.LaneGap
 	}
 	total := r.nLanes[c]
-	height := r.o.BaseGap + float64(total)*r.o.LaneGap
+	height := r.gaps[c]
 	return r.rowTop[c] + r.rowH[c] + (height-float64(total-1)*r.o.LaneGap)/2 + float64(k)*r.o.LaneGap
 }
 

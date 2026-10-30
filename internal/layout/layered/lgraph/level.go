@@ -23,6 +23,17 @@ type Edge struct {
 	From, To int
 	Anchor   [2]Anchor // at the From end and the To end
 	Room     LoopRoom  // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
+	Hold     LabelRoom // the room kept for a label S10 found none for beside its straight wire (S8, Label room); zero for every other edge
+}
+
+// LabelRoom is the room S8 keeps for an edge's label, or a cardinality,
+// that S10 found no clear spot for beside its straight wire between two
+// nodes (S8, Label room): Along, the least height of the channel its hop
+// crosses; Across, at its From end and at its To end, the least distance
+// between two ports of the face that holds that end.
+type LabelRoom struct {
+	Along  float64
+	Across [2]float64
 }
 
 // LoopRoom is the room S8 keeps for a self-loop's label beside its leg, or

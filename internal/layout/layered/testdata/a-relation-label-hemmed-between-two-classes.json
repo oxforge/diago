@@ -1,0 +1,16 @@
+{
+  "type": "class",
+  "classes": [
+    {"id": "order", "label": "Order",
+     "attributes": [{"visibility": "-", "text": "id: string"}, {"visibility": "-", "text": "placedAt: Date"}],
+     "methods": [{"visibility": "+", "text": "total(): Money"}]},
+    {"id": "item", "label": "LineItem", "attributes": [{"visibility": "-", "text": "quantity: int"}]},
+    {"id": "payment", "label": "Payment", "attributes": [{"visibility": "-", "text": "method: string"}]},
+    {"id": "discount", "label": "Discount", "attributes": [{"visibility": "-", "text": "code: string"}]}
+  ],
+  "relations": [
+    {"id": "contains", "from": "order", "to": "item", "kind": "composition", "from_card": "1", "to_card": "1..*", "label": "contains"},
+    {"id": "settled-by", "from": "order", "to": "payment", "kind": "composition", "from_card": "1", "to_card": "1", "label": "settled by"},
+    {"id": "applies", "from": "order", "to": "discount", "kind": "aggregation", "from_card": "1", "to_card": "0..*", "label": "applies"}
+  ]
+}

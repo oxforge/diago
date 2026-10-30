@@ -61,7 +61,7 @@ func twoDCs(t *testing.T) model.Graph {
 // cfg, top to bottom.
 func nestingOf(t *testing.T, ctx context.Context, g model.Graph, cfg Config) *nesting {
 	t.Helper()
-	n, err := arrangeNested(ctx, g, size.Measure(ctx, g, cfg.Size), cfg, model.Down, nil)
+	n, err := arrangeNested(ctx, g, size.Measure(ctx, g, cfg.Size), cfg, model.Down, nil, nil)
 	require.NoError(t, err)
 	return n
 }

@@ -29,6 +29,7 @@ type nesting struct {
 	titleBelow []float64          // per container: the reach of the title band its box makes room for below TitleMid (S9, S12)
 	prev       *model.LayoutHints // the previous layout's carrier (S13); nil for a fresh layout
 	prevR      map[string]bool    // the edges it reversed that the graph has
+	held       holds              // the edges that keep room for their labels (S8, Label room); nil for none
 }
 
 // scope is one container's level: its nodes stand for its direct
@@ -57,10 +58,11 @@ type scope struct {
 }
 
 // nested lays g out level by level (S9), anchored on prev when it is not
-// nil (S13), and returns the positioned graph in the engine's top-to-bottom
-// frame, labels not yet placed, with its carrier.
-func nested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints) (*model.PositionedGraph, error) {
-	n, err := arrangeNested(ctx, g, sizes, cfg, dir, prev)
+// nil (S13), keeping room for the labels of the edges held names (S8,
+// Label room), and returns the positioned graph in the engine's
+// top-to-bottom frame, labels not yet placed, with its carrier.
+func nested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds) (*model.PositionedGraph, error) {
+	n, err := arrangeNested(ctx, g, sizes, cfg, dir, prev, held)
 	if err != nil {
 		return nil, err
 	}
@@ -72,13 +74,14 @@ func nested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, d
 
 // arrangeNested builds g's levels and orients them top-down, seeds them
 // when g has groups, lays them out bottom-up and composes them (S9),
-// anchored on prev when it is not nil (S13).
-func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints) (*nesting, error) {
+// anchored on prev when it is not nil (S13), each edge held names keeping
+// room for its label in every level that carries it (S8, Label room).
+func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds) (*nesting, error) {
 	t, err := nest.Build(g)
 	if err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
 	}
-	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: nodeIndex(g), prev: prev}
+	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: nodeIndex(g), prev: prev, held: held}
 	n.prevR = n.readPrevious(ctx)
 	if len(g.Groups) > 0 {
 		if n.flat, err = n.seed(ctx); err != nil {
@@ -158,7 +161,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 			continue
 		}
 		l.edgeAt[e] = len(l.lv.Edges)
-		l.lv.Edges = append(l.lv.Edges, lgraph.Edge{ID: ed.ID, From: rep(index[ed.From]), To: rep(index[ed.To]), Room: loopLabelRoom(ed, n.cfg, n.dir)})
+		l.lv.Edges = append(l.lv.Edges, lgraph.Edge{ID: ed.ID, From: rep(index[ed.From]), To: rep(index[ed.To]), Room: loopLabelRoom(ed, n.cfg, n.dir), Hold: n.held[ed.ID]})
 		l.carries = append(l.carries, e)
 		flips = append(flips, n.prevR[ed.ID])
 	}

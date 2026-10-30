@@ -54,6 +54,9 @@ type Edge struct {
 	// for none: in the text profile its label and cardinalities stay
 	// inside that group's frame (S10).
 	Home *Rect
+	// First places its label before the labels of the edges without it:
+	// the layout keeps room for it (S8, Label room).
+	First bool
 }
 
 // Placed is where one edge's label and cardinalities went: nil when the
@@ -151,13 +154,15 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 			}
 		}
 	}
-	for i, e := range edges {
-		if len(e.Points) < 2 || e.Label.W <= 0 || copied[i] {
-			continue
-		}
-		rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(i, e), func(e Edge) Size { return e.Label })
-		for k, r := range rects {
-			out[k].Label, out[k].LabelUnresolved = r, unresolved
+	for _, first := range []bool{true, false} {
+		for i, e := range edges {
+			if len(e.Points) < 2 || e.Label.W <= 0 || copied[i] || e.First != first {
+				continue
+			}
+			rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(i, e), func(e Edge) Size { return e.Label })
+			for k, r := range rects {
+				out[k].Label, out[k].LabelUnresolved = r, unresolved
+			}
 		}
 	}
 	return out

@@ -114,6 +114,7 @@ type plan struct {
 func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, pv *prevScope) (*plan, error) {
 	loopRoom(ctx, lv, cfg)
 	faceRoom(ctx, lv, reversed, cfg, dir)
+	holdRoom(ctx, lv, reversed, cfg, dir)
 	var previous []int
 	if pv != nil {
 		previous = pv.layers(lv)
@@ -360,6 +361,52 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 	}
 }
 
+// holdRoom widens each node with faces that holds an end of an edge
+// keeping room for its label (lgraph.LabelRoom), on a face with another
+// end, to the width whose usable span spreads that face's ends
+// LabelRoom.Across apart (S8, Label room): the label, or a cardinality,
+// then lies beside its wire between it and the wire of the next port, as
+// far from that one as S10 asks. A face's ends are counted as faceRoom
+// counts them; a group, a terminal and a pinned node do not grow. Each
+// node that grows is logged.
+func holdRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction) {
+	ends := make([][2]int, len(lv.Nodes))
+	need := make([][2]float64, len(lv.Nodes))
+	for e, ed := range lv.Edges {
+		if lv.SelfLoop(e) {
+			continue
+		}
+		upper, lower := lv.Oriented(e, reversed)
+		ends[upper][ports.Head]++
+		ends[lower][ports.Tail]++
+		head, tail := ed.Hold.Across[0], ed.Hold.Across[1]
+		if upper != ed.From {
+			head, tail = tail, head
+		}
+		need[upper][ports.Head] = max(need[upper][ports.Head], head)
+		need[lower][ports.Tail] = max(need[lower][ports.Tail], tail)
+	}
+	for i := range lv.Nodes {
+		node := &lv.Nodes[i]
+		if node.Group || node.Terminal {
+			continue
+		}
+		w := node.W
+		for f := range 2 {
+			if need[i][f] > 0 && ends[i][f] > 1 && !ports.Pinned(node.Shape, cfg.Text) {
+				w = max(w, ports.Room(node.Shape, float64(ends[i][f]+1)*need[i][f], node.H, dir))
+			}
+		}
+		if w <= node.W {
+			continue
+		}
+		layoutdbg.Decision(ctx, "label_room_widened",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"node", node.ID, "from", node.W, "to", w)
+		node.W = w
+	}
+}
+
 // anySide reports whether any chain end is attached at a side: a side face
 // or a pinned node's side vertex.
 func anySide(side [][2]ports.Vertex) bool {
@@ -373,9 +420,10 @@ func anySide(side [][2]ports.Vertex) bool {
 
 // level is g as the engine's single level: its nodes as level nodes
 // (levelNode) and its edges by node index (nodeIndex), each self-loop with
-// its label's room (loopLabelRoom), an edge whose ends are not both nodes
-// an error.
-func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction) (*lgraph.Level, error) {
+// its label's room (loopLabelRoom) and each edge held names with the room
+// it keeps for its label (S8, Label room), an edge whose ends are not both
+// nodes an error.
+func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, held holds) (*lgraph.Level, error) {
 	across := sideways(dir)
 	index := nodeIndex(g)
 	lv := &lgraph.Level{Nodes: make([]lgraph.Node, len(g.Nodes)), Edges: make([]lgraph.Edge, len(g.Edges))}
@@ -388,7 +436,7 @@ func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction) (*
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("layered: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir)}
+		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Hold: held[e.ID]}
 	}
 	return lv, nil
 }

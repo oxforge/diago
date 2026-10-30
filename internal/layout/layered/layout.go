@@ -12,6 +12,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layout/layered/route"
 	"github.com/oxforge/diago/internal/layout/layered/size"
+	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -27,7 +28,9 @@ const noise = 1e-6
 
 // Layout lays g out (S0): S1 to S8 level by level, then the nesting
 // (nested, S9) and the flat edges routed on it (composed, S9), the group
-// titles and the labels (S10), the frame (S11) and, in the text profile,
+// titles and the labels (S10), on screen once more with room for a label
+// S10 found none for beside its straight wire when that leaves fewer
+// unresolved (S8, Label room), the frame (S11) and, in the text profile,
 // the adapter that scales cells to 8 x 16 px. Crossings are found last,
 // on the final geometry. A non-nil previous is a previous layout's
 // carrier to anchor on (S13); the result carries its own (C18).
@@ -40,12 +43,29 @@ func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.Layo
 		return nil, err
 	}
 	sizes := size.Measure(ctx, g, cfg.Size)
-	pg, err := composed(ctx, g, sizes, cfg, dir, previous)
+	pg, err := composed(ctx, g, sizes, cfg, dir, previous, nil)
 	if err != nil {
 		return nil, err
 	}
 	placeTitles(ctx, dir, cfg, pg)
-	placeLabels(ctx, dir, g, cfg, pg)
+	placeLabels(ctx, dir, g, cfg, pg, nil)
+	if held := hemmed(ctx, g, cfg, dir, pg); held != nil {
+		// S8 keeps room for the labels S10 found none for (Label room),
+		// and the layout with it wins when it leaves fewer of them
+		again, err := composed(ctx, g, sizes, cfg, dir, previous, held)
+		if err != nil {
+			return nil, err
+		}
+		placeTitles(ctx, dir, cfg, again)
+		placeLabels(ctx, dir, g, cfg, again, held)
+		before, after := defects(pg), defects(again)
+		layoutdbg.Decision(ctx, "label_room_kept",
+			"phase", "labels", "module", "diago", "spec_ref", "S8",
+			"edges", len(held), "before", before, "after", after, "kept", after < before)
+		if after < before {
+			pg = again
+		}
+	}
 	frame.Apply(ctx, pg, dir, cfg.MarginX, cfg.MarginY, cfg.Text)
 	if cfg.Text {
 		scale(pg, dir, cellW, cellH)
@@ -140,7 +160,7 @@ func placeTitles(ctx context.Context, dir model.Direction, cfg Config, pg *model
 // LEFT so that it reads horizontally once the frame turns it; in the text
 // profile each box is the cells the text renderer draws it in, clear of
 // the cells it draws the nodes, the group frames and the wires in.
-func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Config, pg *model.PositionedGraph) {
+func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Config, pg *model.PositionedGraph, held holds) {
 	measure := func(text string) labels.Size {
 		if text == "" {
 			return labels.Size{}
@@ -174,6 +194,7 @@ func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Co
 			From: measure(e.FromCard), To: measure(e.ToCard),
 			Adorned: e.Relation.Adorned(), Source: index[e.From], Loop: e.From == e.To,
 		}
+		_, edges[i].First = held[e.ID]
 	}
 	for lead, copies := range copyClasses(len(g.Edges), pg.AppliedCongruences) {
 		edges[lead].Copies = copies
