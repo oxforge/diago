@@ -179,6 +179,54 @@ func TestPack_LogsThePreferredOrderOfAPairSideBySide(t *testing.T) {
 	}
 }
 
+// TestPack_AGapPreferenceOnlyWhereBothOrdersCrossAlike pins S8's lanes:
+// of two orders that both run verticals side by side, neither on one
+// column, the farther apart is preferred only where the two cross as
+// often, counted wire by wire. A jog j (17 to 4) and a rail of two wires
+// (0 and 20 into a vertex at 10): j above puts the rail's column from
+// above at 0 4 px from j's column down, and j's column down crosses one of
+// the rail's runs; the rail above puts j's column from above 7 px from the
+// rail's column down, but j's column crosses the other run and the rail's
+// column, a vertical of each wire, crosses j's: three crossings against
+// one, no preference, and j stays above, first in edge order. The control:
+// a rail of three wires (0, 84 and 168 into 22) and a jog (23 to 161),
+// where the rail above puts the jog's column from above 1 px from the
+// rail's column down, across two of the rail's runs, and the jog above
+// puts the rail's column from above at 168 7 px from the jog's column
+// down, one rail column across the jog's run and the jog's column across
+// one rail run: two crossings each way, counted wire by wire (by unit, one
+// against two), so the farther order is preferred and the jog goes above.
+func TestPack_AGapPreferenceOnlyWhereBothOrdersCrossAlike(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		jogs  []jog
+		above int // the edge of the unit in lane 0
+		want  []map[string]any
+	}{
+		{"three crossings against one", []jog{
+			{edge: 0, from: 17, to: 4, toRail: -1, fromRail: -1, head: -1},
+			{edge: 1, from: 0, to: 10, toRail: 5, fromRail: -1, head: -1},
+			{edge: 2, from: 20, to: 10, toRail: 5, fromRail: -1, head: -1},
+		}, 0, nil},
+		{"the control", []jog{
+			{edge: 0, from: 0, to: 22, toRail: 5, fromRail: -1, head: -1},
+			{edge: 1, from: 84, to: 22, toRail: 5, fromRail: -1, head: -1},
+			{edge: 2, from: 168, to: 22, toRail: 5, fromRail: -1, head: -1},
+			{edge: 3, from: 23, to: 161, toRail: -1, fromRail: -1, head: -1},
+		}, 3, []map[string]any{rec("lane_gap_preferred", map[string]any{
+			"channel": 0.0, "above": []any{"d"}, "below": []any{"a", "b", "c"}, "gap": 7.0, "other": 1.0, "kept": true})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lv := &lgraph.Level{Edges: []lgraph.Edge{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}}
+			r := &router{g: &lgraph.Graph{Level: lv}, o: screen, lanes: laneMap{}}
+			ctx, buf := layoutdbgtest.Capture()
+			assert.Equal(t, 2, r.pack(ctx, 0, tc.jogs, nil, nil))
+			assert.Equal(t, 0, r.lanes[[2]int{tc.above, 0}], "edge %d above", tc.above)
+			assert.Equal(t, tc.want, named(t, buf, "lane_gap_preferred"))
+		})
+	}
+}
+
 // TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn pins S8's lanes:
 // three jogs whose side-by-side constraints alone form a cycle (q above
 // p, p above r, r above q), so one must give. q above p keeps two

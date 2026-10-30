@@ -453,7 +453,8 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int)
 }
 
 // preference is an order of two units that both orders draw with two
-// verticals side by side, neither on one column (S8, Lanes): unit above
+// verticals side by side, neither on one column, and with as many
+// crossings (S8, Lanes): unit above
 // over unit below keeps the closest two of those verticals gap apart, the
 // other order other, less by more than float noise. It is no constraint:
 // the sort follows it only among the units no constraint left holds.
@@ -469,9 +470,10 @@ type preference struct {
 // get an order when only that one keeps their verticals from running side
 // by side, or, where both orders run some side by side, from running on
 // one column; and where neither order does, when only that one draws
-// their wires without a crossing. Where both orders run some side by side
-// and neither on one column, the order that keeps the closest two farther
-// apart is preferred (prefs), no constraint.
+// their wires without a crossing. Where both orders run some side by side,
+// neither on one column, and both cross as often (crossings), the order
+// that keeps the closest two farther apart is preferred (prefs), no
+// constraint.
 func (r *router) constraints(units []unit) (above, beside, column [][]int, prefs []preference) {
 	above = make([][]int, len(units))
 	beside = make([][]int, len(units))
@@ -485,7 +487,9 @@ func (r *router) constraints(units []unit) (above, beside, column [][]int, prefs
 			if bi, bj := r.beside(units[j], units[i]), r.beside(units[i], units[j]); bi || bj {
 				if bi && bj {
 					bi, bj = r.meets(units[j], units[i]), r.meets(units[i], units[j])
-					if !bi && !bj {
+					// Where the two orders cross unlike, the farther one could cost a
+					// crossing: neither is preferred.
+					if !bi && !bj && r.crossings(units[i], units[j]) == r.crossings(units[j], units[i]) {
 						// i above j leaves ij between the closest two, j above i ji.
 						ij, ji := r.closest(units[j], units[i]), r.closest(units[i], units[j])
 						switch {
