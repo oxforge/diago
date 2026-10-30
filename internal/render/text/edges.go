@@ -356,7 +356,7 @@ func drawGapCell(g *charGrid, ce cellEdge) {
 	head := ce.arrivalHead
 	switch {
 	case ce.relation != model.RelationNone && !ce.directed, ce.dir == model.EdgeNone:
-		g.hline(p.x, p.x, p.y, ce.style)
+		g.setGlyph(p.x, p.y, '─')
 		return
 	case ce.relation == model.RelationNone && ce.dir == model.EdgeBackward:
 		head = ce.departureHead
