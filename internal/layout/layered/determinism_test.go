@@ -967,3 +967,37 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		require.Positive(t, seen[k], "the examples must log %s", k)
 	}
 }
+
+// TestLayout_DeterministicTieBySide is C1 for S8's ports on screen, where
+// a bundle's tie goes by the side its far end attaches at too, then by
+// edge order (TestLayout_DeterministicTextFaces covers the text profile).
+// In testdata/a-two-cycle-with-one-source.json the loop b->a attaches at
+// B's side (side_attached) and keeps its port on A's face beside a->b's,
+// the two a bundle: under RIGHT and LEFT the loop's port ranks by that
+// side and the layout crosses nothing, where by edge order alone the loop
+// crossed a->b. It confirms both, then that each layout repeats
+// byte-identically, 50 times, in every direction, on screen.
+func TestLayout_DeterministicTieBySide(t *testing.T) {
+	raw, err := os.ReadFile("testdata/a-two-cycle-with-one-source.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		g.Direction = dir
+		if dir == model.Right || dir == model.Left {
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, *g, screen(), nil)
+			require.NoError(t, err)
+			require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
+				return r["decision"] == "side_attached" && r["edge"] == "b->a#0"
+			}), "%s: the loop must attach at a side", dir)
+			for _, e := range pg.Edges {
+				require.Empty(t, e.Crossings, "%s: %s must cross nothing, the tie going by side", dir, e.ID)
+			}
+		}
+		first := runLayout(t, *g, screen())
+		for range 49 {
+			require.Equal(t, first, runLayout(t, *g, screen()), "%s", dir)
+		}
+	}
+}

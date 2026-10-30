@@ -138,7 +138,8 @@ func TestLoopOut(t *testing.T) {
 // second pass: of a bundle of one-hop edges between the same two vertices,
 // an end whose far end attaches at the far node's left side ranks first and
 // one whose far end attaches at its right side last, where their wires run,
-// before edge order; the far ends take no slot.
+// before edge order, which still orders the ends whose far ends attach at
+// the same side; the far ends take no slot.
 func TestRanks_ATieGoesByTheSideItsFarEndAttachesAt(t *testing.T) {
 	g := graph(t, "p->a", "p->a", "p->a")
 	side := make([][2]Vertex, len(g.Level.Edges))
@@ -157,4 +158,18 @@ func TestRanks_ATieGoesByTheSideItsFarEndAttachesAt(t *testing.T) {
 	assert.Equal(t, Rank{At: 1, Of: 3}, r[0][Tail])
 	assert.Equal(t, Rank{At: 0, Of: 3}, r[1][Tail], "its far end at p's left side: first")
 	assert.Equal(t, Rank{At: 2, Of: 3}, r[2][Tail])
+
+	// two far ends at the same side tie there too and go by edge order
+	side = make([][2]Vertex, len(g.Level.Edges))
+	side[1][Tail], side[2][Tail] = Left, Left
+	r = Ranks(g, side)
+	assert.Equal(t, Rank{At: 0, Of: 3}, r[1][Head], "its far end at a's left side, the earlier edge: first")
+	assert.Equal(t, Rank{At: 1, Of: 3}, r[2][Head], "its far end at a's left side too, the later edge: after it")
+	assert.Equal(t, Rank{At: 2, Of: 3}, r[0][Head], "its far end on a's face: after both")
+	side = make([][2]Vertex, len(g.Level.Edges))
+	side[0][Tail], side[1][Tail] = Right, Right
+	r = Ranks(g, side)
+	assert.Equal(t, Rank{At: 0, Of: 3}, r[2][Head], "its far end on a's face: before both")
+	assert.Equal(t, Rank{At: 1, Of: 3}, r[0][Head], "its far end at a's right side, the earlier edge")
+	assert.Equal(t, Rank{At: 2, Of: 3}, r[1][Head], "its far end at a's right side too, the later edge: last")
 }

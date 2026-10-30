@@ -171,27 +171,39 @@ func TestLayout_AnUntitledGroupPadsItsTopLikeItsBottom(t *testing.T) {
 // text art draws a head, inside the group's box and off its frame, the
 // box's edge cells (C6.2), so the head touches the face and the frame
 // keeps a junction in the wire's column. A back edge and a forward one
-// enter a group of two stacked nodes, titled or not: under DOWN and UP
-// through its bottom side and its top side alike, under RIGHT and LEFT,
-// where no terminal lies on a top or bottom side, through its left and
-// right sides. The titled top side, its band's gap row inside the frame,
-// is the control.
+// enter a group of two stacked nodes, titled or not, and nested in an
+// untitled group with Notifier, through both frames: under DOWN and UP
+// through each group's bottom side and its top side alike, under RIGHT
+// and LEFT, where no terminal lies on a top or bottom side, through their
+// left and right sides; each fixture enters each of its groups through
+// both. The titled top side, its band's gap row inside the frame, is the
+// control.
 func TestLayout_AWireEnteringATextGroupHeadsInsideItsFrame(t *testing.T) {
-	entries := func(title string) model.Graph {
+	entries := func(title string, outer bool) model.Graph {
 		g := graph(t, map[string]string{"browser": "Browser", "edge": "CDN Edge", "app": "App Server", "sessions": "Session Store", "orders": "Orders DB", "notify": "Notifier"},
 			"browser:rounded->edge", "edge->app", "app->sessions:cylinder", "app->orders:cylinder", "sessions->orders", "app->notify")
-		return grouped(g, model.Group{ID: "core", Label: title, Contains: []string{"app", "orders"}})
+		groups := []model.Group{{ID: "core", Label: title, Contains: []string{"app", "orders"}}}
+		if outer {
+			groups = append(groups, model.Group{ID: "cloud", Contains: []string{"notify"}, Children: []string{"core"}})
+		}
+		return grouped(g, groups...)
 	}
 	fixtures := []struct {
-		name string
-		g    model.Graph
-	}{{"titled", entries("Core")}, {"untitled", entries("")}}
+		name   string
+		g      model.Graph
+		groups []string
+	}{
+		{"titled", entries("Core", false), []string{"core"}},
+		{"untitled", entries("", false), []string{"core"}},
+		{"nested", entries("", true), []string{"core", "cloud"}},
+	}
 	col := func(x float64) int { return int(math.Floor(x / cellW)) }
 	row := func(y float64) int { return int(math.Floor(y / cellH)) }
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
-			crossed := map[string]int{}
+			crossed := map[string]map[string]int{}
 			for _, f := range fixtures {
+				crossed[f.name] = map[string]int{}
 				g := f.g
 				g.Direction = dir
 				pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
@@ -214,16 +226,16 @@ func TestLayout_AWireEnteringATextGroupHeadsInsideItsFrame(t *testing.T) {
 						switch {
 						case end.at.X == end.next.X && math.Abs(end.at.Y-n[3]) < 0.5:
 							c, r = col(end.at.X), row(n[3])
-							side = func(gr model.PositionedGroup) string { return when(end.next.Y > gr.Y+gr.Height, "bottom") }
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.Y > gr.Y+gr.Height, "bottom") }
 						case end.at.X == end.next.X && math.Abs(end.at.Y-n[1]) < 0.5:
 							c, r = col(end.at.X), row(n[1])-1
-							side = func(gr model.PositionedGroup) string { return when(end.next.Y < gr.Y, "top") }
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.Y < gr.Y, "top") }
 						case end.at.Y == end.next.Y && math.Abs(end.at.X-n[2]) < 0.5:
 							c, r = col(n[2]), row(end.at.Y)
-							side = func(gr model.PositionedGroup) string { return when(end.next.X > gr.X+gr.Width, "right") }
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.X > gr.X+gr.Width, "right") }
 						case end.at.Y == end.next.Y && math.Abs(end.at.X-n[0]) < 0.5:
 							c, r = col(n[0])-1, row(end.at.Y)
-							side = func(gr model.PositionedGroup) string { return when(end.next.X < gr.X, "left") }
+							side = func(gr model.PositionedGroup) string { return sideIf(end.next.X < gr.X, "left") }
 						default:
 							t.Fatalf("%s: %s: an end off its node %s's box: %v", f.name, e.ID, end.node, end.at)
 						}
@@ -235,7 +247,7 @@ func TestLayout_AWireEnteringATextGroupHeadsInsideItsFrame(t *testing.T) {
 							assert.True(t, c > left && c < right && r > top && r < bottom,
 								"%s: %s at %s: its head's cell (%d, %d) lies on group %s's frame, columns %d to %d, rows %d to %d", f.name, e.ID, end.node, c, r, gr.ID, left, right, top, bottom)
 							if s := side(gr); s != "" {
-								crossed[s]++
+								crossed[f.name][gr.ID+" "+s]++
 							}
 						}
 					}
@@ -245,8 +257,12 @@ func TestLayout_AWireEnteringATextGroupHeadsInsideItsFrame(t *testing.T) {
 			if dir == model.Right || dir == model.Left {
 				sides = [2]string{"left", "right"}
 			}
-			for _, s := range sides {
-				assert.GreaterOrEqual(t, crossed[s], len(fixtures), "a wire enters each group through its %s side: %v", s, crossed)
+			for _, f := range fixtures {
+				for _, gr := range f.groups {
+					for _, s := range sides {
+						assert.Positive(t, crossed[f.name][gr+" "+s], "%s: a wire enters group %s through its %s side: %v", f.name, gr, s, crossed[f.name])
+					}
+				}
 			}
 		})
 	}
@@ -277,8 +293,8 @@ func TestLayout_ATextGroupKeepsAHeadRowUnderDownAndUp(t *testing.T) {
 	}
 }
 
-// when is s when ok, else "".
-func when(ok bool, s string) string {
+// sideIf is the side s when ok, else "".
+func sideIf(ok bool, s string) string {
 	if ok {
 		return s
 	}

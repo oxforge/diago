@@ -1,0 +1,15 @@
+{
+  "type": "flow",
+  "direction": "RIGHT",
+  "nodes": [
+    {"id": "a", "label": "A", "shape": "rounded"},
+    {"id": "b", "label": "B", "shape": "rounded"},
+    {"id": "src", "label": "Source", "shape": "hexagon"}
+  ],
+  "edges": [
+    {"from": "a", "to": "b"},
+    {"from": "src", "to": "a"},
+    {"from": "b", "to": "a"},
+    {"from": "src", "to": "b"}
+  ]
+}

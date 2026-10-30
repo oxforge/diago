@@ -1320,11 +1320,27 @@ func TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear(t *
 // ends there, a bundle of one-hop edges between the same two nodes, goes
 // by the side the far end attaches at, before edge order: the loop's port
 // lies on the side its wire runs to, and the two wires cross nothing (by
-// edge order alone they crossed once). The screen layout, where the end
-// attaches at Hyperparam tune's side, is the control: it crosses nothing
-// either.
+// edge order alone they crossed once). The controls, where the end
+// attaches at Hyperparam tune's side and no tie arises: the screen layout,
+// and the text layout without good->feat, which crossed nothing before
+// the tie by side either.
 func TestLayout_ATwoCycleEndKeptOnItsFaceCrossesNothingInText(t *testing.T) {
 	for _, dir := range textDirs {
+		t.Run(dir.String()+"_control", func(t *testing.T) {
+			_, pg := example(t, "a-two-cycle-beside-a-long-back-edge.json", dir, func(g *model.Graph) {
+				g.Edges = slices.DeleteFunc(g.Edges, func(e model.Edge) bool { return e.From == "good" && e.To == "feat" })
+			})
+			for _, e := range pg.Edges {
+				assert.Empty(t, e.Crossings, "without good->feat %s crosses nothing", e.ID)
+			}
+			tune, loop := box(positioned(t, pg, "tune")), edge(t, pg, "tune->train#0").Points
+			side := map[model.Direction]float64{model.Down: loop[0].X, model.Up: loop[0].X, model.Right: loop[0].Y, model.Left: loop[0].Y}[dir]
+			lo, hi := tune[0], tune[2]
+			if dir == model.Right || dir == model.Left {
+				lo, hi = tune[1], tune[3]
+			}
+			assert.True(t, side == lo || side == hi, "without good->feat the loop leaves Hyperparam tune at a side: %v", loop)
+		})
 		t.Run(dir.String(), func(t *testing.T) {
 			g, pg := example(t, "a-two-cycle-beside-a-long-back-edge.json", dir, nil)
 			for _, v := range textCheck(g, pg, dir) {
