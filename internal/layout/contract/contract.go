@@ -28,7 +28,7 @@ const layoutSubject = "layout"
 // RuleIDs lists every id Check can report, in document order.
 var RuleIDs = []string{
 	"C2.1", "C2.2", "C3", "C4", "C5", "C6.1", "C6.2", "C7",
-	"C8.1", "C8.2", "C8.3", "C8.4", "C8.5",
+	"C8.1", "C8.2", "C8.3", "C8.4", "C8.5", "C8.6",
 	"C9.1", "C9.2", "C10", "C11", "C12.1", "C12.2", "C12.3", "C13",
 	"C14.1", "C14.2", "C14.3", "C14.5", "C15.1", "C15.2", "C16.1", "C16.2",
 	"C17.1", "C17.2", "C17.3",
@@ -115,8 +115,10 @@ type Options struct {
 	// C6.2 measures a wire's distance from a group side in the cells both
 	// are drawn in, C14.2 tests a label against the cells another edge's
 	// segment is drawn in, C14.5 requires every label box to lie on whole
-	// cells, C16 rounds the geometry's extent out to whole cells, and
-	// C17.1 lets a copy's label lie up to half a cell off the translation.
+	// cells, C16 rounds the geometry's extent out to whole cells, C17.1
+	// lets a copy's label lie up to half a cell off the translation, and
+	// C8.6 rejects a wire end on a corner cell of its node's box, merged
+	// ends and crowded nodes aside, whose merged ends C9 exempts too.
 	Text bool
 }
 
@@ -152,6 +154,7 @@ func Check(pg *model.PositionedGraph, opts Options) []Violation {
 	c.checkGroupSides()
 	c.checkStubs()
 	c.checkShapePorts()
+	c.checkCornerEnds()
 	c.checkSpacing()
 	c.checkSelfRetrace()
 	c.checkNodeSeparation()

@@ -173,7 +173,7 @@ func (r *router) reversed(e int) bool { return r.g.Reversed != nil && r.g.Revers
 // faces returns node v's in- and out-face spans (S8, Shape ports).
 func (r *router) faces(v int) (in, out ports.Span) {
 	n := r.node(v)
-	return ports.Faces(n.Shape, n.W, n.H, r.o.Dir, r.o.Text)
+	return ports.FacesOf(n, r.o.Dir, r.o.Text)
 }
 
 // inset is how far inside node v's box its drawn outline lies on face f at

@@ -775,3 +775,15 @@ func BenchmarkSize_ACompactLabelOf3000Words(b *testing.B) {
 		one(screen, n)
 	}
 }
+
+// TestTextCap pins S1's cap on a text box's growth for its ports: twice
+// its label-driven extent across the flow, in whole cells, rounded down
+// to even where widths stay even (under DOWN and UP), never under the
+// extent itself.
+func TestTextCap(t *testing.T) {
+	assert.Equal(t, 6.0, TextCap(3, false))
+	assert.Equal(t, 7.0, TextCap(3.5, false))
+	assert.Equal(t, 16.0, TextCap(8, true))
+	assert.Equal(t, 14.0, TextCap(7, true))
+	assert.Equal(t, 0.0, TextCap(0, true))
+}

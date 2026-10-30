@@ -24,7 +24,9 @@ import (
 // InLaneGap beside the ends it must clear (besideSpot), unless it is a
 // terminal's, where the parent level anchors its wire (S9), or its wire
 // runs straight from it on its x to the next stop, which a spot beside
-// would give two bends (straightAt). Each port that gives way is logged,
+// would give two bends (straightAt). A port of a text node at its cap
+// tries the steps and the spots beside inside its face's corners before
+// those on its corner cells (spans). Each port that gives way is logged,
 // found or not.
 func (r *router) deconflict(ctx context.Context) {
 	for e, chain := range r.g.Chains {
@@ -47,11 +49,23 @@ func (r *router) deconflict(ctx context.Context) {
 				}
 				continue
 			}
-			x, passes, ok := r.spot(c, e, v, which, x0)
-			beside, refused := false, 0
-			if !ok && !r.g.IsTerminal(v) && !r.straightAt(e, which) {
-				x, refused, ok = r.besideSpot(c, e, v, which, i, x0)
-				beside = ok
+			var (
+				x               float64
+				passes, ok      bool
+				beside, refused = false, 0
+			)
+			for _, on := range r.spans(v) {
+				if x, passes, ok = r.spot(c, e, v, which, x0, on); ok {
+					break
+				}
+				if !r.g.IsTerminal(v) && !r.straightAt(e, which) {
+					var n int
+					x, n, ok = r.besideSpot(c, e, v, which, i, x0, on)
+					beside, refused = ok, refused+n
+					if ok {
+						break
+					}
+				}
 			}
 			if !ok {
 				layoutdbg.Decision(ctx, "port_gave_way",
@@ -100,16 +114,16 @@ func (r *router) follow(c, e int) bool {
 // spot returns the spot that a port of edge e on node v (which: its head
 // or its tail), at x0 in channel c, gives way to (S8, Ports): of the
 // spots the in-lane gap apart, up to four times, right before left, that
-// lie over the middle nine tenths of its face's usable span, are clear of
+// lie where on lets it give way to on its face (spans), are clear of
 // other nodes' ports and side columns and of dummy columns and keep half
 // the in-lane gap from v's other ends, the first that passes no other end
 // of v, else the first, which passes one. ok is false when no spot is
 // clear.
-func (r *router) spot(c, e, v, which int, x0 float64) (x float64, passes, ok bool) {
+func (r *router) spot(c, e, v, which int, x0 float64, on func(v, which int, x float64) bool) (x float64, passes, ok bool) {
 	for k := 1; k <= 4; k++ {
 		for _, dir := range [2]float64{1, -1} {
 			at := x0 + dir*float64(k)*r.o.InLaneGap
-			if !r.onSpan(v, which, at) || !r.clear(c, at, e, v, r.o.InLaneGap/2) {
+			if !on(v, which, at) || !r.clear(c, at, e, v, r.o.InLaneGap/2) {
 				continue
 			}
 			if !r.passes(c, e, v, x0, at) {
@@ -121,6 +135,19 @@ func (r *router) spot(c, e, v, which int, x0 float64) (x float64, passes, ok boo
 		}
 	}
 	return x, passes, ok
+}
+
+// spans lists where a port of node v may give way to, in the order
+// deconflict tries them (S8, Ports): over the middle nine tenths of its
+// face's usable span (onSpan), a text face's corner cells included, where
+// the node then grows for room (S8, Room); but on a text node at its cap,
+// which cannot grow, first on the cells inside its corners (inside), and
+// only then on its corner cells too, where the end is legal (C8.6).
+func (r *router) spans(v int) []func(v, which int, x float64) bool {
+	if r.capped(v) {
+		return []func(v, which int, x float64) bool{r.inside, r.onSpan}
+	}
+	return []func(v, which int, x float64) bool{r.onSpan}
 }
 
 // straightAt reports whether the wire of edge e runs straight from its
@@ -139,8 +166,8 @@ func (r *router) straightAt(e, which int) bool {
 // step of spot is clear (S8, Ports): of the spots exactly InLaneGap
 // beside another node's port or side column, or a dummy column, in
 // channel c, within four steps of x0, nearest first, right before left,
-// each once (two within float noise one spot), the first that lies over
-// the middle nine tenths of its face's usable span, is clear as a step's
+// each once (two within float noise one spot), the first that lies
+// where on lets it give way to on its face (spans), is clear as a step's
 // spot must be, passes no other end of v, leaves its wire no jog shorter
 // than Q2's floor (jogFloor) against the stop next to it, and leaves the
 // channel's lane order releasing no more units from a cycle than it does
@@ -149,7 +176,7 @@ func (r *router) straightAt(e, which int) bool {
 // InLaneGap apart the one clear spot lies exactly InLaneGap from both,
 // where a step lands only from a whole number of steps away. ok is false
 // when none is.
-func (r *router) besideSpot(c, e, v, which, i int, x0 float64) (x float64, refused int, ok bool) {
+func (r *router) besideSpot(c, e, v, which, i int, x0 float64, on func(v, which int, x float64) bool) (x float64, refused int, ok bool) {
 	var spots []float64
 	for _, cl := range r.claims[c] {
 		if cl.edge == e || cl.node == v {
@@ -178,7 +205,7 @@ func (r *router) besideSpot(c, e, v, which, i int, x0 float64) (x float64, refus
 		next = r.wires[e].stops[i-1]
 	}
 	for _, at := range spots {
-		if !r.onSpan(v, which, at) || !r.clear(c, at, e, v, r.o.InLaneGap/2) || r.passes(c, e, v, x0, at) {
+		if !on(v, which, at) || !r.clear(c, at, e, v, r.o.InLaneGap/2) || r.passes(c, e, v, x0, at) {
 			continue
 		}
 		if d := math.Abs(next - at); d > noise && d < r.jogFloor() {
@@ -371,10 +398,34 @@ func (r *router) span(v, which int) ports.Span {
 // off the span a port would sit on a cylinder's cap or a hexagon's or
 // parallelogram's angled side, where no stub along the flow axis leaves
 // its side (C7). In the text profile the nine tenths may reach a corner
-// cell of the box: a port gives way (spot) or snaps (endMoves) there, but
-// never slides there (slides, Span.Inside).
+// cell of the box: a port gives way (spot) or snaps (endMoves) there, its
+// node then growing there for room (S8, Room), but never slides there
+// (slides, Span.Inside).
 func (r *router) onSpan(v, which int, x float64) bool {
 	lo, hi := r.span(v, which).Inner()
 	off := x - r.x[v]
 	return off >= lo && off <= hi
+}
+
+// inside reports whether x lies over the middle nine tenths of the usable
+// span of node v's face that a chain end takes (onSpan) and, on a text
+// face, on a cell inside the box's corners (Span.Inside).
+func (r *router) inside(v, which int, x float64) bool {
+	if !r.onSpan(v, which, x) {
+		return false
+	}
+	lo, hi := r.span(v, which).Inside()
+	off := x - r.x[v]
+	return off >= lo && off <= hi
+}
+
+// capped reports whether node v is a text-profile node with faces at its
+// cap (S1): too wide to grow by its room (ports.CornerRoom) at a corner
+// of its faces.
+func (r *router) capped(v int) bool {
+	if !r.o.Text || r.g.Dummy(v) || r.g.IsGroupOrTerminal(v) {
+		return false
+	}
+	n := r.node(v)
+	return n.W+ports.CornerRoom(r.o.Dir) > n.Cap
 }

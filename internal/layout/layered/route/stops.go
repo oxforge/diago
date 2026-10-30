@@ -36,9 +36,11 @@ func (w wire) channels(i int) []int {
 }
 
 // pinnedEnd reports whether edge e's end is a vertex of a pinned node that
-// is not a side attachment: the in-vertex or the bottom, which never moves.
+// is not a side attachment, the in-vertex or the bottom, or a chain tail
+// merged with others into one port of a text face (S8, Merged ends): an
+// end that never moves, where the wires that share it converge.
 func (r *router) pinnedEnd(e, which int) bool {
-	return r.pinned(r.end(e, which)) && r.attach[e][which] == nil
+	return (r.pinned(r.end(e, which)) || r.ranks[e][which].Merged) && r.attach[e][which] == nil
 }
 
 // fixedEnd reports whether edge e's end keeps its x (S8): a pinned node's

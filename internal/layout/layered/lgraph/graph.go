@@ -21,6 +21,7 @@ type Graph struct {
 	Layers   [][]int // vertex indices per layer, in order; order (S6) rearranges them
 	Chains   [][]int // per edge: its vertices from the upstream end to the downstream end; nil for a self-loop
 	Bands    []int   // per vertex: the band of its terminal row it keeps to (S6, S9), bands in row order; nil, or -1 for a vertex free to move
+	Merged   []int   // per edge: the edge whose chain tail its own merges with into one port on their node's in-face, itself for the first of them (S8, Merged ends); nil, or -1 for an end that keeps its own
 }
 
 // Build expands lv into layers (S5). layers gives each node's layer (S3),

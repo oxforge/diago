@@ -1,0 +1,137 @@
+{
+  "type": "flow",
+  "nodes": [
+    {
+      "id": "n0",
+      "label": "n0",
+      "shape": "rounded"
+    },
+    {
+      "id": "n1",
+      "label": "n1",
+      "shape": "rect"
+    },
+    {
+      "id": "n2",
+      "label": "n2",
+      "shape": "rect"
+    },
+    {
+      "id": "n3",
+      "label": "n3",
+      "shape": "cylinder"
+    },
+    {
+      "id": "n4",
+      "label": "n4",
+      "shape": "rect"
+    },
+    {
+      "id": "n5",
+      "label": "n5",
+      "shape": "circle"
+    },
+    {
+      "id": "n6",
+      "label": "n6",
+      "shape": "rounded"
+    },
+    {
+      "id": "n7",
+      "label": "n7",
+      "shape": "circle"
+    },
+    {
+      "id": "n8",
+      "label": "n8",
+      "shape": "hexagon"
+    }
+  ],
+  "edges": [
+    {
+      "id": "n8->n3#0",
+      "from": "n8",
+      "to": "n3"
+    },
+    {
+      "id": "n8->n4#0",
+      "from": "n8",
+      "to": "n4"
+    },
+    {
+      "id": "n3->n2#0",
+      "from": "n3",
+      "to": "n2"
+    },
+    {
+      "id": "n6->n0#0",
+      "from": "n6",
+      "to": "n0"
+    },
+    {
+      "id": "n7->n5#0",
+      "from": "n7",
+      "to": "n5"
+    },
+    {
+      "id": "n7->n1#0",
+      "from": "n7",
+      "to": "n1"
+    },
+    {
+      "id": "n2->n4#0",
+      "from": "n2",
+      "to": "n4"
+    },
+    {
+      "id": "n8->n4#1",
+      "from": "n8",
+      "to": "n4"
+    },
+    {
+      "id": "n3->n5#0",
+      "from": "n3",
+      "to": "n5"
+    },
+    {
+      "id": "n2->n0#0",
+      "from": "n2",
+      "to": "n0"
+    },
+    {
+      "id": "n4->n6#0",
+      "from": "n4",
+      "to": "n6"
+    },
+    {
+      "id": "n5->n3#0",
+      "from": "n5",
+      "to": "n3"
+    },
+    {
+      "id": "n0->n1#0",
+      "from": "n0",
+      "to": "n1"
+    },
+    {
+      "id": "n0->n2#0",
+      "from": "n0",
+      "to": "n2"
+    },
+    {
+      "id": "n8->n0#0",
+      "from": "n8",
+      "to": "n0"
+    },
+    {
+      "id": "n5->n0#0",
+      "from": "n5",
+      "to": "n0"
+    },
+    {
+      "id": "n3->n6#0",
+      "from": "n3",
+      "to": "n6"
+    }
+  ]
+}

@@ -23,6 +23,7 @@ type Rank struct {
 	At, Of   int
 	Anchored bool
 	Fixed    float64
+	Merged   bool // a chain tail that shares its slot with the others it merges with (S8, Merged ends)
 }
 
 // Offset is the end's port position on span s, its anchor when anchored,
@@ -95,7 +96,9 @@ func Off(side [][2]Vertex) [][2]bool {
 // slots placement aligns on are the ones it routes; then by edge order.
 // side marks the ends the router attached at a side, nil for none: they
 // take no slot, and the rest spread over the face without them. An
-// anchored end (S9) takes its anchor and no slot.
+// anchored end (S9) takes its anchor and no slot. The chain tails that
+// merge into one port (lgraph.Graph.Merged) take one slot together (S8,
+// Merged ends).
 func Ranks(g *lgraph.Graph, side [][2]bool) [][2]Rank {
 	type end struct{ edge, key int }
 	idx := g.Index()
@@ -130,8 +133,22 @@ func Ranks(g *lgraph.Graph, side [][2]bool) [][2]Rank {
 				return cmp.Or(cmp.Compare(a.key, b.key), byAnchor, cmp.Compare(a.edge, b.edge))
 			})
 			ends = slices.DeleteFunc(ends, func(en end) bool { return ranks[en.edge][which].Anchored })
-			for k, en := range ends {
-				ranks[en.edge][which] = Rank{At: k, Of: len(ends)}
+			// merged tails, adjacent on the face, share one slot
+			group := func(en end) int {
+				if which != Tail || g.Merged == nil {
+					return -1
+				}
+				return g.Merged[en.edge]
+			}
+			k := -1
+			for i, en := range ends {
+				if gr := group(en); gr < 0 || i == 0 || group(ends[i-1]) != gr {
+					k++
+				}
+				ranks[en.edge][which] = Rank{At: k, Merged: group(en) >= 0}
+			}
+			for _, en := range ends {
+				ranks[en.edge][which].Of = k + 1
 			}
 		}
 	}

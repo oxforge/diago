@@ -47,22 +47,53 @@ func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Co
 		return nil, fmt.Errorf("layered: %w", err)
 	}
 	pl.route.Fans = fans
+	if err := pass(ctx, pl); err != nil {
+		return nil, err
+	}
+	if cfg.Text {
+		// A node grows for a corner end where it stands (S8, Room); one
+		// that its row keeps from it grows before placement, once, and the
+		// level is placed and routed again, up to roomPasses times.
+		sources := fanSources(pl.Level, fans)
+		blocked := roomCorners(ctx, &pl.levelLayout, cfg, sources)
+		before := make([]bool, len(pl.Level.Nodes))
+		for range roomPasses {
+			if !growBefore(ctx, pl.Graph, blocked, cfg, sources, before) {
+				break
+			}
+			if err := pass(ctx, pl); err != nil {
+				return nil, err
+			}
+			blocked = roomCorners(ctx, &pl.levelLayout, cfg, sources)
+		}
+	}
+	return &pl.levelLayout, nil
+}
+
+// roomPasses is how many times at most a text level is placed and routed
+// again for the nodes its rows keep from growing for a corner end where
+// they stand (S8, Room): a count, unit-free (S0).
+const roomPasses = 3
+
+// pass places and routes pl's level, a second time when the router
+// attaches an end at a side (S7, S8).
+func pass(ctx context.Context, pl *plan) error {
 	lg, po, ro := pl.Graph, pl.place, pl.route
 	x := place.Place(ctx, lg, po)
 	routed := route.Route(ctx, lg, x, ro)
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("layered: %w", err)
+		return fmt.Errorf("layered: %w", err)
 	}
 	if anySide(routed.Side) {
 		po.Side, ro.Side = routed.Side, routed.Side
 		x = place.Place(ctx, lg, po)
 		routed = route.Route(ctx, lg, x, ro)
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("layered: %w", err)
+			return fmt.Errorf("layered: %w", err)
 		}
 	}
 	pl.X, pl.Route = x, routed
-	return &pl.levelLayout, nil
+	return nil
 }
 
 // plan is a level through S6, with the options S7 and S8 take.
@@ -108,6 +139,9 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 		anchored = pv.seed(ctx, lg, kept) > 0
 	}
 	lg.Layers = order.Minimize(ctx, lg, order.Options{Anchored: anchored, Text: cfg.Text})
+	if cfg.Text {
+		mergeEnds(ctx, lg, reversed, dir)
+	}
 	return &plan{
 		levelLayout: levelLayout{Level: lv, Layers: layers, Graph: lg},
 		place: place.Options{
@@ -291,7 +325,10 @@ func loopLeg(cfg Config) float64 {
 // screen to the width whose usable span spreads them InLaneGap / 2 apart,
 // a rake's port gap (C9.2). A face's ends are every edge's end on it but a
 // self-loop's, a counter-flow end counted even where the router later
-// attaches it at a side. Each node that grows is logged.
+// attaches it at a side. In the text profile it first sets each such
+// node's cap from the size S1 measured (size.TextCap), past which a
+// widened node's ends merge after S6 (mergeEnds). Each node that grows is
+// logged.
 func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction) {
 	ends := make([][2]int, len(lv.Nodes))
 	for e := range lv.Edges {
@@ -309,6 +346,9 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 		// ends share its vertices (C8).
 		if node.Group || node.Terminal || ports.Pinned(node.Shape, cfg.Text) {
 			continue
+		}
+		if cfg.Text {
+			node.Cap = size.TextCap(node.W, !sideways(cfg.Dir))
 		}
 		busier := max(n[0], n[1])
 		w := ports.Room(node.Shape, float64(busier+1)*cfg.InLaneGap/2, node.H, dir)
@@ -356,7 +396,7 @@ func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction) (*
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("layered: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir)}
+		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Alike: alike(e)}
 	}
 	return lv, nil
 }

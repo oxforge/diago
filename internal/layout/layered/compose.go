@@ -133,7 +133,7 @@ func (n *nesting) assemble() *model.PositionedGraph {
 		pg.Nodes[i] = model.PositionedNode{
 			ID: nd.ID, Label: nd.Label, Lines: n.sizes[i].Lines, Shape: nd.Shape, Color: nd.Color,
 			X: l.out.X[v] + l.off.X, Y: l.out.Route.RowTop[l.out.Layers[v]] + ln.H/2 + l.off.Y,
-			Width: ln.W, Height: ln.H, Members: n.sizes[i].Members,
+			Width: ln.W, Height: ln.H, Members: n.sizes[i].Members, Crowded: ln.Crowded,
 		}
 	}
 	for i, gr := range g.Groups {

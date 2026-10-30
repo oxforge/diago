@@ -898,3 +898,52 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 		}
 	}
 }
+
+// TestLayout_DeterministicTextFaces is C1 for S8's room for a text face's
+// ports and its merged ends: the corners a node grows at, in place or
+// before placement, in node order and low corner first, and the run of
+// ends that merges, the longest and the first on a tie. It confirms that
+// the examples merge ends (ends_merged), grow a node in place and one
+// before placement (corner_roomed, face_roomed) and leave a crowded node
+// (corner_roomed at its cap), then that each layout repeats
+// byte-identically, 50 times, in every direction, in the text profile.
+func TestLayout_DeterministicTextFaces(t *testing.T) {
+	var graphs []model.Graph
+	for _, file := range []string{
+		"testdata/six-sources-into-one-node.json", "testdata/a-small-node-many-edges-reach.json",
+		"testdata/a-back-edge-into-an-even-face.json", "testdata/a-node-at-its-cap.json",
+		"testdata/a-back-edge-into-a-node-with-a-loop.json",
+	} {
+		raw, err := os.ReadFile(file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		graphs = append(graphs, *g)
+	}
+	seen := map[string]int{}
+	for _, g := range graphs {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			g.Direction = dir
+			ctx, buf := layoutdbgtest.Capture()
+			_, err := Layout(ctx, g, TextConfig(dir), nil)
+			require.NoError(t, err)
+			for _, entry := range layoutdbgtest.Records(t, buf) {
+				switch d := entry["decision"]; {
+				case d == "corner_roomed" && entry["capped"] == true:
+					seen["capped"]++
+				case d == "corner_roomed" && entry["grew"] == true:
+					seen["grew"]++
+				case d == "ends_merged", d == "face_roomed":
+					seen[d.(string)]++
+				}
+			}
+			first := runLayout(t, g, TextConfig(dir))
+			for range 49 {
+				require.Equal(t, first, runLayout(t, g, TextConfig(dir)), "%s", dir)
+			}
+		}
+	}
+	for _, k := range []string{"ends_merged", "grew", "face_roomed", "capped"} {
+		require.Positive(t, seen[k], "the examples must log %s", k)
+	}
+}

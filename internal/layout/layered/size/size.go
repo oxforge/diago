@@ -291,3 +291,18 @@ func cellBlock(text string) (w, h float64) {
 // even rounds a cell count up to an even number, which puts the center on
 // a cell boundary.
 func even(cells float64) float64 { return math.Ceil(cells/2) * 2 }
+
+// TextGrowth is how many times its label-driven extent across the flow a
+// text box may grow to for its ports (S1, Text box; S8, Shape ports and
+// Room): its cap, a unit-free ratio (S0).
+const TextGrowth = 2.0
+
+// TextCap is the cap of a text box w cells across the flow, as S1
+// measures it (TextGrowth): whole cells, even where widths stay even.
+func TextCap(w float64, even bool) float64 {
+	c := math.Floor(TextGrowth * w)
+	if even {
+		c -= math.Mod(c, 2)
+	}
+	return max(c, w)
+}

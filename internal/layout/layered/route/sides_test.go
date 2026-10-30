@@ -421,14 +421,19 @@ func TestRoute_ASideAttachmentMeetsASlantedSide(t *testing.T) {
 
 // TestRoute_TextSideColumnsSitOnCellMiddles pins S8's side attachments in
 // the text profile: a column Reach out sits half a cell farther, on a
-// cell's middle, on either side.
+// cell's middle, on either side. The back edge a->m's end on m attaches
+// first and aims at the cell a lone port takes on a, the cell after a's
+// center on its even face: with a a cell left of m it takes m's left
+// side, a cell right of m its right, and on m's axis its right too, where
+// that cell lies.
 func TestRoute_TextSideColumnsSitOnCellMiddles(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		xs    map[string]float64
 		right bool
 	}{
-		{"left", map[string]float64{"m": 20, "a": 20}, false},
+		{"left", map[string]float64{"m": 20, "a": 19}, false},
+		{"on m's axis", map[string]float64{"m": 20, "a": 20}, true},
 		{"right", map[string]float64{"m": 20, "a": 21}, true},
 	} {
 		g := graph(t, map[string]float64{"m": 8, "a": 8}, "m->a", "a->m")

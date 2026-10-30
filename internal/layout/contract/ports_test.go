@@ -244,3 +244,109 @@ func TestCheck_RuleOrder(t *testing.T) {
 			"rule order violated: %s should not come after %s", vs2[i-1].Rule, vs2[i].Rule)
 	}
 }
+
+// TestC8_6_NoEndOnATextFacesCornerCell pins C8.6 on a text-profile scene
+// under DOWN: a on columns 5..14 and rows 1..3 (x 40 to 120, y 16 to
+// 64), b below it on the same columns, rows 8..10, and c beside a on
+// columns 20..29. A wire end on a box's first or last column, its
+// terminal segment vertical, or on its first or last row, its terminal
+// segment horizontal, lies on a corner cell; a point on a cell boundary
+// lies in the cell right of it or below it. The screen profile has no
+// such clause.
+func TestC8_6_NoEndOnATextFacesCornerCell(t *testing.T) {
+	text := Options{Limits: TextLimits(model.Down), Direction: model.Down, Text: true}
+	box := func(id string, x, y float64) model.PositionedNode {
+		return model.PositionedNode{ID: id, Shape: model.ShapeRect, X: x, Y: y, Width: 80, Height: 48}
+	}
+	scene := func(e ...model.PositionedEdge) *model.PositionedGraph {
+		return layout(320, 240, []model.PositionedNode{box("a", 80, 40), box("b", 80, 152), box("c", 200, 40)}, e...)
+	}
+	for _, tc := range []struct {
+		name     string
+		edge     model.PositionedEdge
+		corner   bool
+		subjects string
+	}{
+		{"down the middle, column 10", wire("a", "b", 84, 64, 84, 128), false, ""},
+		{"on the last column, 14", wire("a", "b", 116, 64, 116, 128), true, "a->b#0"},
+		{"on the first column, 5", wire("a", "b", 44, 64, 44, 128), true, "a->b#0"},
+		{"on the boundary of columns 5 and 6, drawn in 6", wire("a", "b", 48, 64, 48, 128), false, ""},
+		{"on the boundary of columns 13 and 14, drawn in 14", wire("a", "b", 112, 64, 112, 128), true, "a->b#0"},
+		{"across from a's right side on its middle row", wire("a", "c", 120, 40, 160, 40), false, ""},
+		{"across from a's right side on its first row", wire("a", "c", 120, 24, 160, 24), true, "a->c#0"},
+		{"across from a's right side on its last row", wire("a", "c", 120, 56, 160, 56), true, "a->c#0"},
+	} {
+		vs := Check(scene(tc.edge), text)
+		assert.Equal(t, tc.corner, has(vs, "C8.6", tc.edge.ID), "%s: %v", tc.name, vs)
+		assert.False(t, has(check(scene(tc.edge)), "C8.6", tc.edge.ID), "%s: the screen profile has no C8.6", tc.name)
+	}
+	// both ends of a wire on the corner columns of both boxes: one finding
+	// per end
+	n := 0
+	for _, v := range Check(scene(wire("a", "b", 116, 64, 116, 128)), text) {
+		if v.Rule == "C8.6" {
+			n++
+		}
+	}
+	assert.Equal(t, 2, n, "the source end and the target end")
+}
+
+// TestC8_6_ExemptsMergedEndsAndCrowdedNodes pins C8.6's exemptions: the
+// target ends of two edges alike in style, color, arrowhead and class
+// relation at one point of their node merge there (S8, Merged ends), and
+// a node marked Crowded, a face its cap kept from growing, may hold an
+// end on a corner cell. Edges that differ in style, or that only start
+// at one point, do not merge.
+func TestC8_6_ExemptsMergedEndsAndCrowdedNodes(t *testing.T) {
+	text := Options{Limits: TextLimits(model.Down), Direction: model.Down, Text: true}
+	box := func(id string, x, y float64) model.PositionedNode {
+		return model.PositionedNode{ID: id, Shape: model.ShapeRect, X: x, Y: y, Width: 80, Height: 48}
+	}
+	// p and q above b, both wires into b's last column, 14
+	scene := func(es ...model.PositionedEdge) *model.PositionedGraph {
+		return layout(400, 260, []model.PositionedNode{box("p", 80, 40), box("q", 240, 40), box("b", 80, 184)}, es...)
+	}
+	pb := wire("p", "b", 84, 64, 84, 120, 116, 120, 116, 160)
+	qb := wire("q", "b", 244, 64, 244, 136, 116, 136, 116, 160)
+	vs := Check(scene(pb, qb), text)
+	assert.False(t, has(vs, "C8.6", pb.ID) || has(vs, "C8.6", qb.ID), "merged ends: %v", vs)
+	dashed := qb
+	dashed.Style = model.EdgeDashed
+	vs = Check(scene(pb, dashed), text)
+	assert.True(t, has(vs, "C8.6", pb.ID) && has(vs, "C8.6", dashed.ID), "ends that differ in style do not merge: %v", vs)
+	crowded := scene(pb, dashed)
+	crowded.Nodes[2].Crowded = true
+	vs = Check(crowded, text)
+	assert.False(t, has(vs, "C8.6", pb.ID) || has(vs, "C8.6", dashed.ID), "a crowded node: %v", vs)
+	// two wires that start at one point of p's last column merge nothing
+	pq := wire("p", "q", 116, 64, 116, 100, 180, 100, 180, 40, 200, 40)
+	pb2 := wire("p", "b", 116, 64, 116, 160)
+	vs = Check(scene(pq, pb2), text)
+	assert.True(t, has(vs, "C8.6", pb2.ID), "sources at one point are no merged end: %v", vs)
+}
+
+// TestC9_1_ExemptsATextFacesMergedEnds pins C9.1's exemption for merged
+// ends in the text profile: two alike wires into one point of b's top
+// side share their last run, a shared-vertex bundle, and their jogs into
+// it run along one lane, a rail. Wires that differ in color share a run
+// C9.1 reports; so does the screen profile, where only a diamond's or a
+// circle's vertex bundles wires.
+func TestC9_1_ExemptsATextFacesMergedEnds(t *testing.T) {
+	text := Options{Limits: TextLimits(model.Down), Direction: model.Down, Text: true}
+	box := func(id string, x, y float64) model.PositionedNode {
+		return model.PositionedNode{ID: id, Shape: model.ShapeRect, X: x, Y: y, Width: 80, Height: 48}
+	}
+	scene := func(es ...model.PositionedEdge) *model.PositionedGraph {
+		return layout(400, 260, []model.PositionedNode{box("p", 80, 40), box("q", 240, 40), box("b", 160, 184)}, es...)
+	}
+	// both wires join on one lane at y 120 and run down column 164 into b
+	pb := wire("p", "b", 84, 64, 84, 120, 164, 120, 164, 160)
+	qb := wire("q", "b", 244, 64, 244, 120, 164, 120, 164, 160)
+	vs := Check(scene(pb, qb), text)
+	assert.False(t, has(vs, "C9.1", pb.ID), "merged: %v", vs)
+	assert.False(t, has(vs, "C9.2", pb.ID), "merged: %v", vs)
+	red := qb
+	red.Color = "red"
+	assert.True(t, has(Check(scene(pb, red), text), "C9.1", pb.ID), "wires that differ in color do not merge")
+	assert.True(t, has(check(scene(pb, qb)), "C9.1", pb.ID), "the screen profile has no merged ends")
+}

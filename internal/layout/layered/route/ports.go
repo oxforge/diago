@@ -243,7 +243,9 @@ func (r *router) aim(e int) float64 {
 // aims over its other end's column when that end attached first, and over
 // its anchored port when the other end lies on a group (S9). Every other
 // end, a counter-flow end on a pinned node among them, aims over the
-// center of its adjacent vertex. Ends attach in this order: a pinned
+// center of its adjacent vertex, in the text profile at the cell a lone
+// port takes on a node with faces there, the cell after the center on an
+// even face. Ends attach in this order: a pinned
 // node's first (assignPorts), then each edge's head before its tail
 // (attachRects); so a tail's other end attached first when it attached at
 // all, and a head's when it lies on a pinned node.
@@ -259,7 +261,16 @@ func (r *router) columnAim(e, which int) float64 {
 			return r.port[e][1-which] // its anchored port on the group (S9)
 		}
 	}
-	return r.x[r.adjacent(e, which)]
+	adj := r.adjacent(e, which)
+	if r.o.Text && !r.g.Dummy(adj) && !r.g.IsGroupOrTerminal(adj) {
+		// in the text profile, the cell a lone port takes there (S8, Shape
+		// ports and Side attachments), off the cell line an even face's
+		// center lies on, where the column, and a port that meets it,
+		// would draw in the next cell
+		in, _ := r.faces(adj)
+		return r.x[adj] + in.At(0, 1)
+	}
+	return r.x[adj]
 }
 
 // claim attaches edge e's end at node v's side vertex or face, its column
@@ -371,7 +382,8 @@ func (r *router) attachRect(e, which int) {
 // one-hop edge whose other end attached first, that end's side, else the
 // side ax, where its column aims (columnAim), lies on; a one-hop edge's
 // end whose other end has not attached takes the other side where that
-// one is not usable.
+// one is not usable, for itself or, while the other side is, for its
+// other end, which takes its side.
 func (r *router) rectSide(e, which int, ax float64, forced bool) ports.Vertex {
 	one := len(r.g.Chains[e]) == 2
 	peer := r.attach[e][1-which]
@@ -384,8 +396,11 @@ func (r *router) rectSide(e, which int, ax float64, forced bool) ports.Vertex {
 	case ax > r.x[r.end(e, which)]:
 		side = ports.Right
 	}
-	if !forced && one && peer == nil && !r.usable(r.end(e, which), side) {
-		side = other(side)
+	if !forced && one && peer == nil {
+		self, far := r.end(e, which), r.end(e, 1-which)
+		if !r.usable(self, side) || !r.usable(far, side) && r.usable(far, other(side)) {
+			side = other(side)
+		}
 	}
 	return side
 }

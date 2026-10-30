@@ -14,6 +14,9 @@ type Node struct {
 	Group    bool // a laid-out child group, entering its parent level as a box (S9)
 	Terminal bool // where an edge that crosses the level's container meets its border (S9)
 	W, H     float64
+	Cap      float64    // in the text profile, the most W may grow to for the node's ports (S1, S8); 0 elsewhere
+	Room     [2]float64 // in the text profile, the cells W grew by at its low and high end for a corner end (S8, Room), which its ports do not spread over
+	Crowded  bool       // in the text profile, a wire end lies on a corner cell of a face its cap kept from growing (C8.6)
 }
 
 // Edge is one edge of a level. From and To index Level.Nodes.
@@ -22,6 +25,7 @@ type Edge struct {
 	From, To int
 	Anchor   [2]Anchor // at the From end and the To end
 	Room     LoopRoom  // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
+	Alike    string    // what a merged end must share with the ends it merges with (S8, Merged ends): its style, color and arrowhead; empty for an end that never merges
 }
 
 // LoopRoom is the room S8 keeps for a self-loop's label beside its leg, or

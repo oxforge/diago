@@ -246,7 +246,7 @@ func (p *placer) offset(v, e, end int) float64 {
 		return 0
 	}
 	nd := p.g.Level.Nodes[n]
-	in, out := ports.Faces(nd.Shape, nd.W, nd.H, p.o.Dir, p.o.Text)
+	in, out := ports.FacesOf(nd, p.o.Dir, p.o.Text)
 	if end == ports.Head {
 		return p.ranks[e][ports.Head].Offset(out)
 	}

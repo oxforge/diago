@@ -1,6 +1,8 @@
 package contract
 
 import (
+	"math"
+
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -184,4 +186,77 @@ func (c *checker) checkShapePorts() {
 			}
 		}
 	}
+}
+
+// checkCornerEnds verifies C8.6: in the text profile, with the Limits'
+// cell set, no wire end lies on a corner cell of its node's box, where the
+// wire would meet the box at its corner: an end whose terminal segment is
+// vertical, on the top or bottom side, on the box's first or last column,
+// and one whose terminal segment is horizontal, on the left or right
+// side, on its first or last row, a point on a cell boundary lying in the
+// cell right of it or below it (C6.2). Exempt: a merged end (merged), and
+// every end on a node marked crowded, whose face its cap kept from
+// growing.
+func (c *checker) checkCornerEnds() {
+	if !c.opts.Text || c.lim.CellW <= 0 || c.lim.CellH <= 0 {
+		return
+	}
+	cell := func(v, size float64) float64 { return math.Floor(v/size + 1e-9) }
+	merged := c.mergedEnds()
+	for _, e := range c.pg.Edges {
+		if !routed(e) {
+			continue
+		}
+		first, last := stubRuns(e.Points)
+		for _, end := range []struct {
+			node   string
+			p, nxt model.Point
+			name   string
+			target bool
+		}{
+			{e.From, e.Points[0], first.end, "source", false},
+			{e.To, e.Points[len(e.Points)-1], last.end, "target", true},
+		} {
+			n, ok := c.nodes[end.node]
+			if !ok || n.Crowded || end.target && merged[e.ID] {
+				continue
+			}
+			b := nodeBox(n)
+			at, lo, hi, axis := cell(end.p.Y, c.lim.CellH), cell(b.top, c.lim.CellH), cell(b.bottom, c.lim.CellH)-1, "row"
+			if math.Abs(end.p.Y-end.nxt.Y) > orthoTol {
+				at, lo, hi, axis = cell(end.p.X, c.lim.CellW), cell(b.left, c.lim.CellW), cell(b.right, c.lim.CellW)-1, "column"
+			}
+			if at <= lo || at >= hi {
+				c.add("C8.6", e.ID, "%s end (%.2f,%.2f) on %s %s lies on a corner cell, %s %.0f of %.0f to %.0f",
+					end.name, end.p.X, end.p.Y, n.Shape, n.ID, axis, at, lo, hi)
+			}
+		}
+	}
+}
+
+// mergedEnds returns, in the text profile, the edges whose end at their
+// target is merged: it lies at one point of its node with another edge's
+// end at its target, the two alike in style, color, arrowhead and class
+// relation (S8, Merged ends).
+func (c *checker) mergedEnds() map[string]bool {
+	out := map[string]bool{}
+	if !c.opts.Text {
+		return out
+	}
+	edges := c.pg.Edges
+	for i, a := range edges {
+		for _, b := range edges[i+1:] {
+			if routed(a) && routed(b) && mergedPair(a, b) {
+				out[a.ID], out[b.ID] = true, true
+			}
+		}
+	}
+	return out
+}
+
+// mergedPair reports whether a and b end at their targets at one point
+// of one node and are alike (S8, Merged ends).
+func mergedPair(a, b model.PositionedEdge) bool {
+	return a.To == b.To && a.From != a.To && b.From != b.To && dist(a.Points[len(a.Points)-1], b.Points[len(b.Points)-1]) <= attachTol &&
+		a.Style == b.Style && a.Color == b.Color && a.Direction == b.Direction && a.Relation == b.Relation && a.Directed == b.Directed
 }

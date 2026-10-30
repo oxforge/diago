@@ -198,3 +198,20 @@ func TestSides_OnTheDrawnOutline(t *testing.T) {
 	assert.Zero(t, Inset(model.ShapeHexagon, 40, 120, model.Right, false, FaceLeft, flat.Hi))
 	assert.Positive(t, Inset(model.ShapeHexagon, 40, 120, model.Right, false, FaceLeft, flat.Hi+1), "beyond it, the angled side")
 }
+
+// TestSpan_AtKeepsItsPortsOffItsPad pins the room a text face grows by
+// (S8, Room): a span with pads spreads its ports as the span without them
+// does, so a face that grew at a corner keeps its ports where they were.
+func TestSpan_AtKeepsItsPortsOffItsPad(t *testing.T) {
+	grown := Span{Lo: -3, Hi: 3, Cells: true, Pad: [2]float64{0, 1}}
+	was := Span{Lo: -3, Hi: 2, Cells: true}
+	for n := 1; n <= 3; n++ {
+		for k := range n {
+			assert.Equal(t, was.At(k, n), grown.At(k, n), "port %d of %d", k, n)
+		}
+	}
+	lo, hi := grown.Inside()
+	assert.Equal(t, [2]float64{-2, 2}, [2]float64{lo, hi}, "the pad is no part of Inside's reach: the corners are the grown box's")
+	assert.Equal(t, 1.0, CornerRoom(model.Right))
+	assert.Equal(t, 2.0, CornerRoom(model.Down), "widths stay even under DOWN and UP")
+}
