@@ -901,7 +901,9 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 
 // TestLayout_DeterministicTextFaces is C1 for S8's room for a text face's
 // ports: the corners a node grows at, in place or before placement, in
-// node order and low corner first; and for S8's slides of the text
+// node order and low corner first, before placement once at each corner;
+// for S8's ports, a bundle's tie going by the side its far end attaches
+// at, then by edge order; and for S8's slides of the text
 // profile, a port onto its wire's run (its head tried before its tail), a
 // port anchored on a group's face, the wire inside the group following
 // it, and a one-hop wire's port onto an anchored port (its in-port's x
@@ -923,6 +925,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		"testdata/a-back-edge-off-its-run.json", "testdata/hops-between-groups.json",
 		"testdata/a-wire-out-of-a-nested-group.json", "testdata/a-wire-into-a-nested-group.json",
 		"testdata/a-wire-from-a-nested-group-onto-a-corner.json",
+		"testdata/a-node-grown-at-both-corners.json", "testdata/a-two-cycle-beside-a-long-back-edge.json",
 	} {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)

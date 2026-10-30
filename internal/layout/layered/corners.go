@@ -145,22 +145,23 @@ func roomCorners(ctx context.Context, out *levelLayout, cfg Config, fans []bool)
 }
 
 // growBefore grows every node whose row kept it from growing for a corner
-// end where it stood (roomCorners), before placement, once (before marks
-// the nodes that grew so already): by its room at that corner (growths),
-// its ports keeping their places (lgraph.Node.Room). Each node that grows
-// is logged. It reports whether any grew.
-func growBefore(ctx context.Context, lg *lgraph.Graph, blocked [][2]bool, cfg Config, fans, before []bool) bool {
+// end where it stood (roomCorners), before placement, once at each corner
+// (before marks the corners a node grew at so already, low and high; the
+// source of a congruence's fan-out grows at both ends at once): by its
+// room at that corner (growths), its ports keeping their places
+// (lgraph.Node.Room). Each node that grows is logged. It reports whether
+// any grew.
+func growBefore(ctx context.Context, lg *lgraph.Graph, blocked [][2]bool, cfg Config, fans []bool, before [][2]bool) bool {
 	room := ports.CornerRoom(cfg.Dir)
 	grew := false
 	for v, b := range blocked {
-		if before[v] {
-			continue
-		}
+		b = [2]bool{b[0] && !before[v][0], b[1] && !before[v][1]}
 		n := &lg.Level.Nodes[v]
 		gain, w := n.Room, n.W
 		for _, g := range growths(b, room, fans[v]) {
 			gain[0], gain[1] = gain[0]+g[0], gain[1]+g[1]
 			w += g[0] + g[1]
+			before[v] = [2]bool{before[v][0] || g[0] > 0, before[v][1] || g[1] > 0}
 		}
 		if w <= n.W {
 			continue
@@ -169,7 +170,7 @@ func growBefore(ctx context.Context, lg *lgraph.Graph, blocked [][2]bool, cfg Co
 			"phase", "route", "module", "diago", "spec_ref", "S8",
 			"node", n.ID, "from", n.W, "to", w, "low", gain[0], "high", gain[1])
 		n.W, n.Room, lg.Vertices[v].W = w, gain, w
-		before[v], grew = true, true
+		grew = true
 	}
 	return grew
 }

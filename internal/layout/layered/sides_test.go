@@ -1308,3 +1308,44 @@ func TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear(t *
 		}
 	}
 }
+
+// TestLayout_ATwoCycleEndKeptOnItsFaceCrossesNothingInText pins S8's
+// ports on a two-cycle whose back edge attaches at one side only, in the
+// text profile, in every direction: in
+// testdata/a-two-cycle-beside-a-long-back-edge.json the loop tune->train
+// leaves Train model at a side, while at Hyperparam tune the row refuses
+// its column, good->feat's dummy lying within the node clearance of it
+// (S8, Side attachments: measured from the dummy's box), so that end keeps
+// its port on Hyperparam tune's face toward Train model. The tie of the two
+// ends there, a bundle of one-hop edges between the same two nodes, goes
+// by the side the far end attaches at, before edge order: the loop's port
+// lies on the side its wire runs to, and the two wires cross nothing (by
+// edge order alone they crossed once). The screen layout, where the end
+// attaches at Hyperparam tune's side, is the control: it crosses nothing
+// either.
+func TestLayout_ATwoCycleEndKeptOnItsFaceCrossesNothingInText(t *testing.T) {
+	for _, dir := range textDirs {
+		t.Run(dir.String(), func(t *testing.T) {
+			g, pg := example(t, "a-two-cycle-beside-a-long-back-edge.json", dir, nil)
+			for _, v := range textCheck(g, pg, dir) {
+				t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+			}
+			for _, e := range pg.Edges {
+				assert.Empty(t, e.Crossings, "%s crosses nothing", e.ID)
+			}
+			tune, loop := box(positioned(t, pg, "tune")), edge(t, pg, "tune->train#0").Points
+			face := map[model.Direction]float64{model.Down: tune[1], model.Up: tune[3], model.Right: tune[0], model.Left: tune[2]}[dir]
+			at := loop[0].Y
+			if dir == model.Right || dir == model.Left {
+				at = loop[0].X
+			}
+			assert.Equal(t, face, at, "the loop leaves Hyperparam tune's face toward Train model: %v", loop)
+
+			g.Direction = dir
+			screened := lay(t, g, screen(), dir)
+			for _, e := range screened.Edges {
+				assert.Empty(t, e.Crossings, "on screen %s crosses nothing", e.ID)
+			}
+		})
+	}
+}

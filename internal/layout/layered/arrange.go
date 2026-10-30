@@ -52,11 +52,12 @@ func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Co
 	}
 	if cfg.Text {
 		// A node grows for a corner end where it stands (S8, Room); one
-		// that its row keeps from it grows before placement, once, and the
-		// level is placed and routed again, up to roomPasses times.
+		// that its row keeps from it grows before placement, once at each
+		// corner, and the level is placed and routed again, up to
+		// roomPasses times.
 		sources := fanSources(pl.Level, fans)
 		blocked := roomCorners(ctx, &pl.levelLayout, cfg, sources)
-		before := make([]bool, len(pl.Level.Nodes))
+		before := make([][2]bool, len(pl.Level.Nodes))
 		for range roomPasses {
 			if !growBefore(ctx, pl.Graph, blocked, cfg, sources, before) {
 				break

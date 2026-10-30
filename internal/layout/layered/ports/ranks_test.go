@@ -78,8 +78,8 @@ func TestRanks_ALongEdgeRanksByItsDummy(t *testing.T) {
 
 func TestRanks_SideEndsTakeNoSlot(t *testing.T) {
 	g := graph(t, "p->a", "p->b", "p->c")
-	side := make([][2]bool, len(g.Level.Edges))
-	side[1][Head] = true
+	side := make([][2]Vertex, len(g.Level.Edges))
+	side[1][Head] = Left
 	r := Ranks(g, side)
 	assert.Equal(t, Rank{}, r[1][Head])
 	assert.Equal(t, Rank{At: 0, Of: 2}, r[0][Head])
@@ -132,4 +132,29 @@ func TestLoopOut(t *testing.T) {
 	assert.Equal(t, 20+8.0, LoopOut(20, 8, 0, []lgraph.LoopRoom{{}, {Across: 5}}, false), "a room under InLaneGap keeps InLaneGap")
 	assert.Equal(t, 8.0, LoopStep(8, 0), "an unlabelled loop's step")
 	assert.Equal(t, 38.0, LoopStep(8, 38), "a labelled one's")
+}
+
+// TestRanks_ATieGoesByTheSideItsFarEndAttachesAt pins S8's ports in the
+// second pass: of a bundle of one-hop edges between the same two vertices,
+// an end whose far end attaches at the far node's left side ranks first and
+// one whose far end attaches at its right side last, where their wires run,
+// before edge order; the far ends take no slot.
+func TestRanks_ATieGoesByTheSideItsFarEndAttachesAt(t *testing.T) {
+	g := graph(t, "p->a", "p->a", "p->a")
+	side := make([][2]Vertex, len(g.Level.Edges))
+	side[0][Tail] = Right
+	side[2][Tail] = Left
+	r := Ranks(g, side)
+	assert.Equal(t, Rank{At: 2, Of: 3}, r[0][Head], "its far end at a's right side: last")
+	assert.Equal(t, Rank{At: 1, Of: 3}, r[1][Head])
+	assert.Equal(t, Rank{At: 0, Of: 3}, r[2][Head], "its far end at a's left side: first")
+	assert.Equal(t, Rank{At: 0, Of: 1}, r[1][Tail], "the one end left on a's face")
+
+	// and the other way: the far ends on p, the ends on a's face
+	side = make([][2]Vertex, len(g.Level.Edges))
+	side[1][Head] = Left
+	r = Ranks(g, side)
+	assert.Equal(t, Rank{At: 1, Of: 3}, r[0][Tail])
+	assert.Equal(t, Rank{At: 0, Of: 3}, r[1][Tail], "its far end at p's left side: first")
+	assert.Equal(t, Rank{At: 2, Of: 3}, r[2][Tail])
 }

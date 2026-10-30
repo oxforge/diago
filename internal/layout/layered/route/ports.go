@@ -51,7 +51,8 @@ func (r *router) assignPorts(ctx context.Context) {
 // the in-ports are anchored on a group's face (S9), the out-ports follow
 // them instead, unless those are anchored too or sit on a diamond's or a
 // circle's vertices. An edge the replay attaches at a side face is no
-// member: that end holds no port, so only real slots are shared out.
+// member: that end holds no port, so only real slots are shared out, and
+// its other end keeps the slot its side ranks it to (ports.Ranks).
 func (r *router) bundles() {
 	g := r.g
 	type pair struct{ head, tail int }

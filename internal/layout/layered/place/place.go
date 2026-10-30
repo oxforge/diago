@@ -199,7 +199,7 @@ type placer struct {
 
 func newPlacer(g *lgraph.Graph, o Options) *placer {
 	p := &placer{
-		g: g, o: o, ranks: ports.Ranks(g, ports.Off(o.Side)),
+		g: g, o: o, ranks: ports.Ranks(g, o.Side),
 		up: make([][]pull, len(g.Vertices)), down: make([][]pull, len(g.Vertices)),
 		clause: make([]primaryClause, len(g.Vertices)), bottomless: make([]bool, len(g.Vertices)),
 	}

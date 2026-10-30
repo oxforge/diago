@@ -143,7 +143,7 @@ func sum(xs []int) int {
 func (r *router) init() {
 	g := r.g
 	n := len(g.Level.Edges)
-	r.ranks = ports.Ranks(g, ports.Off(r.o.Side))
+	r.ranks = ports.Ranks(g, r.o.Side)
 	r.loops = make([][]int, len(g.Level.Nodes))
 	for e := range g.Level.Edges {
 		if g.Level.SelfLoop(e) {

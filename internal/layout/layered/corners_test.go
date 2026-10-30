@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 )
@@ -81,7 +82,11 @@ func cornerEnds(pg *model.PositionedGraph) []string {
 // (a-small-node-many-edges-reach.json, a node five edges reach,
 // six-sources-into-one-node.json, Hub's six in-ends, and
 // a-node-whose-out-face-fills.json, n1's out-face full under RIGHT and
-// LEFT, a three-row box grown past twice its height); and a reversed
+// LEFT, a three-row box grown past twice its height, and
+// a-node-grown-at-both-corners.json, n3 under RIGHT and LEFT, whose row
+// keeps it from growing in place at either corner, growing before
+// placement at its low corner, then, placed again, at its high one, once
+// at each); and a reversed
 // edge's side column aimed over the center of a node of an even number of
 // rows, a cell line, where the port that meets it drew in the node's
 // corner row (a-back-edge-into-an-even-face.json under RIGHT and LEFT),
@@ -90,6 +95,7 @@ func TestLayout_NoWireEndOnATextFacesCorner(t *testing.T) {
 	for _, file := range []string{
 		"a-small-node-many-edges-reach.json", "a-back-edge-into-an-even-face.json",
 		"six-sources-into-one-node.json", "a-node-whose-out-face-fills.json",
+		"a-node-grown-at-both-corners.json",
 	} {
 		for _, dir := range textDirs {
 			t.Run(file+"/"+dir.String(), func(t *testing.T) {
@@ -109,6 +115,27 @@ func TestLayout_NoWireEndOnATextFacesCorner(t *testing.T) {
 		e := edge(t, pg, "n2->n3#0")
 		y := last(e.Points).Y / model.TextCellH
 		assert.Equal(t, 0.5, y-math.Floor(y), "%s: n2 -> n3 meets n3 on a cell's middle: %v", dir, e.Points)
+	}
+	// n3 grows before placement at each corner once: a row at its low
+	// corner, then one at its high corner, from seven rows to nine, under
+	// RIGHT and LEFT
+	for _, dir := range []model.Direction{model.Right, model.Left} {
+		raw, err := os.ReadFile("testdata/a-node-grown-at-both-corners.json")
+		require.NoError(t, err)
+		spec, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		spec.Direction = dir
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, *spec, TextConfig(dir), nil)
+		require.NoError(t, err)
+		var grown [][2]any
+		for _, entry := range layoutdbgtest.Records(t, buf) {
+			if entry["decision"] == "face_roomed" && entry["node"] == "n3" {
+				grown = append(grown, [2]any{entry["low"], entry["high"]})
+			}
+		}
+		assert.Equal(t, [][2]any{{1.0, 0.0}, {1.0, 1.0}}, grown, "%s: n3 grows before placement low, then high", dir)
+		assert.Equal(t, 9.0, positioned(t, pg, "n3").Height/model.TextCellH, "%s: n3's rows", dir)
 	}
 	// a face that its ends fill grows past twice its label's size: n1, a
 	// one-line box of three rows, takes four ends on its out-face under
