@@ -1,0 +1,33 @@
+{
+  "type": "flow",
+  "direction": "RIGHT",
+  "nodes": [
+    {"id": "ctrl", "label": "QueueControl"},
+    {"id": "fast", "label": "Sleep"},
+    {"id": "slow", "label": "Sleep"},
+    {"id": "c1", "label": "Counter"},
+    {"id": "asm1", "label": "RecordAssembler"},
+    {"id": "q1", "label": "Counter - q1"},
+    {"id": "c2", "label": "Counter"},
+    {"id": "asm2", "label": "RecordAssembler"},
+    {"id": "q2", "label": "Counter - q2"}
+  ],
+  "edges": [
+    {"from": "ctrl", "to": "fast"},
+    {"from": "ctrl", "to": "slow"},
+    {"from": "fast", "to": "c1"},
+    {"from": "slow", "to": "c2"},
+    {"from": "c1", "to": "asm1"},
+    {"from": "c1", "to": "q1"},
+    {"from": "q1", "to": "ctrl", "label": "q1"},
+    {"from": "c2", "to": "asm2"},
+    {"from": "c2", "to": "q2"},
+    {"from": "q2", "to": "ctrl", "label": "q2"}
+  ],
+  "groups": [
+    {"id": "iface_fast", "label": "Interface - fast", "contains": ["fast"]},
+    {"id": "iface_slow", "label": "Interface - slow", "contains": ["slow"]},
+    {"id": "channel1", "label": "channel1", "contains": ["c1", "asm1", "q1"]},
+    {"id": "channel2", "label": "channel2", "contains": ["c2", "asm2", "q2"]}
+  ]
+}

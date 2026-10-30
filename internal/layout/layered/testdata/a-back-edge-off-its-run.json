@@ -1,0 +1,23 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "push", "label": "git push"},
+    {"id": "build", "label": "Build"},
+    {"id": "unit", "label": "Unit tests"},
+    {"id": "lint", "label": "Lint"},
+    {"id": "gate", "label": "All green?"},
+    {"id": "fix", "label": "Fix"},
+    {"id": "stage", "label": "Staging deploy"}
+  ],
+  "edges": [
+    {"from": "push", "to": "build"},
+    {"from": "build", "to": "unit"},
+    {"from": "build", "to": "lint"},
+    {"from": "unit", "to": "gate"},
+    {"from": "lint", "to": "gate"},
+    {"from": "gate", "to": "stage"},
+    {"from": "gate", "to": "fix"},
+    {"from": "fix", "to": "push"}
+  ]
+}

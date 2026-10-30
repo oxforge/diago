@@ -35,10 +35,13 @@ type LoopRoom struct{ Across, Leg float64 }
 
 // Anchor fixes an edge end's port on a group's face (S9): At is the
 // cross-axis offset from the group's center of the terminal that carries
-// the edge on inside the group.
+// the edge on inside the group. In the text profile Slide is the least and
+// the greatest shift from At, a whole number of cells, that the port may
+// take along with the wire inside the group (S8, Stops): zero for none.
 type Anchor struct {
-	On bool
-	At float64
+	On    bool
+	At    float64
+	Slide [2]float64
 }
 
 // Level is one scope's nodes and edges, each in declaration order: the

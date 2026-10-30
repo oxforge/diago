@@ -146,7 +146,7 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 			InLaneGap: cfg.InLaneGap, Dir: dir, Text: cfg.Text,
 		},
 		route: route.Options{
-			Clearance: cfg.Clearance, Span: cfg.Span, Reach: cfg.Reach,
+			Gap: cfg.NodeGap, Clearance: cfg.Clearance, Span: cfg.Span, Reach: cfg.Reach,
 			BaseGap: cfg.BaseGap, LaneGap: cfg.LaneGap, InLaneGap: cfg.InLaneGap, Snap: cfg.Snap,
 			Dir: dir, Text: cfg.Text,
 		},

@@ -193,8 +193,9 @@ func (n *nesting) expand(c, le int) []model.Point {
 		join(n.expand(k, n.levels[k].edgeAt[ge]))
 	}
 	own := make([]model.Point, len(l.out.Route.Edges[le]))
+	d := l.shift[ge]
 	for i, p := range l.out.Route.Edges[le] {
-		own[i] = model.Point{X: p.X + l.off.X, Y: p.Y + l.off.Y}
+		own[i] = model.Point{X: p.X + l.off.X + d, Y: p.Y + l.off.Y}
 	}
 	join(own)
 	if k := l.stands[ed.To].Container; k >= 0 {

@@ -17,6 +17,7 @@ import (
 
 // Options carries S8's values from the Config (S14).
 type Options struct {
+	Gap       float64           // the node gap: clear space between neighbors in a layer (S7), which a node growing for a corner end keeps (S8, Room)
 	Clearance float64           // the node clearance: a side column keeps it from the other vertices of its row
 	Span      float64           // the straighten span: a jog this short is closed by moving a stop, not drawn
 	Reach     float64           // a side column's and the innermost self-loop's distance outside its node
