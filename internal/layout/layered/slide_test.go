@@ -49,16 +49,16 @@ func slideLevel(t *testing.T, specs, terminals []string, layers map[string]int, 
 }
 
 // TestTerminalSlide_RefusesWhatItsRunWouldMeet pins the anchor's slide
-// (S9, Bottom-up) in the text profile under DOWN, Span a cell, InLaneGap
-// two columns: terminal t's wire to n, a single point on n's in-face at
-// 0.5, n 8 columns wide, may shift a cell either way inside n's corners
-// (the control). A shift stops at the first refusal on its side: another
-// terminal of t's row within InLaneGap of the shifted run, at 2.5 against
-// 1.5; another segment of the level beside the run, a column at -1.5
-// against -0.5, where t's wire is a run down to n; another end on n's
-// face that the port would land on, at 1.5; a face whose corners leave no
-// other cell, n 3 columns wide. A wire with a bend, or with a dummy, has
-// no slide.
+// (S9, Bottom-up) in the text profile under DOWN, InLaneGap two columns:
+// terminal t's wire to n, a single point on n's in-face at 0.5, n 8
+// columns wide, may shift onto every cell inside n's corners, three to
+// the left and two to the right, however far beyond Span (the control). A
+// shift stops at the first refusal on its side: another terminal of t's
+// row within InLaneGap of the shifted run, at 2.5 against 1.5; another
+// segment of the level beside the run, a column at -1.5 against -0.5,
+// where t's wire is a run down to n; another end on n's face that the port
+// would land on, at 1.5; a face whose corners leave no other cell, n 3
+// columns wide. A wire with a bend, or with a dummy, has no slide.
 func TestTerminalSlide_RefusesWhatItsRunWouldMeet(t *testing.T) {
 	cfg := TextConfig(model.Down)
 	point := func(x float64) []model.Point { return []model.Point{{X: x, Y: 0}} }
@@ -73,18 +73,18 @@ func TestTerminalSlide_RefusesWhatItsRunWouldMeet(t *testing.T) {
 		ok         bool
 		narrowNode bool
 	}{
-		{"a cell either way", []string{"t->n", "u->m"}, []string{"t", "u"},
+		{"every cell inside its corners", []string{"t->n", "u->m"}, []string{"t", "u"},
 			map[string]int{"n": 1, "m": 1}, map[string]float64{"t": 0.5, "n": 0, "u": 12.5, "m": 12},
-			map[string][]model.Point{"t->n#0": point(0.5), "u->m#0": point(12.5)}, [2]float64{-1, 1}, true, false},
+			map[string][]model.Point{"t->n#0": point(0.5), "u->m#0": point(12.5)}, [2]float64{-3, 2}, true, false},
 		{"another terminal of its row", []string{"t->n", "u->m"}, []string{"t", "u"},
 			map[string]int{"n": 1, "m": 1}, map[string]float64{"t": 0.5, "n": 0, "u": 2.5, "m": 12},
-			map[string][]model.Point{"t->n#0": point(0.5), "u->m#0": point(2.5)}, [2]float64{-1, 0}, true, false},
+			map[string][]model.Point{"t->n#0": point(0.5), "u->m#0": point(2.5)}, [2]float64{-3, 0}, true, false},
 		{"a segment beside the run", []string{"t->n", "w->z"}, []string{"t"},
 			map[string]int{"n": 1, "w": 0, "z": 2}, map[string]float64{"t": 0.5, "n": 0, "w": -20, "z": -20, "w->z#0@1": -1.5},
-			map[string][]model.Point{"t->n#0": {{X: 0.5, Y: 0}, {X: 0.5, Y: 3}}, "w->z#0": {{X: -1.5, Y: -1}, {X: -1.5, Y: 9}}}, [2]float64{0, 1}, true, false},
+			map[string][]model.Point{"t->n#0": {{X: 0.5, Y: 0}, {X: 0.5, Y: 3}}, "w->z#0": {{X: -1.5, Y: -1}, {X: -1.5, Y: 9}}}, [2]float64{0, 2}, true, false},
 		{"another end on its face", []string{"t->n", "w->n"}, []string{"t"},
 			map[string]int{"n": 1, "w": 0}, map[string]float64{"t": 0.5, "n": 0, "w": 20},
-			map[string][]model.Point{"t->n#0": point(0.5), "w->n#0": {{X: 1.5, Y: -3}, {X: 1.5, Y: 0}}}, [2]float64{-1, 0}, true, false},
+			map[string][]model.Point{"t->n#0": point(0.5), "w->n#0": {{X: 1.5, Y: -3}, {X: 1.5, Y: 0}}}, [2]float64{-3, 0}, true, false},
 		{"no other cell inside its corners", []string{"t->n"}, []string{"t"},
 			map[string]int{"n": 1}, map[string]float64{"t": 0.5, "n": 0.5},
 			map[string][]model.Point{"t->n#0": point(0.5)}, [2]float64{}, false, true},

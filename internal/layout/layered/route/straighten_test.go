@@ -1054,3 +1054,72 @@ func TestRoute_AnAnchoredPortSlidesWithinItsSlide(t *testing.T) {
 		})
 	}
 }
+
+// TestRoute_AnAnchoredHopRunsStraightBeyondSpanInText pins S8's stops in
+// the text profile (S9, Bottom-up): a one-hop wire with an end anchored on
+// a group's face, its stops wider than Span, runs straight on its other
+// end's x where its anchored port slides there however far within its
+// anchor's slide, its wire inside the group following it. g->p's anchor
+// lies on 0.5 and p's in-port three cells right of it, on p's only cell
+// inside its corners: with a slide of three cells to the right the wire
+// runs straight; with two, or outside the text profile, the jog stays.
+func TestRoute_AnAnchoredHopRunsStraightBeyondSpanInText(t *testing.T) {
+	at := map[string]float64{"g": 0.5, "p": 3.5}
+	g := func(slide [2]float64) *lgraph.Graph {
+		return shaped(t, func(lv *lgraph.Level) {
+			lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 20, 6
+			lv.Nodes[1].W, lv.Nodes[1].H = 3, 3
+			lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: 0, Slide: slide}
+		}, "g->p")
+	}
+	_, route := routed(t, g([2]float64{-1, 3}), text, at)
+	assertRoute(t, pts(3.5, 6, 3.5, 9), route("g->p#0"))
+	assert.Equal(t, []map[string]any{rec("wire_straightened", map[string]any{"edge": "g->p#0", "on": "in_port", "x": 3.5, "head": "slid", "tail": "stayed"})},
+		logged(t, g([2]float64{-1, 3}), text, at, "wire_straightened"), "logged as straight on its in-port")
+	jog := pts(0.5, 6, 0.5, 8, 3.5, 8, 3.5, 10)
+	_, route = routed(t, g([2]float64{-1, 2}), text, at)
+	assertRoute(t, jog, route("g->p#0"))
+	off := text
+	off.Text = false
+	_, route = routed(t, g([2]float64{-1, 3}), off, at)
+	assertRoute(t, jog, route("g->p#0"))
+}
+
+// TestRoute_APortSlidesOntoAnAnchoredPortInText pins S8's stops in the
+// text profile (S9, Bottom-up): a one-hop wire wider than Span from a port
+// anchored on a group's face that may not slide (its wire inside the group
+// leaves a group of its own, or bends) runs straight on the anchored
+// port's x where the other end's port slides there however far: on a cell
+// inside its box's corners, or failing that onto its face's corner cell
+// where its node may grow there for room (S8, Room). p, nine cells wide on
+// 3.5, slides its in-port three cells onto the anchor at 0.5; seven cells
+// wide on 3.5, onto its corner cell, where it grows; seven cells wide on
+// 4.5, the anchor lies off its box and the jog stays, as it does outside
+// the text profile.
+func TestRoute_APortSlidesOntoAnAnchoredPortInText(t *testing.T) {
+	g := func(w float64) *lgraph.Graph {
+		return shaped(t, func(lv *lgraph.Level) {
+			lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 20, 6
+			lv.Nodes[1].W, lv.Nodes[1].H = w, 3
+			lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: 0}
+		}, "g->p")
+	}
+	for _, tc := range []struct {
+		name string
+		w, p float64
+		want []model.Point
+	}{
+		{"inside its corners", 9, 3.5, pts(0.5, 6, 0.5, 9)},
+		{"onto its corner cell", 7, 3.5, pts(0.5, 6, 0.5, 9)},
+		{"off its box", 7, 4.5, pts(0.5, 6, 0.5, 8, 4.5, 8, 4.5, 10)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, route := routed(t, g(tc.w), text, map[string]float64{"g": 0.5, "p": tc.p})
+			assertRoute(t, tc.want, route("g->p#0"))
+		})
+	}
+	off := text
+	off.Text = false
+	_, route := routed(t, g(9), off, map[string]float64{"g": 0.5, "p": 3.5})
+	assertRoute(t, pts(0.5, 6, 0.5, 8, 3.5, 8, 3.5, 10), route("g->p#0"))
+}

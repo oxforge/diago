@@ -1,0 +1,21 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "web", "label": "Web 1"},
+    {"id": "peer", "label": "Web 2"},
+    {"id": "cache", "label": "Cache 1"},
+    {"id": "db", "label": "Primary DB"},
+    {"id": "audit", "label": "Audit log"}
+  ],
+  "edges": [
+    {"from": "web", "to": "cache"},
+    {"from": "web", "to": "peer"},
+    {"from": "cache", "to": "db"},
+    {"from": "db", "to": "audit"}
+  ],
+  "groups": [
+    {"id": "zone", "label": "Zone 1", "contains": ["rack"]},
+    {"id": "rack", "label": "Rack 1", "contains": ["web", "cache"]}
+  ]
+}

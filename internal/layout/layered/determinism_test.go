@@ -901,15 +901,18 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 
 // TestLayout_DeterministicTextFaces is C1 for S8's room for a text face's
 // ports: the corners a node grows at, in place or before placement, in
-// node order and low corner first; and for S8's two slides of the text
-// profile, a port onto its wire's run (its head tried before its tail)
-// and a port anchored on a group's face, the wire inside the group
-// following it. It confirms that the examples grow a node in place and
-// one before placement (corner_roomed, face_roomed), run a wire straight
-// on its run (wire_straightened on run) and slide an anchored port
-// (wire_straightened with a slid end on a Sleep's wire into its Counter),
-// then that each layout repeats byte-identically, 50 times, in every
-// direction, in the text profile.
+// node order and low corner first; and for S8's slides of the text
+// profile, a port onto its wire's run (its head tried before its tail), a
+// port anchored on a group's face, the wire inside the group following
+// it, and a one-hop wire's port onto an anchored port (its in-port's x
+// tried before its out-port's, a cell inside the corners before a corner
+// cell). It confirms that the examples grow a node in place and one
+// before placement (corner_roomed, face_roomed), run a wire straight on
+// its run (wire_straightened on run), slide an anchored port
+// (wire_straightened with a slid end on a Sleep's wire into its Counter)
+// and slide a port onto an anchored one (wire_straightened with a slid
+// tail on Cache 1's wire into Primary DB), then that each layout repeats
+// byte-identically, 50 times, in every direction, in the text profile.
 func TestLayout_DeterministicTextFaces(t *testing.T) {
 	var graphs []model.Graph
 	for _, file := range []string{
@@ -917,6 +920,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		"testdata/a-back-edge-into-an-even-face.json", "testdata/a-node-whose-out-face-fills.json",
 		"testdata/a-back-edge-into-a-node-with-a-loop.json",
 		"testdata/a-back-edge-off-its-run.json", "testdata/hops-between-groups.json",
+		"testdata/a-wire-out-of-a-nested-group.json",
 	} {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)
@@ -942,6 +946,8 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 				case d == "wire_straightened" && (entry["edge"] == "fast->c1#0" || entry["edge"] == "slow->c2#0") &&
 					(entry["head"] == "slid" || entry["tail"] == "slid"):
 					seen["anchored"]++
+				case d == "wire_straightened" && entry["edge"] == "cache->db#0" && entry["tail"] == "slid":
+					seen["onto anchored"]++
 				}
 			}
 			first := runLayout(t, g, TextConfig(dir))
@@ -950,7 +956,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []string{"grew", "face_roomed", "run", "anchored"} {
+	for _, k := range []string{"grew", "face_roomed", "run", "anchored", "onto anchored"} {
 		require.Positive(t, seen[k], "the examples must log %s", k)
 	}
 }

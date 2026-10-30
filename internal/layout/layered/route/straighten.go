@@ -17,7 +17,14 @@ import (
 // a wire whose stops spread no wider than Span runs straight on its
 // in-port's x, or else on its out-port's, when every other stop may move
 // there: a dummy stop when it is free to, a side column (shifts), a port
-// that slides along its face (slides). Each runs straight through unify.
+// that slides along its face (slides). In the text profile a one-hop wire
+// wider than Span with an end anchored on a group's face (anchoredHop)
+// runs straight on its in-port's x, or else on its out-port's, where its
+// other end slides there however far: an anchored port within its
+// anchor's slide, a port on a cell inside its box's corners, and failing
+// both, onto its face's corner cell where its node may grow there
+// (ontoRun); and a wire with dummies runs straight on its run where its
+// port slides there (portOffRun). Each runs straight through unify.
 // Otherwise, walking up from the in-port, each dummy stop moves onto the
 // stop below it when that is within Span and free (walkUp). Each wire
 // that runs straight, and each walk that moves a stop, is logged.
@@ -36,6 +43,10 @@ func (r *router) straighten(ctx context.Context) {
 			continue
 		}
 		if hi-lo <= r.o.Span && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", withinSpan) || r.straightOn(ctx, e, w, stops[0], "out_port", withinSpan)) {
+			continue
+		}
+		if r.anchoredHop(e, w) && (r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", withinSpan) || r.straightOn(ctx, e, w, stops[0], "out_port", withinSpan) ||
+			r.straightOn(ctx, e, w, stops[len(stops)-1], "in_port", ontoRun) || r.straightOn(ctx, e, w, stops[0], "out_port", ontoRun)) {
 			continue
 		}
 		if run, ok := r.portOffRun(e, w); ok && r.straightOn(ctx, e, w, run, "run", ontoRun) {
@@ -61,6 +72,22 @@ const (
 	farColumn               // a back edge's pinned column, however far: a dummy stop only where its row stays clear (dummyRoom)
 	ontoRun                 // text: its run's x, however far: the port slides onto it, onto its face's corner cell where its node may grow there (grows)
 )
+
+// anchoredHop reports, in the text profile, whether edge e's wire w is one
+// hop whose stops spread wider than Span with an end anchored on a group's
+// face (S9) and no end attached at a side: a wire whose other end may
+// slide however far to run it straight (S8, Stops), an anchored port
+// within its anchor's slide.
+func (r *router) anchoredHop(e int, w wire) bool {
+	stops := w.stops
+	if !r.o.Text || len(stops) != 2 || math.Abs(stops[1]-stops[0]) <= r.o.Span {
+		return false
+	}
+	if r.attach[e][ports.Head] != nil || r.attach[e][ports.Tail] != nil {
+		return false
+	}
+	return r.ranks[e][ports.Head].Anchored || r.ranks[e][ports.Tail].Anchored
+}
 
 // portOffRun reports, in the text profile, the x of edge e's wire w when
 // every stop of it lies on that x, within Snap, but one end's port, which

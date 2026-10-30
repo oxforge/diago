@@ -12,12 +12,12 @@ import (
 // edge le's terminal may take along with its wire inside the group (S8,
 // Stops; S9): where the wire is one hop that runs straight from the
 // terminal to a port on a node's face (a single point where the channel
-// beside the terminals closes), every whole cell within Span of it,
-// outward from it, where the port slides there (on a cell inside the
-// box's corners, passing no other end of the node and keeping the port
-// gap from each) and the run keeps InLaneGap from every other terminal of
-// its row and from every other segment of the level beside it. ok is
-// false when it may take none.
+// beside the terminals closes), on each side every whole cell outward
+// from it up to the first refusal, however far beyond Span, where the
+// port slides there (on a cell inside the box's corners, passing no other
+// end of the node and keeping the port gap from each) and the run keeps
+// InLaneGap from every other terminal of its row and from every other
+// segment of the level beside it. ok is false when it may take none.
 func terminalSlide(out *levelLayout, le int, cfg Config) ([2]float64, bool) {
 	lv, lg := out.Level, out.Graph
 	if len(lg.Chains[le]) != 2 {
@@ -87,10 +87,8 @@ func terminalSlide(out *levelLayout, le int, cfg Config) ([2]float64, bool) {
 	}
 	var sl [2]float64
 	for k, step := range [2]float64{-1, 1} {
-		for d := step; math.Abs(d) <= cfg.Span+noise; d += step {
-			if !ok(at.X + d) {
-				break
-			}
+		// the face's corners end every side's run of shifts
+		for d := step; ok(at.X + d); d += step {
 			sl[k] = d
 		}
 	}
