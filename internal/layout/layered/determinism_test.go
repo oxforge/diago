@@ -777,8 +777,9 @@ func TestLayout_DeterministicGroups(t *testing.T) {
 // found none for (Label room): 50 in-process runs of each hemmed example
 // under RIGHT and LEFT give byte-identical positioned graphs. The cases
 // aim at its choices: the second run kept over the first, the edges kept
-// room for in edge order, and their labels placed before the others
-// (S10).
+// room for in edge order, the one gap a face spreads, right of the first
+// of its held ends in slot order, and their labels placed before the
+// others (S10).
 func TestLayout_DeterministicLabelRoom(t *testing.T) {
 	for _, c := range hemmedCases {
 		for _, dir := range []model.Direction{model.Right, model.Left} {

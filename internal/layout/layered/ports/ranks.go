@@ -18,21 +18,27 @@ const (
 // Rank is a chain end's slot on its node's face: the At-th (from 0) of Of
 // ends there. Of is 0 for an end without a slot: a self-loop's, or one the
 // router attached at a side. An anchored end (S9) takes no slot: its
-// port sits at Fixed from its group's center.
+// port sits at Fixed from its group's center. Past marks a slot right of
+// the end whose gap a label's room widens (S8, Label room).
 type Rank struct {
 	At, Of   int
 	Anchored bool
 	Fixed    float64
+	Past     bool
 }
 
 // Offset is the end's port position on span s, its anchor when anchored,
-// or 0 without a slot.
+// or 0 without a slot; past a gap a label's room widens, the gap's growth
+// (Span.Held) further right.
 func (r Rank) Offset(s Span) float64 {
 	if r.Anchored {
 		return r.Fixed
 	}
 	if r.Of == 0 {
 		return 0
+	}
+	if r.Past {
+		return s.At(r.At, r.Of) + s.Held
 	}
 	return s.At(r.At, r.Of)
 }
@@ -116,7 +122,7 @@ func Ranks(g *lgraph.Graph, side [][2]Vertex) [][2]Rank {
 			}
 		}
 	}
-	for _, face := range faces {
+	for v, face := range faces {
 		for which, ends := range face {
 			slices.SortStableFunc(ends, func(a, b end) int {
 				byAnchor := 0
@@ -127,12 +133,31 @@ func Ranks(g *lgraph.Graph, side [][2]Vertex) [][2]Rank {
 				return cmp.Or(cmp.Compare(a.key, b.key), byAnchor, bySide, cmp.Compare(a.edge, b.edge))
 			})
 			ends = slices.DeleteFunc(ends, func(en end) bool { return ranks[en.edge][which].Anchored })
+			gap := HeldGap(g, v, which, len(ends), func(k int) int { return ends[k].edge })
 			for k, en := range ends {
-				ranks[en.edge][which] = Rank{At: k, Of: len(ends)}
+				ranks[en.edge][which] = Rank{At: k, Of: len(ends), Past: gap >= 0 && k > gap}
 			}
 		}
 	}
 	return ranks
+}
+
+// HeldGap is the slot (from 0) of the first of the n ends on face which
+// of vertex v, in slot order (edge gives each slot's edge), that keeps
+// room across the flow for a label and has a port right of it: the gap
+// right of its port is the one a label's room widens (S8, Label room).
+// -1 when there is none, or when v is a dummy, a group or a terminal.
+func HeldGap(g *lgraph.Graph, v, which, n int, edge func(k int) int) int {
+	nd := g.Vertices[v].Node
+	if nd < 0 || g.Level.Nodes[nd].Group || g.Level.Nodes[nd].Terminal {
+		return -1
+	}
+	for k := range n - 1 {
+		if g.Level.HoldAt(edge(k), which, g.Reversed) > 0 {
+			return k
+		}
+	}
+	return -1
 }
 
 // sideOrder ranks a far end's side among the ends of a bundle (Ranks): an

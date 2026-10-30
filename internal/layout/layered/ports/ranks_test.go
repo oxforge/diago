@@ -173,3 +173,33 @@ func TestRanks_ATieGoesByTheSideItsFarEndAttachesAt(t *testing.T) {
 	assert.Equal(t, Rank{At: 1, Of: 3}, r[0][Head], "its far end at a's right side, the earlier edge")
 	assert.Equal(t, Rank{At: 2, Of: 3}, r[1][Head], "its far end at a's right side too, the later edge: last")
 }
+
+// TestRanks_PortsPastAHeldGapMovePastIt pins S8 (Label room): on a face
+// whose node grew for a label's room (lgraph.Node.Held), the ends right
+// of the first end that keeps room across the flow and has a port right
+// of it are marked Past, and their ports move right by the growth, the
+// others keeping the pitch of the span less it. The controls: the held
+// end last on its face, whose right side holds no port, marks nothing;
+// and no end keeps room.
+func TestRanks_PortsPastAHeldGapMovePastIt(t *testing.T) {
+	g := graph(t, "a->b", "a->c", "a->d")
+	g.Level.Edges[1].Hold.Across = [2]float64{30, 0} // a->c, at its From end
+	g.Level.Nodes[0].W, g.Level.Nodes[0].Held[Head] = 90, 10
+	r := Ranks(g, nil)
+	assert.Equal(t, []Rank{{At: 0, Of: 3}, {At: 1, Of: 3}, {At: 2, Of: 3, Past: true}}, []Rank{r[0][Head], r[1][Head], r[2][Head]})
+	_, out := FacesOf(g.Level.Nodes[0], 0, false)
+	var at []float64
+	for e := range 3 {
+		at = append(at, r[e][Head].Offset(out))
+	}
+	assert.InDeltaSlice(t, []float64{-25, -5, 25}, at, 1e-9, "a pitch of 20 over the 80 the span had, the held gap 30")
+
+	g.Level.Edges[1].Hold.Across = [2]float64{}
+	g.Level.Edges[2].Hold.Across = [2]float64{30, 0} // a->d, last on its face
+	r = Ranks(g, nil)
+	assert.False(t, r[0][Head].Past || r[1][Head].Past || r[2][Head].Past, "control: no port right of the held end")
+
+	g.Level.Edges[2].Hold.Across = [2]float64{}
+	r = Ranks(g, nil)
+	assert.False(t, r[0][Head].Past || r[1][Head].Past || r[2][Head].Past, "control: no end keeps room")
+}

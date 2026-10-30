@@ -114,7 +114,6 @@ type plan struct {
 func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, pv *prevScope) (*plan, error) {
 	loopRoom(ctx, lv, cfg)
 	faceRoom(ctx, lv, reversed, cfg, dir)
-	holdRoom(ctx, lv, reversed, cfg, dir)
 	var previous []int
 	if pv != nil {
 		previous = pv.layers(lv)
@@ -141,6 +140,7 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 		anchored = pv.seed(ctx, lg, kept) > 0
 	}
 	lg.Layers = order.Minimize(ctx, lg, order.Options{Anchored: anchored, Text: cfg.Text})
+	holdRoom(ctx, lg, cfg, dir)
 	return &plan{
 		levelLayout: levelLayout{Level: lv, Layers: layers, Graph: lg},
 		place: place.Options{
@@ -361,49 +361,83 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 	}
 }
 
-// holdRoom widens each node with faces that holds an end of an edge
-// keeping room for its label (lgraph.LabelRoom), on a face with another
-// end, to the width whose usable span spreads that face's ends
-// LabelRoom.Across apart (S8, Label room): the label, or a cardinality,
-// then lies beside its wire between it and the wire of the next port, as
-// far from that one as S10 asks. A face's ends are counted as faceRoom
-// counts them; a group, a terminal and a pinned node do not grow. Each
-// node that grows is logged.
-func holdRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction) {
-	ends := make([][2]int, len(lv.Nodes))
-	need := make([][2]float64, len(lv.Nodes))
-	for e, ed := range lv.Edges {
-		if lv.SelfLoop(e) {
-			continue
-		}
-		upper, lower := lv.Oriented(e, reversed)
-		ends[upper][ports.Head]++
-		ends[lower][ports.Tail]++
-		head, tail := ed.Hold.Across[0], ed.Hold.Across[1]
-		if upper != ed.From {
-			head, tail = tail, head
-		}
-		need[upper][ports.Head] = max(need[upper][ports.Head], head)
-		need[lower][ports.Tail] = max(need[lower][ports.Tail], tail)
+// holdRoom widens, after S6, each node with faces whose face holds the
+// end of an edge keeping room across the flow for its label or a
+// cardinality (lgraph.LabelRoom) with a port right of it, where the
+// order puts the slots (S8, Label room): the gap right of the first such
+// end's port, which S10's spots right of a vertical wire before left take,
+// is its room; the face's other ports keep their pitch. The node's usable
+// span on that face grows by what the gap lacks, which its ports do not
+// spread over (lgraph.Node.Held), and the ports right of that end move
+// past it (ports.Rank.Past). A node whose two faces grow takes the wider
+// of the two widths. A group, a terminal and a pinned node do not grow.
+// Each node that grows is logged, with the edge whose end the gap
+// follows.
+func holdRoom(ctx context.Context, lg *lgraph.Graph, cfg Config, dir model.Direction) {
+	lv := lg.Level
+	held := false
+	for _, ed := range lv.Edges {
+		held = held || ed.Hold.Across != [2]float64{}
 	}
-	for i := range lv.Nodes {
-		node := &lv.Nodes[i]
-		if node.Group || node.Terminal {
+	if !held {
+		return
+	}
+	ranks := ports.Ranks(lg, nil)
+	slots := make([][2][]int, len(lg.Vertices)) // per vertex and face: its ends' edges in slot order
+	for e, chain := range lg.Chains {
+		if len(chain) < 2 {
 			continue
 		}
-		w := node.W
-		for f := range 2 {
-			if need[i][f] > 0 && ends[i][f] > 1 && !ports.Pinned(node.Shape, cfg.Text) {
-				w = max(w, ports.Room(node.Shape, float64(ends[i][f]+1)*need[i][f], node.H, dir))
+		for which, v := range [2]int{chain[0], chain[len(chain)-1]} {
+			if r := ranks[e][which]; !r.Anchored && r.Of > 0 {
+				if slots[v][which] == nil {
+					slots[v][which] = make([]int, r.Of)
+				}
+				slots[v][which][r.At] = e
 			}
 		}
-		if w <= node.W {
+	}
+	for v, vx := range lg.Vertices {
+		if vx.Node < 0 {
 			continue
 		}
-		layoutdbg.Decision(ctx, "label_room_widened",
-			"phase", "route", "module", "diago", "spec_ref", "S8",
-			"node", node.ID, "from", node.W, "to", w)
+		node := &lv.Nodes[vx.Node]
+		if ports.Pinned(node.Shape, cfg.Text) {
+			continue
+		}
+		in, out := ports.FacesOf(*node, dir, cfg.Text)
+		w := node.W
+		var grow [2]float64
+		for which, span := range [2]ports.Span{out, in} {
+			ends := slots[v][which]
+			k := ports.HeldGap(lg, v, which, len(ends), func(k int) int { return ends[k] })
+			if k < 0 {
+				continue
+			}
+			length := span.Hi - span.Lo
+			pitch := length / float64(len(ends)+1)
+			lack := lv.HoldAt(ends[k], which, lg.Reversed) - pitch
+			if lack <= 0 {
+				continue
+			}
+			grow[which] = lack
+			wide := ports.Room(node.Shape, length+lack, node.H, dir)
+			w = max(w, wide)
+			face := "head"
+			if which == ports.Tail {
+				face = "tail"
+			}
+			layoutdbg.Decision(ctx, "label_room_widened",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"node", node.ID, "face", face, "edge", lv.Edges[ends[k]].ID,
+				"gap", pitch, "grow", lack, "from", node.W, "to", wide)
+		}
+		if grow == [2]float64{} {
+			continue
+		}
+		node.Held = grow
 		node.W = w
+		lg.Vertices[v].W = w
 	}
 }
 

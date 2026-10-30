@@ -215,3 +215,15 @@ func TestSpan_AtKeepsItsPortsOffItsPad(t *testing.T) {
 	assert.Equal(t, 1.0, CornerRoom(model.Right))
 	assert.Equal(t, 2.0, CornerRoom(model.Down), "widths stay even under DOWN and UP")
 }
+
+// TestSpan_AtKeepsItsPortsOffAHeldGap pins S8 (Label room): a span that
+// holds a gap for a label's room spreads its ports over itself less the
+// gap, and Rank.Offset moves a port marked Past right by it.
+func TestSpan_AtKeepsItsPortsOffAHeldGap(t *testing.T) {
+	s := Span{Lo: -45, Hi: 45, Held: 10}
+	assert.InDelta(t, -25.0, s.At(0, 3), 1e-9)
+	assert.InDelta(t, 15.0, s.At(2, 3), 1e-9)
+	assert.InDelta(t, 25.0, Rank{At: 2, Of: 3, Past: true}.Offset(s), 1e-9)
+	assert.InDelta(t, -5.0, Rank{At: 1, Of: 3}.Offset(s), 1e-9)
+	assert.InDelta(t, 0.0, Rank{At: 0, Of: 1}.Offset(Span{Lo: -40, Hi: 40}), 1e-9, "control: no gap, the middle")
+}

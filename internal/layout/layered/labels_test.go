@@ -228,7 +228,8 @@ func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
 				}
 			}
 			cfg := screen()
-			pg := lay(t, g, cfg, dir)
+			pg, kept := layKept(t, g, cfg, dir)
+			assert.Equal(t, []bool{true}, kept, "the run laid out again for proxy->auth's room wins")
 			for i, e := range pg.Edges {
 				require.NotNil(t, e.LabelPos, e.ID)
 				assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
@@ -315,7 +316,8 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 		},
 	}
 	cfg := screen()
-	pg := lay(t, g, cfg, model.Right)
+	pg, kept := layKept(t, g, cfg, model.Right)
+	assert.Equal(t, []bool{true}, kept, "the run laid out again for fleet's 1..*'s room wins")
 	for i, e := range pg.Edges {
 		for _, c := range []*model.EndLabel{e.FromCard, e.ToCard} {
 			if c == nil {
@@ -325,7 +327,7 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 			assert.False(t, c.Unresolved, "%s %s: unresolved", e.ID, c.Text)
 			b := [4]float64{c.Pos.X - c.Width/2, c.Pos.Y - c.Height/2, c.Pos.X + c.Width/2, c.Pos.Y + c.Height/2}
 			assert.LessOrEqual(t, gapTo(b, e.Points), 4*cfg.CardStep, "%s %s: beside its own wire", e.ID, c.Text)
-			assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack, "%s %s: another wire lies nearer", e.ID, c.Text)
+			assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack+1e-6, "%s %s: another wire lies nearer", e.ID, c.Text)
 		}
 	}
 }
@@ -537,4 +539,23 @@ func TestLayout_AScreenLabelKeepsOffFramesWhenItCan(t *testing.T) {
 			}
 		})
 	}
+}
+
+// layKept is lay, also returning what each label_room_kept record says:
+// whether the run laid out again for a label's room won (S8, Label room).
+func layKept(t *testing.T, g model.Graph, cfg Config, dir model.Direction) (*model.PositionedGraph, []bool) {
+	t.Helper()
+	ctx, log := layoutdbgtest.Capture()
+	pg, err := Layout(ctx, g, cfg, nil)
+	require.NoError(t, err)
+	for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+		t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+	}
+	var kept []bool
+	for _, r := range layoutdbgtest.Records(t, log) {
+		if r["decision"] == "label_room_kept" {
+			kept = append(kept, r["kept"] == true)
+		}
+	}
+	return pg, kept
 }

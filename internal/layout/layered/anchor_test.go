@@ -869,3 +869,47 @@ func TestLayout_AnAnchoredNearSwapKeepsItsVerticalsAsFarApartAsItsStopsAllow(t *
 		}
 	}
 }
+
+// TestAnchoring_AnEditOfALayoutThatKeptRoomForALabel pins C18 on the run
+// S8 lays out again for a label's room (Label room): each hemmed example
+// under RIGHT, its fresh layout the second run, edited and laid out
+// anchored on that layout's carrier. A leaf added under the hemmed edge's
+// To node keeps every survivor's layer (C18.4) and the hemmed label
+// resolved; a node deleted converges in one step (C18.5).
+func TestAnchoring_AnEditOfALayoutThatKeptRoomForALabel(t *testing.T) {
+	cfg := screen()
+	for _, c := range hemmedCases[:2] {
+		t.Run(c.name, func(t *testing.T) {
+			g := hemmedGraph(t, c.path, c.parse, c.edge, "", model.Right)
+			fresh, err := Layout(context.Background(), g, cfg, nil)
+			require.NoError(t, err)
+			var hem model.Edge
+			for _, e := range g.Edges {
+				if e.ID == c.edge {
+					hem = e
+				}
+			}
+			grown := g
+			grown.Nodes = append(slices.Clone(g.Nodes), model.Node{ID: "leaf", Label: "Leaf"})
+			grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf-edge", From: hem.To, To: "leaf"})
+			after, _ := anchored(t, grown, cfg, fresh.LayoutHints)
+			assert.Empty(t, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "C18.4: survivors keep their layers")
+			for _, e := range after.Edges {
+				if e.ID == c.edge {
+					assert.False(t, e.LabelUnresolved, "%s: unresolved after the edit", e.ID)
+				}
+			}
+			var gone string
+			for _, n := range g.Nodes {
+				if n.ID != hem.From && n.ID != hem.To {
+					gone = n.ID
+					break
+				}
+			}
+			smaller := without(g, gone)
+			once, _ := anchored(t, smaller, cfg, fresh.LayoutHints)
+			twice, _ := anchored(t, smaller, cfg, once.LayoutHints)
+			assert.Equal(t, layoutJSON(t, once), layoutJSON(t, twice), "C18.5: deleting %s converges in one step", gone)
+		})
+	}
+}

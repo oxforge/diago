@@ -77,3 +77,34 @@ func TestFrom_NoLoggerInContext(t *testing.T) {
 	// Should be the nop logger.
 	logger.Debug("should be dropped")
 }
+
+func TestWith_EveryDecisionCarriesTheAttrs(t *testing.T) {
+	ctx, buf := newCapturingCtx(slog.LevelDebug)
+	Decision(With(ctx, "run", "again"), "placed", "node", "a")
+	Decision(ctx, "placed", "node", "b")
+	entries := parseLines(t, buf)
+	if len(entries) != 2 {
+		t.Fatalf("want 2 entries, got %d", len(entries))
+	}
+	if entries[0]["run"] != "again" || entries[0]["node"] != "a" || entries[0]["decision"] != "placed" {
+		t.Errorf("the child's decision: %v", entries[0])
+	}
+	if _, ok := entries[1]["run"]; ok {
+		t.Errorf("the parent's decision carries the child's attrs: %v", entries[1])
+	}
+}
+
+func TestWith_UnarmedReturnsTheContext(t *testing.T) {
+	ctx, buf := newCapturingCtx(slog.LevelInfo)
+	if got := With(ctx, "run", "again"); got != ctx {
+		t.Errorf("an unarmed With made a new context")
+	}
+	bare := context.Background()
+	if got := With(bare, "run", "again"); got != bare {
+		t.Errorf("With without a logger made a new context")
+	}
+	Decision(With(ctx, "run", "again"), "placed")
+	if buf.Len() != 0 {
+		t.Errorf("an unarmed decision wrote %q", buf.String())
+	}
+}

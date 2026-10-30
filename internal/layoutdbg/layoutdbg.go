@@ -40,6 +40,17 @@ func from(ctx context.Context) *slog.Logger {
 	return nopLogger
 }
 
+// With returns a child of ctx whose decisions carry attrs too, such as
+// which run of a stage repeated on demand they belong to; ctx itself when
+// no armed logger is attached, so an unarmed call costs a context lookup
+// and a level check.
+func With(ctx context.Context, attrs ...any) context.Context {
+	if !Armed(ctx) {
+		return ctx
+	}
+	return NewContext(ctx, from(ctx).With(attrs...))
+}
+
 // Armed reports whether a debug logger attached to ctx is enabled at DEBUG
 // level: whether Decision calls on this ctx will actually emit records.
 // Callers use it to gate work that is only worth doing for debug output

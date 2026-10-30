@@ -15,6 +15,7 @@ type Node struct {
 	Terminal bool // where an edge that crosses the level's container meets its border (S9)
 	W, H     float64
 	Room     [2]float64 // in the text profile, the cells W grew by at its low and high end for a corner end (S8, Room), which its ports do not spread over
+	Held     [2]float64 // per face, its out-face (ports.Head) and its in-face (ports.Tail): what its usable span grew by for a label's room, the gap right of one end's port (S8, Label room), which its ports do not spread over
 }
 
 // Edge is one edge of a level. From and To index Level.Nodes.
@@ -29,8 +30,8 @@ type Edge struct {
 // LabelRoom is the room S8 keeps for an edge's label, or a cardinality,
 // that S10 found no clear spot for beside its straight wire between two
 // nodes (S8, Label room): Along, the least height of the channel its hop
-// crosses; Across, at its From end and at its To end, the least distance
-// between two ports of the face that holds that end.
+// crosses; Across, at its From end and at its To end, the least gap
+// between the end's port and the next port right of it on its face.
 type LabelRoom struct {
 	Along  float64
 	Across [2]float64
@@ -93,6 +94,21 @@ func (lv *Level) End(e, which int, reversed []bool) Anchor {
 		return lv.Edges[e].Anchor[upstream]
 	}
 	return lv.Edges[e].Anchor[1-upstream]
+}
+
+// HoldAt returns the room across the flow edge e keeps at chain end which
+// (ports.Head = 0 for the upstream end, ports.Tail = 1 for the downstream
+// one), given the reversals (S2): its LabelRoom.Across at that end (S8,
+// Label room).
+func (lv *Level) HoldAt(e, which int, reversed []bool) float64 {
+	upstream := 0
+	if reversed != nil && reversed[e] {
+		upstream = 1
+	}
+	if which == 0 {
+		return lv.Edges[e].Hold.Across[upstream]
+	}
+	return lv.Edges[e].Hold.Across[1-upstream]
 }
 
 // Oriented returns edge e's endpoints as the layering sees them, upstream

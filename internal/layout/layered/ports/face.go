@@ -38,6 +38,7 @@ type Span struct {
 	Lo, Hi float64
 	Cells  bool
 	Pad    [2]float64 // room at the low and the high end that the ports do not spread over (S8, Room): a text face grown for a corner end keeps its ports where they were
+	Held   float64    // room the ports do not spread over, the gap right of one end's port that a label's room widens (S8, Label room): the ports past that end move right by it (Rank.Past)
 }
 
 // At is the position of port k (from 0) of n spread evenly over the span:
@@ -46,9 +47,14 @@ type Span struct {
 // middle, and each moves to the center of the cell it falls in, so ports
 // sit on distinct cells. A port on the line between two cells takes the
 // one farther from the middle, so the ports stay symmetric about it, and
-// one on the middle itself the cell after it. The zero Span puts every
+// one on the middle itself the cell after it. A span that holds a gap for
+// a label's room (Held) spreads its ports over itself less that gap (S8,
+// Label room), Rank.Offset moving those past it. The zero Span puts every
 // port on the center.
 func (s Span) At(k, n int) float64 {
+	if s.Held != 0 {
+		return Span{Lo: s.Lo, Hi: s.Hi - s.Held, Cells: s.Cells, Pad: s.Pad}.At(k, n)
+	}
 	if s.Pad != [2]float64{} {
 		return Span{Lo: s.Lo + s.Pad[0], Hi: s.Hi - s.Pad[1], Cells: s.Cells}.At(k, n)
 	}
@@ -139,10 +145,13 @@ func CornerRoom(dir model.Direction) float64 {
 }
 
 // FacesOf is Faces for level node nd, whose in- and out-face keep the
-// room it grew by (lgraph.Node.Room) out of their ports' spread (Span.Pad).
+// room it grew by (lgraph.Node.Room) out of their ports' spread (Span.Pad),
+// and each the gap it grew by for a label's room (lgraph.Node.Held,
+// Span.Held).
 func FacesOf(nd lgraph.Node, dir model.Direction, text bool) (in, out Span) {
 	in, out = Faces(nd.Shape, nd.W, nd.H, dir, text)
 	in.Pad, out.Pad = nd.Room, nd.Room
+	in.Held, out.Held = nd.Held[Tail], nd.Held[Head]
 	return in, out
 }
 
