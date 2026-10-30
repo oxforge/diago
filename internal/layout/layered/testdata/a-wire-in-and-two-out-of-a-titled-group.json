@@ -1,0 +1,18 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "edge", "label": "Edge"},
+    {"id": "alb", "label": "Load balancer"},
+    {"id": "app1", "label": "App one"},
+    {"id": "app2", "label": "App two"}
+  ],
+  "edges": [
+    {"from": "edge", "to": "alb"},
+    {"from": "alb", "to": "app1"},
+    {"from": "alb", "to": "app2"}
+  ],
+  "groups": [
+    {"id": "public", "label": "Public subnet", "contains": ["alb"]}
+  ]
+}

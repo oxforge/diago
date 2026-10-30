@@ -1,0 +1,34 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {
+      "id": "client",
+      "label": "Client"
+    },
+    {
+      "id": "api",
+      "label": "API"
+    },
+    {
+      "id": "worker",
+      "label": "Background worker pool"
+    }
+  ],
+  "edges": [
+    {
+      "from": "client",
+      "to": "api"
+    }
+  ],
+  "groups": [
+    {
+      "id": "backend",
+      "label": "Backend services and the long-running background workers",
+      "contains": [
+        "api",
+        "worker"
+      ]
+    }
+  ]
+}

@@ -1,10 +1,14 @@
 package layered
 
 import (
+	"context"
 	"math"
+	"slices"
 
+	"github.com/oxforge/diago/internal/layout/layered/labels"
 	"github.com/oxforge/diago/internal/layout/layered/route"
 	"github.com/oxforge/diago/internal/layout/layered/size"
+	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -48,11 +52,12 @@ func (l *scope) bounds(text bool) {
 // that holds anything adds HeadRow to GroupPadY, so that in text under
 // DOWN and UP a head entering through the top or bottom side keeps a row
 // between its face and the frame. A title wider than the content widens
-// the box, the content centered. Among the containers that copy one level
-// (S12), the band reaches as deep as the deepest of theirs (titleBelow)
-// and the width makes room for the widest title (titleW); each keeps its
-// own title's extents.
-func (n *nesting) wrap(c int) {
+// the box, the content centered; where the wires crossing the band's side
+// leave the title no free spot, the box grows along the band (titleRoom).
+// Among the containers that copy one level (S12), the band reaches as
+// deep as the deepest of theirs (titleBelow) and the width makes room for
+// the widest title (titleW); each keeps its own title's extents.
+func (n *nesting) wrap(ctx context.Context, c int) {
 	l, cfg := n.levels[c], n.cfg
 	gr := n.g.Groups[n.tree.Containers[c].Group]
 	padY := cfg.GroupPadY
@@ -96,6 +101,75 @@ func (n *nesting) wrap(c int) {
 		l.in.X += slack(l.w)
 		l.w = need
 	}
+	if gr.Label != "" {
+		n.titleRoom(ctx, c)
+	}
+}
+
+// titleRoom keeps container c's title a free span in its band, on screen
+// (S9, Title room). Under DOWN and UP the band lies on the side the
+// level's first or last row of terminals lies on (the output's top), and
+// each terminal there is a wire crossing the band, where it blocks the
+// title as S10 blocks it (labels.Fit). When those crossings leave the
+// title no free spot, the content moves along the band and the box grows
+// by the least that frees one: either the content moves right until its
+// first crossing keeps the label gap from a title in the left slot, or it
+// moves left, as far as its padding allows, and the box grows until its
+// last crossing keeps the gap from a title in the right slot; the one
+// that grows the box less, the left on a tie. Nothing grows under RIGHT
+// and LEFT, where no terminal lies on the band's side, for an empty
+// group, which has no row, nor in the text profile, where a moved
+// crossing can cost the wire through it its straight run. It records
+// title_room.
+func (n *nesting) titleRoom(ctx context.Context, c int) {
+	l, cfg := n.levels[c], n.cfg
+	if sideways(n.dir) || cfg.Text || len(l.out.Layers) == 0 {
+		return
+	}
+	row := 0
+	if n.dir == model.Up {
+		row = slices.Max(l.out.Layers)
+	}
+	var cross []float64 // the crossings, from the content's left side
+	for le, ed := range l.lv.Edges {
+		for _, v := range [2]int{ed.From, ed.To} {
+			if l.lv.Nodes[v].Terminal && l.out.Layers[v] == row {
+				cross = append(cross, l.at[l.carries[le]]-l.lo.X)
+			}
+		}
+	}
+	if len(cross) == 0 {
+		return
+	}
+	id := n.name(c)
+	o := labels.TitleOptions{Inset: cfg.TitleInset, Gap: cfg.LabelGap}
+	band := func(in, w float64) labels.Band {
+		b := labels.Band{ID: id, Width: w, Title: n.titleW[c]}
+		for _, x := range cross {
+			b.Blocked = append(b.Blocked, labels.Span{Lo: x + in, Hi: x + in})
+		}
+		return b
+	}
+	if _, ok := labels.Fit(band(l.in.X, l.w), o); ok {
+		return
+	}
+	first, last := slices.Min(cross), slices.Max(cross)
+	cw, title, pad := l.hi.X-l.lo.X, n.titleW[c], cfg.GroupPadX
+	reach := cfg.TitleInset + title + cfg.LabelGap // a slot's title and its gap, from its side
+	inL := max(l.in.X, reach-first)
+	wL := max(l.w, inL+cw+pad)
+	inR := min(l.in.X, max(pad, l.w-reach-last))
+	wR := max(l.w, inR+last+reach, inR+cw+pad)
+	in, w, side := inL, wL, "left"
+	if wR < wL-noise {
+		in, w, side = inR, wR, "right"
+	}
+	_, ok := labels.Fit(band(in, w), o)
+	layoutdbg.Decision(ctx, "title_room",
+		"phase", "nest", "module", "diago", "spec_ref", "S9",
+		"group", id, "crossings", len(cross), "grow_left", wL-l.w, "grow_right", wR-l.w,
+		"side", side, "grow", w-l.w, "move", in-l.in.X, "free", ok)
+	l.in.X, l.w = in, w
 }
 
 // compose turns container c's level, and every level inside it, into the

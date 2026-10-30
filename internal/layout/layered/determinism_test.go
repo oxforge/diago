@@ -794,6 +794,25 @@ func TestLayout_DeterministicLabelRoom(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicTitleRoom is C1 for S9's title room: 50
+// in-process runs of each titled group example under DOWN and UP on
+// screen give byte-identical positioned graphs. The cases aim at its
+// choice of side: a lone crossing down the middle, where both sides grow
+// the box alike and the left wins the tie, and two crossings.
+func TestLayout_DeterministicTitleRoom(t *testing.T) {
+	for _, c := range titledGroupCases {
+		for _, dir := range c.grows {
+			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
+				g := hemmedGraph(t, c.path, schema.ParseFlow, "", "", dir)
+				first := runLayout(t, g, screen())
+				for range 49 {
+					require.Equal(t, first, runLayout(t, g, screen()))
+				}
+			})
+		}
+	}
+}
+
 // TestLayout_DeterministicCongruences is C1 for S12: 50 in-process runs of
 // each congruent graph give byte-identical positioned graphs. The cases
 // aim at its maps and choices: nested sets whose copies reach one group

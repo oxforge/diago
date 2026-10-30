@@ -266,7 +266,7 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 	// content's extents
 	w, h := l.hi.X-l.lo.X, l.hi.Y-l.lo.Y
 	if c > 0 {
-		n.wrap(c)
+		n.wrap(ctx, c)
 		w, h = l.w, l.h
 	}
 	layoutdbg.Decision(ctx, "level_arranged",

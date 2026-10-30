@@ -350,6 +350,11 @@ func TestLayout_MembersAreTranslatedCopies(t *testing.T) {
 	}
 }
 
+// TestLayout_CopiedBoxesMakeRoomForTheWidestTitle pins S9 for congruent
+// groups (S12): b's title, wider than its content, widens both boxes
+// alike, and where the wires crossing their bands leave it no free spot
+// both grow alike again (Title room), the content at the same offset in
+// each and neither title blocked.
 func TestLayout_CopiedBoxesMakeRoomForTheWidestTitle(t *testing.T) {
 	g := twoDCs(t)
 	g.Groups[1].Label = "A title much wider than its data center's content"
@@ -357,8 +362,9 @@ func TestLayout_CopiedBoxesMakeRoomForTheWidestTitle(t *testing.T) {
 	require.Len(t, pg.AppliedCongruences, 1)
 	a, b := group(t, pg, "a"), group(t, pg, "b")
 	w, _ := size.Title(g.Groups[1].Label, screen().Size)
-	assert.InDelta(t, 2*screen().TitleInset+w, b.Width, 1e-6, "b widens for its title")
+	assert.GreaterOrEqual(t, b.Width, 2*screen().TitleInset+w-1e-6, "b widens for its title")
 	assert.InDelta(t, b.Width, a.Width, 1e-6, "and a with it")
+	assert.False(t, a.LabelBlocked || b.LabelBlocked, "both titles clear of the wires through their bands (S9, Title room)")
 	d := translation(t, pg, "a_in", "b_in")
 	assert.InDelta(t, b.X-a.X, d.X, 0.01, "the content sits alike in both")
 }

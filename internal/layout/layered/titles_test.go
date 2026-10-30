@@ -3,13 +3,16 @@ package layered
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layout/layered/frame"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -169,5 +172,102 @@ func TestPlaceTitles_AMultiLineTitleBandsEveryLine(t *testing.T) {
 			assert.InDelta(t, w-cfg.TitleInset-lw, offset("G\nH"), 1e-9, "two lines: the right slot")
 			assert.InDelta(t, cfg.TitleInset, offset("G"), 1e-9, "one line: the left slot")
 		})
+	}
+}
+
+// titledGroupCases are the examples of a group whose title band the wires
+// that cross its side cover wherever the title fits (S9, Title room):
+// one wire straight through a narrow group, down the middle of both its
+// sides; two wires into a node that fills its group; one wire in and two
+// out; one wire into the left one of two nodes, where the box grows less
+// on its right. On screen under DOWN and UP the wires cross the band's
+// side, and the box grows along the band to keep the title a free span;
+// under RIGHT and LEFT, and into's and aside's UP, no wire crosses the
+// band's side, and nothing grows.
+var titledGroupCases = []struct {
+	name, path string
+	grows      []model.Direction // where the band's side holds crossings that leave the title no free spot
+}{
+	{"through", "testdata/a-wire-through-a-titled-group.json", []model.Direction{model.Down, model.Up}},
+	{"into", "testdata/two-wires-into-a-titled-group.json", []model.Direction{model.Down}},
+	{"fan", "testdata/a-wire-in-and-two-out-of-a-titled-group.json", []model.Direction{model.Down, model.Up}},
+	{"aside", "testdata/a-wire-into-one-side-of-a-titled-group.json", []model.Direction{model.Down}},
+}
+
+// TestLayout_AGroupTitleKeepsAFreeSpan pins S9 (Title room): on screen,
+// where the wires that cross a group's side through its title band leave
+// its title no free spot (S10), the box grows along the band on the side
+// that needs less, the content and its crossings moving aside, so S10
+// places the title clear of every wire: no title is blocked and the
+// layout meets the contract, C13 with no wire exempt. A wire through the
+// group keeps its run straight. The controls: on screen the directions
+// where no wire crosses the band's side, and every direction in the text
+// profile, where no box grows.
+func TestLayout_AGroupTitleKeepsAFreeSpan(t *testing.T) {
+	for _, c := range titledGroupCases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				name := c.name + "_" + dir.String() + "_screen"
+				cfg, lim := screen(), contract.ScreenLimits()
+				if text {
+					name = c.name + "_" + dir.String() + "_text"
+					cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+				}
+				grows := !text && slices.Contains(c.grows, dir)
+				t.Run(name, func(t *testing.T) {
+					g := hemmedGraph(t, c.path, schema.ParseFlow, "", "", dir)
+					ctx, log := layoutdbgtest.Capture()
+					pg, err := Layout(ctx, g, cfg, nil)
+					require.NoError(t, err)
+					for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}) {
+						t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+					}
+					if c.name == "through" {
+						for _, e := range pg.Edges {
+							assert.Len(t, e.Points, 2, "%s: straight", e.ID)
+						}
+					}
+					var rooms []map[string]any
+					for _, r := range layoutdbgtest.Records(t, log) {
+						if r["decision"] == "title_room" {
+							rooms = append(rooms, r)
+						}
+					}
+					if !grows {
+						assert.Empty(t, rooms, "no box grows")
+						return
+					}
+					for _, gr := range pg.Groups {
+						assert.False(t, gr.LabelBlocked, "%s: title blocked", gr.ID)
+					}
+					require.Len(t, rooms, 1, "one box grows")
+					r := rooms[0]
+					assert.Positive(t, r["grow"], "it grows")
+					assert.Equal(t, true, r["free"], "the title's span is free")
+					left, right := r["grow_left"].(float64), r["grow_right"].(float64)
+					want := "left"
+					if right < left-1e-6 {
+						want = "right"
+					}
+					assert.Equal(t, want, r["side"], "the side that grows the box less, the left on a tie")
+					assert.InDelta(t, min(left, right), r["grow"], 1e-6)
+				})
+			}
+		}
+	}
+}
+
+// TestLayout_AnEmptyTitledGroupTakesNoTitleRoom pins S9's title room on
+// an empty group, whose level has no row: under DOWN and UP it lays out
+// with its title in the left slot, and no box grows.
+func TestLayout_AnEmptyTitledGroupTakesNoTitleRoom(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up} {
+		g := grouped(graph(t, nil, "a->b"), model.Group{ID: "g", Label: "An empty group"})
+		g.Direction = dir
+		ctx, log := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err, dir)
+		assert.Equal(t, screen().TitleInset, group(t, pg, "g").LabelOffset, dir)
+		assert.NotContains(t, log.String(), `"decision":"title_room"`, dir)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // anchored lays g out under cfg anchored on prev (nil for a fresh layout)
@@ -184,7 +185,8 @@ func TestAnchoring_ExactReproduction(t *testing.T) {
 	// layout, carrier included. The cases: base215; a K3,3, which ends
 	// with crossings; a back edge that skips layers; nested groups and a
 	// congruence; a label and a relation's label and cardinality S8 keeps
-	// room for (Label room) under RIGHT, on the run that keeps it.
+	// room for (Label room) under RIGHT, on the run that keeps it; groups
+	// whose boxes grow for their titles (S9, Title room) under DOWN.
 	backEdge := graph(t, map[string]string{"client": "Web Client", "lb": "Load Balancer", "api": "API Gateway", "auth": "Auth Service",
 		"db": "Postgres", "cache": "Redis Cache", "queue": "Job Queue", "worker": "Email Worker", "smtp": "SMTP Relay"},
 		"client->lb", "lb->api", "api->auth", "api->db:cylinder", "auth->db", "api->cache:cylinder", "api->queue", "queue->worker", "worker->db", "smtp")
@@ -204,6 +206,12 @@ func TestAnchoring_ExactReproduction(t *testing.T) {
 		// S8's room for a label S10 found none for, kept under RIGHT
 		{"a label hemmed between two nodes", hemmedGraph(t, hemmedCases[0].path, hemmedCases[0].parse, "", "", model.Down)},
 		{"a relation label hemmed between two classes", hemmedGraph(t, hemmedCases[1].path, hemmedCases[1].parse, "", "", model.Down)},
+	}
+	for _, c := range titledGroupCases {
+		cases = append(cases, struct {
+			name string
+			g    model.Graph
+		}{"a titled group: " + c.name, hemmedGraph(t, c.path, schema.ParseFlow, "", "", model.Down)})
 	}
 	for _, tc := range cases {
 		for _, dir := range []model.Direction{model.Down, model.Right} {
@@ -902,6 +910,42 @@ func TestAnchoring_AnEditOfALayoutThatKeptRoomForALabel(t *testing.T) {
 			var gone string
 			for _, n := range g.Nodes {
 				if n.ID != hem.From && n.ID != hem.To {
+					gone = n.ID
+					break
+				}
+			}
+			smaller := without(g, gone)
+			once, _ := anchored(t, smaller, cfg, fresh.LayoutHints)
+			twice, _ := anchored(t, smaller, cfg, once.LayoutHints)
+			assert.Equal(t, layoutJSON(t, once), layoutJSON(t, twice), "C18.5: deleting %s converges in one step", gone)
+		})
+	}
+}
+
+// TestAnchoring_AnEditOfALayoutWhoseBoxGrewForItsTitle is C18 on a layout
+// where S9 grew a group's box for its title (Title room), each titled
+// group example under DOWN: a leaf added below the group's first node
+// keeps every survivor's layer (C18.4) and every title clear; the first
+// node outside the group deleted converges in one step (C18.5).
+func TestAnchoring_AnEditOfALayoutWhoseBoxGrewForItsTitle(t *testing.T) {
+	cfg := screen()
+	for _, c := range titledGroupCases {
+		t.Run(c.name, func(t *testing.T) {
+			g := hemmedGraph(t, c.path, schema.ParseFlow, "", "", model.Down)
+			fresh, err := Layout(context.Background(), g, cfg, nil)
+			require.NoError(t, err)
+			inner := g.Groups[0].Contains[0]
+			grown := g
+			grown.Nodes = append(slices.Clone(g.Nodes), model.Node{ID: "leaf", Label: "Leaf"})
+			grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf-edge", From: inner, To: "leaf"})
+			after, _ := anchored(t, grown, cfg, fresh.LayoutHints)
+			assert.Empty(t, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "C18.4: survivors keep their layers")
+			for _, gr := range after.Groups {
+				assert.False(t, gr.LabelBlocked, "%s: blocked after the edit", gr.ID)
+			}
+			var gone string
+			for _, n := range g.Nodes {
+				if !slices.Contains(g.Groups[0].Contains, n.ID) {
 					gone = n.ID
 					break
 				}
