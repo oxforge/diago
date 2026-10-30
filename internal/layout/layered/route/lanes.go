@@ -175,11 +175,11 @@ type swapMove struct {
 // releases no more units than it does now (clean); else the next move is
 // tried. Two jogs of one rail, into one pinned in-vertex or out of one
 // bottom vertex, swap nothing: they share their run. The claims take the
-// settled stops first. Each swap is logged (columns_swapped): the channel, the two
-// edges, whether they nearly swap, the edge whose stops moved and how
-// many, from and to which x, and how many moves a near swap refused for a
-// cycle; where none moved, no edge and the first edge's lower stop, which
-// keeps its x.
+// settled stops first. Each swap is logged (columns_swapped): the channel,
+// the two edges, whether they nearly swap, the edge whose stops moved and
+// how many, from and to which x, and how many moves a near swap refused
+// for a cycle; where none moved, no edge and the first edge's lower stop,
+// which keeps its x.
 func (r *router) unswap(ctx context.Context) {
 	for e, w := range r.wires {
 		for i, x := range w.stops {
@@ -649,10 +649,9 @@ func (s *sortState) clone() *sortState {
 // sort emits the units left in topological order, each first unit no unit
 // left must sit above and no other such unit is preferred above, or the
 // first such unit where each has one; where a cycle leaves none, release
-// picks one, and
-// choose, when not nil, may pick another of its tier. The unit released
-// is recorded with the units it leaves unmet and, where choose picked
-// another, release's own pick.
+// picks one, and choose, when not nil, may pick another of its tier. The
+// unit released is recorded with the units it leaves unmet and, where
+// choose picked another, release's own pick.
 func (s *sortState) sort(units []unit, above, beside, column [][]int, choose func(*sortState, int, string) int) {
 	for len(s.topo) < len(units) {
 		picked := s.ready()

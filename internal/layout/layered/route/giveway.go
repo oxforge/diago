@@ -139,11 +139,12 @@ func (r *router) straightAt(e, which int) bool {
 // step of spot is clear (S8, Ports): of the spots exactly InLaneGap
 // beside another node's port or side column, or a dummy column, in
 // channel c, within four steps of x0, nearest first, right before left,
-// each once (two within float noise one spot), the first that lies over the middle nine tenths of its face's usable
-// span, is clear as a step's spot must be, passes no other end of v,
-// leaves its wire no jog shorter than Q2's floor (jogFloor) against the
-// stop next to it, and leaves the channel's lane order releasing no more
-// units from a cycle than it does now (clean); refused counts the spots
+// each once (two within float noise one spot), the first that lies over
+// the middle nine tenths of its face's usable span, is clear as a step's
+// spot must be, passes no other end of v, leaves its wire no jog shorter
+// than Q2's floor (jogFloor) against the stop next to it, and leaves the
+// channel's lane order releasing no more units from a cycle than it does
+// now (clean); refused counts the spots
 // only that last condition turned down. Between two such ends 2 ×
 // InLaneGap apart the one clear spot lies exactly InLaneGap from both,
 // where a step lands only from a whole number of steps away. ok is false
