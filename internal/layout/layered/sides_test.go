@@ -1159,34 +1159,44 @@ func TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap(t *testing.T) {
 // give-way off every spot its steps reach, so the column moves out to
 // exactly InLaneGap from both ports (RIGHT and LEFT, the probe's seed 79
 // remade small); two parallel wires from circle n3 to diamond n2 (RIGHT
-// and LEFT); and diamond n4's exit into circle n5 in group g0, beside
-// n0->n4#0's run into n4 (every direction). Each logs, where it had its
-// defect, the near swap and the edge whose stop moved. The control, in
+// and LEFT); diamond n4's exit into circle n5 in group g0, beside
+// n0->n4#0's run into n4 (every direction); and src's fan into n4 and the
+// two groups' copies of it, src->n4_c1#0 nearly swapping with
+// n0->n4_c0#0, src's wire moving off under DOWN and UP and n0's under
+// RIGHT and LEFT (every direction, the probe's congruent seed 205 remade
+// small, a congruent fan's near swap). Each logs, where it had its defect,
+// the near swap and the edge whose stop moved. The control, in
 // every direction: the first case without n3->n4, whose column gives way
 // by a step.
 func TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap(t *testing.T) {
+	g0 := func(nodes ...string) []model.Group { return []model.Group{{ID: "g0", Label: "G0", Contains: nodes}} }
+	fan := []string{"n0:cylinder", "n1:parallelogram", "n3:cylinder", "n4", "n5:parallelogram", "src", "n2_c0:diamond", "n4_c0", "n4_c1",
+		"n1->n0", "n3->n0", "n5->n3", "n1->n3", "n0->n3", "n4->n5", "n0->n4", "src->n4",
+		"n5->n4_c0", "n4_c0->n3", "n4_c0->n5", "n0->n4_c0", "src->n4_c0",
+		"n5->n4_c1", "n4_c1->n3", "n4_c1->n5", "n0->n4_c1", "src->n4_c1"}
+	fanGroups := []model.Group{{ID: "g0_c0", Label: "G0", Contains: []string{"n2_c0", "n4_c0"}}, {ID: "g0_c1", Label: "G0", Contains: []string{"n4_c1"}}}
 	cases := []struct {
 		name    string
 		specs   []string
-		group   []string          // g0's nodes, if any
+		groups  []model.Group     // the groups, if any
 		moved   string            // the edge whose stop moves where the case had its defect
 		dirs    []model.Direction // where it had its defect
 		control string            // the edge the control drops
 	}{
 		{"a side column beside a group's ports", []string{"n0:circle", "n1:diamond", "n3:parallelogram", "n4:circle",
-			"n0->n3", "n3->n1", "n3->n4", "n1->n0"}, []string{"n0", "n3"}, "n1->n0#0", []model.Direction{model.Right, model.Left}, "n3->n4"},
+			"n0->n3", "n3->n1", "n3->n4", "n1->n0"}, g0("n0", "n3"), "n1->n0#0", []model.Direction{model.Right, model.Left}, "n3->n4"},
 		{"two parallel wires", []string{"n0:cylinder", "n2:diamond", "n3:circle",
 			"n3->n2", "n2->n3", "n2->n0", "n3->n2", "n2->n3"}, nil, "n3->n2#0", []model.Direction{model.Right, model.Left}, ""},
 		{"an exit beside a run into its node", []string{"n0:parallelogram", "n3", "n4:diamond", "n5:circle",
-			"n5->n0", "n4->n5", "n0->n3", "n0->n3", "n0->n4"}, []string{"n0", "n5"}, "n4->n5#0",
+			"n5->n0", "n4->n5", "n0->n3", "n0->n3", "n0->n4"}, g0("n0", "n5"), "n4->n5#0",
 			[]model.Direction{model.Down, model.Up, model.Right, model.Left}, ""},
+		{"a fan into a group's copies", fan, fanGroups, "src->n4_c1#0", []model.Direction{model.Down, model.Up}, ""},
+		{"a fan into a group's copies, across", fan, fanGroups, "n0->n4_c0#0", []model.Direction{model.Right, model.Left}, ""},
 	}
-	lay := func(t *testing.T, specs, group []string, dir model.Direction) []map[string]any {
+	lay := func(t *testing.T, specs []string, groups []model.Group, dir model.Direction) []map[string]any {
 		t.Helper()
 		g := graph(t, nil, specs...)
-		if group != nil {
-			g.Groups = []model.Group{{ID: "g0", Label: "G0", Contains: group}}
-		}
+		g.Groups = groups
 		g.Direction = dir
 		ctx, buf := layoutdbgtest.Capture()
 		pg, err := Layout(ctx, g, screen(), nil)
@@ -1199,7 +1209,7 @@ func TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap(t *testing.T) {
 	for _, c := range cases {
 		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
-				recs := lay(t, c.specs, c.group, dir)
+				recs := lay(t, c.specs, c.groups, dir)
 				if !slices.Contains(c.dirs, dir) {
 					return
 				}
@@ -1213,31 +1223,30 @@ func TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap(t *testing.T) {
 			t.Run(c.name+" without "+c.control+"/"+dir.String(), func(t *testing.T) {
 				specs := slices.Clone(c.specs)
 				specs = slices.Delete(specs, slices.Index(specs, c.control), slices.Index(specs, c.control)+1)
-				lay(t, specs, c.group, dir)
+				lay(t, specs, c.groups, dir)
 			})
 		}
 	}
 }
 
-// TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear
-// pins S8's ports on the finished layout, on screen, in every direction:
-// a port that lands within InLaneGap of other ports and finds no clear
-// spot among its steps takes the nearest spot exactly InLaneGap beside
-// them, where it passes no other end of its node and the channel's lane
-// order then crosses no more pairs of jogs and releases no more units
-// than it does now. The cases are random small graphs, minimal for
-// their defect: group g1's terminals 16 apart feed cylinder n0, whose
-// in-ports n7->n0#0 and n7->n0#1 land 6.7 and 2.6 px beside the terminal
-// of back edge n0->n5#0, whose side column, Reach out and hemmed by a
-// terminal 5.6 px off, cannot give way; their steps all land beside
-// another terminal, the two take the spots between them and the side
-// column keeps the track gap (RIGHT and LEFT, the probe's congruent seed
-// 388 remade small); and rects n0 and n1 feeding diamonds, where
-// n1->n2#1's port keeps off the spot beside n2's trunk, which would leave
-// it a jog under Q2's floor into the trunk and part it from the rail
-// there, so that the lane order would run n0->n2#0 across n0->n4#0 twice,
-// and n1->n5#0's port takes its spot beside (RIGHT and LEFT). Each logs,
-// where it had its defect, a port taking a spot beside.
+// TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear pins
+// S8's ports on the finished layout, on screen, in every direction: a port that
+// lands within InLaneGap of other ports and finds no clear spot among its steps
+// takes the nearest spot exactly InLaneGap beside them, where it passes no
+// other end of its node, leaves its wire no jog under Q2's floor and the
+// channel's lane order releases no more units from a cycle than it does now.
+// The cases are random small graphs, minimal for their defect: group g1's
+// terminals 16 apart feed cylinder n0, whose in-ports n7->n0#0 and n7->n0#1
+// land 6.7 and 2.6 px beside the terminal of back edge n0->n5#0, whose side
+// column, Reach out and hemmed by a terminal 5.6 px off, cannot give way; their
+// steps all land beside another terminal, the two take the spots between them
+// and the side column keeps the track gap (RIGHT and LEFT, the probe's
+// congruent seed 388 remade small); and rects n0 and n1 feeding diamonds, where
+// n1->n2#1's port keeps off the spot beside n2's trunk, which would leave it a
+// jog under Q2's floor into the trunk and part it from the rail there, so that
+// the lane order would run n0->n2#0 across n0->n4#0 twice, and n1->n5#0's port
+// takes its spot beside (RIGHT and LEFT). Each logs, where it had its defect, a
+// port taking a spot beside.
 func TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear(t *testing.T) {
 	cases := []struct {
 		name   string

@@ -227,6 +227,50 @@ func TestPack_AGapPreferenceOnlyWhereBothOrdersCrossAlike(t *testing.T) {
 	}
 }
 
+// TestPack_APreferenceCycleTakesTheFirstUnit pins S8's lanes where the
+// gap preferences of three screen jogs, each pair run side by side in
+// both orders and crossing alike, form a cycle and no constraint orders
+// them (a random case): a above b (7.5 px against 4), c above a (6
+// against 1) and b above c (7 against 2.5). Each unit has another
+// preferred above it, so the sort takes the first, a, then b and c in
+// edge order, the same way every time; c's preference over a is logged
+// as not kept. The control: a and c alone, where c's preference holds.
+func TestPack_APreferenceCycleTakesTheFirstUnit(t *testing.T) {
+	cycle := []jog{
+		{edge: 0, from: 5.5, to: 1.5, toRail: -1, fromRail: -1, head: -1},  // a
+		{edge: 1, from: 9, to: 9.5, toRail: -1, fromRail: -1, head: -1},    // b
+		{edge: 2, from: 2.5, to: 11.5, toRail: -1, fromRail: -1, head: -1}, // c
+	}
+	for _, tc := range []struct {
+		name  string
+		jogs  []jog
+		lanes []int
+		kept  []any
+	}{
+		{"the cycle", cycle, []int{0, 1, 2}, []any{true, false, true}},
+		{"the control", []jog{cycle[0], cycle[2]}, []int{1, 0}, []any{true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lv := &lgraph.Level{Edges: []lgraph.Edge{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+			for range 50 {
+				r := &router{g: &lgraph.Graph{Level: lv}, o: screen, lanes: laneMap{}}
+				ctx, buf := layoutdbgtest.Capture()
+				r.pack(ctx, 0, tc.jogs, nil, nil)
+				var lanes []int
+				for _, j := range tc.jogs {
+					lanes = append(lanes, r.lanes[[2]int{j.edge, 0}])
+				}
+				require.Equal(t, tc.lanes, lanes)
+				var kept []any
+				for _, rc := range named(t, buf, "lane_gap_preferred") {
+					kept = append(kept, rc["kept"])
+				}
+				require.Equal(t, tc.kept, kept)
+			}
+		})
+	}
+}
+
 // TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn pins S8's lanes:
 // three jogs whose side-by-side constraints alone form a cycle (q above
 // p, p above r, r above q), so one must give. q above p keeps two
@@ -1103,4 +1147,57 @@ func TestClean_ComparesTheReleasesOfEachChannel(t *testing.T) {
 	assert.True(t, noMoreReleases([]int{1, 2}, []int{0, 2}), "fewer in one")
 	assert.False(t, noMoreReleases([]int{1, 0}, []int{0, 1}), "one traded to the other channel")
 	assert.False(t, noMoreReleases([]int{0}, []int{1}), "one more")
+}
+
+// TestRoute_ANearSwapMovesAStopOffTheColumnItFacesInText pins S8's lanes in
+// the text profile, in cells, InLaneGap two columns: group G's anchored
+// ports at 0.5 and 10.5 feed A and B two rows down, through dummies on
+// their columns, 9.5 and 1.5, so that each jog reaches its lane a column
+// from the column the other leaves its lane on, a near swap. Of the four
+// stops the anchored ports may not move; G->A's dummy, the first edge's
+// lower stop, moves with A's port, its run below, to exactly InLaneGap
+// from G->B's port, on its own side of it (8.5), and the lane order then
+// puts G->A's jog above G->B's, no two verticals side by side. The
+// control: B at 2.5, two columns from G->A's port, where the lane order
+// alone keeps the two apart and nothing moves.
+func TestRoute_ANearSwapMovesAStopOffTheColumnItFacesInText(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		b    float64
+		want []map[string]any
+	}{
+		{"a dummy moves", 1.5, []map[string]any{rec("columns_swapped", map[string]any{
+			"channel": 0.0, "edges": []any{"G->A#0", "G->B#0"}, "near": true,
+			"moved": "G->A#0", "stops": 2.0, "from": 9.5, "to": 8.5, "refused": 0.0,
+		})}},
+		{"the control", 2.5, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lv := lgraphtest.Level(t, "G->A", "G->B")
+			lv.Nodes[0].Group, lv.Nodes[0].W, lv.Nodes[0].H = true, 20, 5
+			lv.Nodes[1].W, lv.Nodes[1].H = 5, 3
+			lv.Nodes[2].W, lv.Nodes[2].H = 3, 3
+			lv.Edges[0].Anchor[0] = lgraph.Anchor{On: true, At: -5}
+			lv.Edges[1].Anchor[0] = lgraph.Anchor{On: true, At: 5}
+			g, err := lgraph.Build(lv, []int{0, 2, 2}, nil, 8)
+			require.NoError(t, err)
+			xs := map[string]float64{"G": 5.5, "A": 9.5, "B": tc.b, "G->A#0@1": 9.5, "G->B#0@1": tc.b}
+			ctx, buf := layoutdbgtest.Capture()
+			res := Route(ctx, g, positions(t, g, xs), text)
+			// The lanes lie a row apart (LaneGap), which the art draws apart:
+			// only the verticals keep InLaneGap.
+			a, b := res.Edges[0], res.Edges[1]
+			for i := 0; i+1 < len(a); i++ {
+				for j := 0; j+1 < len(b); j++ {
+					p, q, s, u := a[i], a[i+1], b[j], b[j+1]
+					if p.X != q.X || s.X != u.X {
+						continue
+					}
+					lo, hi := math.Max(math.Min(p.Y, q.Y), math.Min(s.Y, u.Y)), math.Min(math.Max(p.Y, q.Y), math.Max(s.Y, u.Y))
+					assert.False(t, hi-lo > 1e-6 && math.Abs(p.X-s.X) < text.InLaneGap, "verticals side by side: %v %v", a, b)
+				}
+			}
+			assert.Equal(t, tc.want, named(t, buf, "columns_swapped"))
+		})
+	}
 }

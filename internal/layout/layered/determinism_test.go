@@ -421,9 +421,11 @@ func TestArrange_DeterministicLoops(t *testing.T) {
 // wires that swap columns, one of whose stops moves off the column they
 // share, two parallel wires that nearly swap columns, one of whose stops
 // moves off the column it faces where no lane cycle follows, ports that
-// no step clears taking a spot exactly beside other ports or refusing
-// one that leaves their lane order worse, self-loops on a rect and on a diamond, labels competing for one spot,
-// cardinalities and adornments, crossings, the text adapter with nodes
+// no step clears taking a spot exactly beside other ports or passing one
+// that would leave a jog under Q2's floor (TestLayout_DeterministicRefusals
+// reaches the moves and spots a lane cycle refuses), self-loops on a rect
+// and on a diamond, labels competing for one spot, cardinalities and
+// adornments, crossings, the text adapter with nodes
 // grown for their ports, text labels snapped to whole cells and tested
 // against the cells drawn on an axis the frame turns over, labels
 // sliding along their routes, labelled self-loops nested on a face and on
@@ -506,10 +508,49 @@ func TestLayout_DeterministicCycleRelease(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicRefusals is C1 for S8's ports and lanes where a
+// move is refused for the lane cycle it would release and the next is
+// tried: the probe's congruent seed 52 under RIGHT, remade small, a group
+// and its copy fed by src, where a near swap refuses its first move and a
+// port refuses a spot beside other ends, laid out 50 times.
+func TestLayout_DeterministicRefusals(t *testing.T) {
+	g := graph(t, map[string]string{"n0_c0": "n0", "n5_c0": "n5", "n0_c1": "n0", "n5_c1": "n5"},
+		"n0:circle", "n2:rounded", "n3:cylinder", "n4:rounded", "n5:circle", "n6:rounded", "n7:cylinder", "n8:circle", "src",
+		"n0_c0:circle", "n5_c0:circle", "n0_c1:circle", "n5_c1:circle",
+		"n4->n2", "n0->n7", "n6->n7", "n3->n2", "n0->n4", "n3->n6", "n4->n5",
+		"n0_c0->n8", "n0_c0->n7", "n0_c0->n4", "n4->n5_c0", "n0_c1->n8", "n0_c1->n7", "n0_c1->n4", "n4->n5_c1", "src->n0_c1")
+	for i, id := range []string{"n4->n2#0", "n0->n7#0", "n6->n7#0", "n3->n2#0", "n0->n4#0", "n3->n6#0", "n4->n5#0",
+		"n0->n8#0_c0", "n0->n7#0_c0", "n0->n4#0_c0", "n4->n5#0_c0", "n0->n8#0_c1", "n0->n7#0_c1", "n0->n4#0_c1", "n4->n5#0_c1", "src->n0_c1"} {
+		g.Edges[i].ID = id
+	}
+	g = grouped(g, model.Group{ID: "g0", Label: "G0", Contains: []string{"n2", "n3", "n8"}, Children: []string{"g1", "g1_c1"}},
+		model.Group{ID: "g1", Label: "g1", Contains: []string{"n0", "n5"}},
+		model.Group{ID: "g2", Label: "G2", Contains: []string{"n4", "n7"}},
+		model.Group{ID: "g1_c1", Label: "g1_c1", Contains: []string{"n0_c1", "n5_c1"}})
+	g.Direction = model.Right
+	ctx, buf := layoutdbgtest.Capture()
+	_, err := Layout(ctx, g, screen(), nil)
+	require.NoError(t, err)
+	recs := layoutdbgtest.Records(t, buf)
+	require.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+		return r["decision"] == "columns_swapped" && r["near"] == true && r["refused"].(float64) > 0
+	}), "the fixture must refuse a near swap's move")
+	require.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+		return r["decision"] == "port_gave_way" && r["refused"].(float64) > 0
+	}), "the fixture must refuse a spot beside")
+	first := runLayout(t, g, screen())
+	for range 49 {
+		require.Equal(t, first, runLayout(t, g, screen()))
+	}
+}
+
 // TestLayout_DeterministicGapPreference is C1 for S8's lanes where both
 // orders of a pair run two verticals side by side and the sort takes the
 // farther one ahead of the first in edge order: hemmedSwap without n4,
-// anchored on the whole graph's layout, under DOWN, laid out 50 times.
+// anchored on the whole graph's layout, under DOWN, laid out 50 times. A
+// cycle of preferences, where the sort falls back on the first unit, is
+// packed 50 times by TestPack_APreferenceCycleTakesTheFirstUnit (route):
+// no probe layout reaches one.
 func TestLayout_DeterministicGapPreference(t *testing.T) {
 	whole, err := Layout(context.Background(), hemmedSwap(t, model.Down), screen(), nil)
 	require.NoError(t, err)
