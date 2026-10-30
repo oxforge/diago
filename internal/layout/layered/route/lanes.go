@@ -206,10 +206,10 @@ func (r *router) unswap(ctx context.Context) {
 func (r *router) unswapPair(ctx context.Context, c int, a, b [2]int) {
 	sa, sb := r.wires[a[0]].stops, r.wires[b[0]].stops
 	af, at, bf, bt := sa[a[1]], sa[a[1]+1], sb[b[1]], sb[b[1]+1]
-	if ja, jb := r.jogAt(a[0], a[1]), r.jogAt(b[0], b[1]); (ja.toRail >= 0 && ja.toRail == jb.toRail) || (ja.fromRail >= 0 && ja.fromRail == jb.fromRail) {
+	if math.Abs(at-af) <= noise || math.Abs(bt-bf) <= noise || math.Abs(af-bt) >= r.o.InLaneGap || math.Abs(bf-at) >= r.o.InLaneGap {
 		return
 	}
-	if math.Abs(at-af) <= noise || math.Abs(bt-bf) <= noise || math.Abs(af-bt) >= r.o.InLaneGap || math.Abs(bf-at) >= r.o.InLaneGap {
+	if ja, jb := r.jogAt(a[0], a[1]), r.jogAt(b[0], b[1]); (ja.toRail >= 0 && ja.toRail == jb.toRail) || (ja.fromRail >= 0 && ja.fromRail == jb.fromRail) {
 		return
 	}
 	near := math.Abs(af-bt) > r.o.Snap || math.Abs(bf-at) > r.o.Snap
@@ -1145,6 +1145,13 @@ func (r *router) meets(a, b unit) bool {
 // across a rail's run crosses each of its wires whose own run spans it.
 func (r *router) crossings(a, b unit) int {
 	across := func(x float64, u unit) int {
+		// Every run lies within the unit's span, and a lone run is the span.
+		switch {
+		case x <= u.lo+r.o.Snap || x >= u.hi-r.o.Snap:
+			return 0
+		case len(u.runs) == 1:
+			return 1
+		}
 		n := 0
 		for _, run := range u.runs {
 			if x > run[0]+r.o.Snap && x < run[1]-r.o.Snap {
