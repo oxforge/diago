@@ -506,6 +506,33 @@ func TestLayout_DeterministicCycleRelease(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicGapPreference is C1 for S8's lanes where both
+// orders of a pair run two verticals side by side and the sort takes the
+// farther one ahead of the first in edge order: hemmedSwap without n4,
+// anchored on the whole graph's layout, under DOWN, laid out 50 times.
+func TestLayout_DeterministicGapPreference(t *testing.T) {
+	whole, err := Layout(context.Background(), hemmedSwap(t, model.Down), screen(), nil)
+	require.NoError(t, err)
+	g := without(hemmedSwap(t, model.Down), "n4")
+	ctx, buf := layoutdbgtest.Capture()
+	_, err = Layout(ctx, g, screen(), whole.LayoutHints)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
+		return r["decision"] == "lane_gap_preferred" && r["kept"] == true && slices.Equal(strs(r["below"]), []string{"n5->n7#0"})
+	}), "the fixture must take the farther order ahead of the first in edge order")
+	run := func() string {
+		pg, err := Layout(context.Background(), g, screen(), whole.LayoutHints)
+		require.NoError(t, err)
+		out, err := json.Marshal(pg)
+		require.NoError(t, err)
+		return string(out)
+	}
+	first := run()
+	for range 49 {
+		require.Equal(t, first, run())
+	}
+}
+
 // TestLayout_DeterministicCompactLabels is C1 for S1's Compact labels:
 // labels whose balanced splits tie on their widest line ("go go go" on two
 // lines), whose line counts tie on their box ("a b" on a circle's and a

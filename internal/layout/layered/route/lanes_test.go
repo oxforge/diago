@@ -111,6 +111,74 @@ func TestPack_BothOrdersSideBySideRuleOutTheOneOnOneColumn(t *testing.T) {
 	assert.Equal(t, 1, r.lanes[[2]int{0, 0}])
 }
 
+// TestPack_BothOrdersSideBySidePreferTheFartherApart pins S8's lanes: two
+// screen jogs that nearly swap columns, none of whose stops may move (a
+// level anchored on a previous layout, remade small). Edge 0 above puts
+// edge 1's column from above (3.5) 3.5 px from edge 0's column down (0);
+// edge 1 above puts edge 0's column from above (56) 7.5 px from edge 1's
+// column down (48.5). Neither order is imposed, and the sort takes the
+// farther one, edge 1 above, though edge 0 comes first in edge order. The
+// control: the same pair with the gaps the other way round, where the
+// farther order, edge 0 above, is also the first in edge order.
+func TestPack_BothOrdersSideBySidePreferTheFartherApart(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		jogs     []jog
+		top, low int
+	}{
+		{"the farther order", []jog{
+			{edge: 0, from: 56, to: 0, toRail: -1, fromRail: -1, head: -1},
+			{edge: 1, from: 3.5, to: 48.5, toRail: -1, fromRail: -1, head: -1},
+		}, 1, 0},
+		{"the control", []jog{
+			{edge: 0, from: 56, to: 0, toRail: -1, fromRail: -1, head: -1},
+			{edge: 1, from: 7.5, to: 52.5, toRail: -1, fromRail: -1, head: -1},
+		}, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &router{o: screen, lanes: laneMap{}}
+			assert.Equal(t, 2, r.pack(context.Background(), 0, tc.jogs, nil, nil))
+			assert.Equal(t, 0, r.lanes[[2]int{tc.top, 0}], "edge %d above", tc.top)
+			assert.Equal(t, 1, r.lanes[[2]int{tc.low, 0}])
+		})
+	}
+}
+
+// TestPack_LogsThePreferredOrderOfAPairSideBySide pins S8's
+// lane_gap_preferred record: for each pair that both orders draw with two
+// verticals side by side, the edges of the unit preferred above and below,
+// the gap the preferred order leaves, the other order's, and whether the
+// lanes keep it; in TestPack_BothOrdersSideBySidePreferTheFartherApart's
+// pair, b above a, 7.5 px against 3.5, kept. The controls: a pair only one
+// order draws side by side, and a pair whose orders both put two
+// verticals on one column, log none.
+func TestPack_LogsThePreferredOrderOfAPairSideBySide(t *testing.T) {
+	two := func(a, b [2]float64) []jog {
+		return []jog{
+			{edge: 0, from: a[0], to: a[1], toRail: -1, fromRail: -1, head: -1},
+			{edge: 1, from: b[0], to: b[1], toRail: -1, fromRail: -1, head: -1},
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		jogs []jog
+		want []map[string]any
+	}{
+		{"the farther order", two([2]float64{56, 0}, [2]float64{3.5, 48.5}), []map[string]any{rec("lane_gap_preferred", map[string]any{
+			"channel": 0.0, "above": []any{"b"}, "below": []any{"a"}, "gap": 7.5, "other": 3.5, "kept": true})}},
+		{"one order side by side", two([2]float64{40, -20}, [2]float64{-20, 100}), nil},
+		{"both orders on one column", two([2]float64{50, 0}, [2]float64{0, 50}), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lv := &lgraph.Level{Edges: []lgraph.Edge{{ID: "a"}, {ID: "b"}}}
+			r := &router{g: &lgraph.Graph{Level: lv}, o: screen, lanes: laneMap{}}
+			ctx, buf := layoutdbgtest.Capture()
+			r.pack(ctx, 0, tc.jogs, nil, nil)
+			assert.Equal(t, tc.want, named(t, buf, "lane_gap_preferred"))
+		})
+	}
+}
+
 // TestPack_ASideBySideCycleKeepsVerticalsOffOneColumn pins S8's lanes:
 // three jogs whose side-by-side constraints alone form a cycle (q above
 // p, p above r, r above q), so one must give. q above p keeps two

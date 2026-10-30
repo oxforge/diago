@@ -62,8 +62,10 @@ type laneMap map[[2]int]int
 // that only one order draws without a crossing gets that order as a
 // must-be-above constraint. The units are sorted topologically, a cycle
 // releasing the unit with the fewest remaining constraints (an unavoidable
-// crossing), and each takes the shallowest lane below its constraints
-// where no other unit comes within InLaneGap.
+// crossing), of two units that both orders draw with verticals side by
+// side the one whose order keeps them farther apart first where nothing
+// else orders them, and each takes the shallowest lane below its
+// constraints where no other unit comes within InLaneGap.
 func (r *router) packLanes(ctx context.Context) {
 	g := r.g
 	channels := r.channelJogs()
@@ -339,8 +341,10 @@ func (r *router) clean(m swapMove) bool {
 		n := 0
 		for _, c := range channels {
 			units := r.units(jogs[c], loopsIn[c+1], lowsIn[c], false)
-			above, beside, column := r.constraints(units)
-			s := newSortState(units, above)
+			// The gap preferences order only units no constraint left
+			// holds, so they change no release: the sort runs without them.
+			above, beside, column, _ := r.constraints(units)
+			s := newSortState(units, above, nil)
 			s.sort(units, above, beside, column, nil)
 			n += len(s.rels)
 		}
@@ -391,8 +395,8 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int)
 	if layoutdbg.Armed(ctx) {
 		r.railParted(ctx, c, jogs)
 	}
-	above, beside, column := r.constraints(units)
-	topo, rels := r.stackOrder(units, above, beside, column)
+	above, beside, column, prefs := r.constraints(units)
+	topo, rels := r.stackOrder(units, above, beside, column, prefs)
 	if len(rels) > 0 && layoutdbg.Armed(ctx) {
 		for _, rl := range rels {
 			var unmet []string
@@ -422,6 +426,14 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int)
 		}
 		pairs = slices.Delete(pairs, apart, apart+1)
 	}
+	if len(prefs) > 0 && layoutdbg.Armed(ctx) {
+		for _, p := range prefs {
+			layoutdbg.Decision(ctx, "lane_gap_preferred",
+				"phase", "route", "module", "diago", "spec_ref", "S8",
+				"channel", c, "above", r.unitEdges(jogs, units[p.above]), "below", r.unitEdges(jogs, units[p.below]),
+				"gap", p.gap, "other", p.other, "kept", units[p.above].lane < units[p.below].lane)
+		}
+	}
 	for idx := range units {
 		u := &units[idx]
 		for _, m := range u.members {
@@ -437,6 +449,16 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int)
 	return len(lanes)
 }
 
+// preference is an order of two units that both orders draw with two
+// verticals side by side, neither on one column (S8, Lanes): unit above
+// over unit below keeps the closest two of those verticals gap apart, the
+// other order other, less by more than float noise. It is no constraint:
+// the sort follows it only among the units no constraint left holds.
+type preference struct {
+	above, below int
+	gap, other   float64
+}
+
 // constraints is the order a channel's units must keep (S8, Lanes):
 // above[i] lists the units that must sit above unit i, beside[i] those of
 // above[i] that keep two verticals from running side by side, and
@@ -444,8 +466,10 @@ func (r *router) pack(ctx context.Context, c int, jogs []jog, loops, lows []int)
 // get an order when only that one keeps their verticals from running side
 // by side, or, where both orders run some side by side, from running on
 // one column; and where neither order does, when only that one draws
-// their wires without a crossing.
-func (r *router) constraints(units []unit) (above, beside, column [][]int) {
+// their wires without a crossing. Where both orders run some side by side
+// and neither on one column, the order that keeps the closest two farther
+// apart is preferred (prefs), no constraint.
+func (r *router) constraints(units []unit) (above, beside, column [][]int, prefs []preference) {
 	above = make([][]int, len(units))
 	beside = make([][]int, len(units))
 	column = make([][]int, len(units))
@@ -458,6 +482,16 @@ func (r *router) constraints(units []unit) (above, beside, column [][]int) {
 			if bi, bj := r.beside(units[j], units[i]), r.beside(units[i], units[j]); bi || bj {
 				if bi && bj {
 					bi, bj = r.meets(units[j], units[i]), r.meets(units[i], units[j])
+					if !bi && !bj {
+						// i above j leaves ij between the closest two, j above i ji.
+						ij, ji := r.closest(units[j], units[i]), r.closest(units[i], units[j])
+						switch {
+						case ji > ij+noise:
+							prefs = append(prefs, preference{above: j, below: i, gap: ji, other: ij})
+						case ij > ji+noise:
+							prefs = append(prefs, preference{above: i, below: j, gap: ij, other: ji})
+						}
+					}
 				}
 				switch {
 				case bi && !bj:
@@ -482,7 +516,7 @@ func (r *router) constraints(units []unit) (above, beside, column [][]int) {
 			}
 		}
 	}
-	return above, beside, column
+	return above, beside, column, prefs
 }
 
 // released is a unit a cycle of constraints released (stackOrder): the
@@ -497,7 +531,9 @@ type released struct {
 }
 
 // stackOrder sorts units topologically by their constraints (S8, Lanes):
-// each time the first unit left that no unit left must sit above, and
+// each time the first unit left that no unit left must sit above and no
+// other such unit is preferred above (prefs), or the first such unit
+// where each has one, and
 // where a cycle leaves none, the unit release picks, an unavoidable
 // crossing. Where that release accepts two verticals side by side or on
 // one column, every other unit of its tier with as few constraints left is
@@ -507,8 +543,8 @@ type released struct {
 // fewest on one column, then side by side, then crossing, then the first.
 // A release that accepts a crossing keeps its pick. It returns the order
 // and the units the cycles released.
-func (r *router) stackOrder(units []unit, above, beside, column [][]int) (topo []int, rels []released) {
-	s := newSortState(units, above)
+func (r *router) stackOrder(units []unit, above, beside, column [][]int, prefs []preference) (topo []int, rels []released) {
+	s := newSortState(units, above, prefs)
 	var scratch []unit
 	s.sort(units, above, beside, column, func(st *sortState, picked int, accepts string) int {
 		if accepts == "crossing" {
@@ -540,21 +576,29 @@ func (r *router) stackOrder(units []unit, above, beside, column [][]int) (topo [
 
 // sortState is stackOrder's progress: each unit's constraints left
 // (indegree), the units emitted, in order (topo), and the releases; below
-// lists, for each unit, the units that must sit below it, and quiet sorts
-// record no release (a trial, tryRelease).
+// lists, for each unit, the units that must sit below it, preferred the
+// units preferred above it (preference), and quiet sorts record no release
+// (a trial, tryRelease).
 type sortState struct {
-	indegree []int
-	emitted  []bool
-	topo     []int
-	rels     []released
-	below    [][]int
-	quiet    bool
+	indegree  []int
+	emitted   []bool
+	topo      []int
+	rels      []released
+	below     [][]int
+	preferred [][]int
+	quiet     bool
 }
 
 // newSortState starts stackOrder's sort: no unit emitted, each with all
-// its constraints left.
-func newSortState(units []unit, above [][]int) *sortState {
+// its constraints left, and prefs the orders it prefers (none when nil).
+func newSortState(units []unit, above [][]int, prefs []preference) *sortState {
 	s := &sortState{indegree: make([]int, len(units)), emitted: make([]bool, len(units)), below: make([][]int, len(units))}
+	if len(prefs) > 0 {
+		s.preferred = make([][]int, len(units))
+		for _, p := range prefs {
+			s.preferred[p.below] = append(s.preferred[p.below], p.above)
+		}
+	}
 	for i := range units {
 		s.indegree[i] = len(above[i])
 		for _, a := range above[i] {
@@ -566,23 +610,19 @@ func newSortState(units []unit, above [][]int) *sortState {
 
 // clone copies s for a quiet sort tried past it (tryRelease).
 func (s *sortState) clone() *sortState {
-	return &sortState{indegree: slices.Clone(s.indegree), emitted: slices.Clone(s.emitted), topo: slices.Clone(s.topo), below: s.below, quiet: true}
+	return &sortState{indegree: slices.Clone(s.indegree), emitted: slices.Clone(s.emitted), topo: slices.Clone(s.topo), below: s.below, preferred: s.preferred, quiet: true}
 }
 
 // sort emits the units left in topological order, each first unit no unit
-// left must sit above; where a cycle leaves none, release picks one, and
+// left must sit above and no other such unit is preferred above, or the
+// first such unit where each has one; where a cycle leaves none, release
+// picks one, and
 // choose, when not nil, may pick another of its tier. The unit released
 // is recorded with the units it leaves unmet and, where choose picked
 // another, release's own pick.
 func (s *sortState) sort(units []unit, above, beside, column [][]int, choose func(*sortState, int, string) int) {
 	for len(s.topo) < len(units) {
-		picked := -1
-		for i := range units {
-			if !s.emitted[i] && s.indegree[i] == 0 {
-				picked = i
-				break
-			}
-		}
+		picked := s.ready()
 		if picked < 0 {
 			first, accepts := release(units, s.emitted, s.indegree, beside, column)
 			picked = first
@@ -604,6 +644,27 @@ func (s *sortState) sort(units []unit, above, beside, column [][]int, choose fun
 		}
 		s.emit(picked)
 	}
+}
+
+// ready is the unit the sort takes next where one is free, no unit left
+// bound to sit above it: the first free unit that no other free unit is
+// preferred above, or the first free unit where each has one; -1 where
+// none is free, a cycle.
+func (s *sortState) ready() int {
+	free := func(i int) bool { return !s.emitted[i] && s.indegree[i] == 0 }
+	first := -1
+	for i := range s.indegree {
+		if !free(i) {
+			continue
+		}
+		if s.preferred == nil || !slices.ContainsFunc(s.preferred[i], free) {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	return first
 }
 
 // emit appends unit picked to the order and takes it off the constraints
@@ -995,6 +1056,19 @@ func (r *router) beside(a, b unit) bool {
 		}
 	}
 	return false
+}
+
+// closest is how far apart, with unit a sitting below unit b, the closest
+// two lie of a column reaching a's lane from above and a column leaving
+// b's lane downward.
+func (r *router) closest(a, b unit) float64 {
+	d := math.Inf(1)
+	for _, x := range a.entries {
+		for _, y := range b.exits {
+			d = math.Min(d, math.Abs(x-y))
+		}
+	}
+	return d
 }
 
 // meets reports whether unit a sitting below unit b runs a vertical of
