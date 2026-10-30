@@ -90,6 +90,7 @@ func Route(ctx context.Context, g *lgraph.Graph, x []float64, o Options) *Result
 	r.straighten(ctx)
 	r.slideEnds(ctx)
 	r.settle()
+	r.unswap(ctx)
 	r.packLanes(ctx)
 	r.rows()
 	res := &Result{RowTop: r.rowTop, RowH: r.rowH, Lanes: r.nLanes, Edges: r.emit(), Side: make([][2]ports.Vertex, len(g.Level.Edges))}

@@ -808,3 +808,60 @@ func TestAnchoring_StaleRankedEntries(t *testing.T) {
 		assert.Equal(t, []string{"a->b#0"}, kept.LayoutHints.Ranked, "text=%v", text)
 	}
 }
+
+// hemmedSwap is a random graph shrunk (the probe's seed 50): g2's node n8
+// and the diamond n5 side by side in G1, inside G0, feeding n1 and n7
+// outside, and n4 the node an edit deletes.
+func hemmedSwap(t *testing.T, dir model.Direction) model.Graph {
+	g := graph(t, nil,
+		"n1:rounded", "n2:parallelogram", "n3:circle", "n4:circle", "n5:diamond", "n6:parallelogram", "n7:rounded", "n8:rounded",
+		"n5->n1", "n2->n4", "n8->n1", "n6->n3", "n5->n7", "n8->n7", "n8->n1", "n4->n7", "n5->n4", "n3->n8")
+	g.Direction = dir
+	return grouped(g, model.Group{ID: "g0", Label: "G0", Contains: []string{"n6"}, Children: []string{"g1"}},
+		model.Group{ID: "g1", Label: "G1", Contains: []string{"n2", "n5"}, Children: []string{"g2"}},
+		model.Group{ID: "g2", Label: "g2", Contains: []string{"n8"}})
+}
+
+// TestLayout_AnAnchoredNearSwapKeepsItsVerticalsAsFarApartAsItsStopsAllow
+// pins S8's lanes on a layout anchored on a previous one (S13), in every
+// direction and both profiles: hemmedSwap without n4, anchored on the
+// whole graph's layout. G1 keeps the previous order, g2 before n5, while
+// its terminal row keeps the whole-graph seed's, n7's band first, so under
+// DOWN and UP n5->n7, a side exit from n5's left vertex, crosses g2's
+// anchored ports to reach its terminal, a near swap with n8->n1#1 none of
+// whose four stops may move: one lane order puts n5->n7's terminal column
+// 3.35 px from n8->n1#1's port column (C9.2), the other n5->n7's side
+// column 7.57 px from n8->n1#1's terminal column, which C9.2's tolerance
+// accepts. The lanes take the farther order, and every layout meets the
+// contract; so does the same graph laid out fresh (the control).
+func TestLayout_AnAnchoredNearSwapKeepsItsVerticalsAsFarApartAsItsStopsAllow(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, text := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/text=%v", dir, text), func(t *testing.T) {
+				cfg, lim := screen(), contract.ScreenLimits()
+				if text {
+					cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+				}
+				whole, _ := anchored(t, hemmedSwap(t, dir), cfg, nil)
+				g := without(hemmedSwap(t, dir), "n4")
+				o := contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}
+				fresh, _ := anchored(t, g, cfg, nil)
+				assert.Empty(t, contract.Check(fresh, o), "fresh")
+				ctx, buf := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, g, cfg, whole.LayoutHints)
+				require.NoError(t, err)
+				assert.Empty(t, contract.Check(pg, o), "anchored")
+				if text || dir == model.Right || dir == model.Left {
+					return
+				}
+				var preferred []string
+				for _, r := range layoutdbgtest.Records(t, buf) {
+					if r["decision"] == "lane_gap_preferred" {
+						preferred = append(preferred, fmt.Sprintf("%v over %v, %.2f px against %.2f, kept %v", r["above"], r["below"], r["gap"], r["other"], r["kept"]))
+					}
+				}
+				assert.Contains(t, preferred, "[n8->n1#1] over [n5->n7#0], 7.57 px against 3.35, kept true")
+			})
+		}
+	}
+}

@@ -413,15 +413,25 @@ func TestArrange_DeterministicLoops(t *testing.T) {
 // of each adversarial graph give byte-identical positioned graphs. On top
 // of TestArrange_Deterministic's tie-breaks, each case aims at one of S8,
 // S10 and S11's: side attachments and the replayed second pass, lane
-// packing with a released cycle, rails into one in-vertex, self-loops on a
-// rect and on a diamond, labels competing for one spot, cardinalities and
-// adornments, crossings, the text adapter with nodes grown for their
-// ports, text labels snapped to whole cells and tested against the cells
-// drawn on an axis the frame turns over, labels sliding along their
-// routes, labelled self-loops nested on a face and on a diamond whose
-// exits hold both side vertices, whose ladders take S10's paths for
-// nested loops (the box around a loop nested inside, each loop's mouth,
-// the slide past shared stretches), and every direction.
+// packing with a released cycle, rails into one in-vertex, wires that
+// join the trunk of a pinned in-vertex, in edge order (a side exit's
+// stops moving onto it, a port and a side column staying on it, side
+// rails moving out onto it, one with an end that goes elsewhere), a near
+// jog that keeps off its trunk's rail for a lane of its own, two text
+// wires that swap columns, one of whose stops moves off the column they
+// share, two parallel wires that nearly swap columns, one of whose stops
+// moves off the column it faces where no lane cycle follows, ports that
+// no step clears taking a spot exactly beside other ports or passing one
+// that would leave a jog under Q2's floor (TestLayout_DeterministicRefusals
+// reaches the moves and spots a lane cycle refuses), self-loops on a rect
+// and on a diamond, labels competing for one spot, cardinalities and
+// adornments, crossings, the text adapter with nodes
+// grown for their ports, text labels snapped to whole cells and tested
+// against the cells drawn on an axis the frame turns over, labels
+// sliding along their routes, labelled self-loops nested on a face and on
+// a diamond whose exits hold both side vertices, whose ladders take S10's
+// paths for nested loops (the box around a loop nested inside, each
+// loop's mouth, the slide past shared stretches), and every direction.
 func TestLayout_Deterministic(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -432,9 +442,24 @@ func TestLayout_Deterministic(t *testing.T) {
 		{"back edges on both kinds of node", []string{"s->d:diamond", "d->a", "d->b", "a->s", "b->d", "top->bot", "bot->top"}, model.Down, false},
 		{"lanes with a released cycle", []string{"a->d", "a->e", "a->f", "b->d", "b->e", "b->f", "c->d", "c->e", "c->f"}, model.Up, false},
 		{"rails and self-loops", []string{"a->m:diamond", "b->m", "c->m", "m->m", "m->x", "x->x"}, model.Right, false},
+		{"a side exit joining a trunk", []string{"n0", "n2:diamond", "n3", "n4:diamond", "n6:diamond", "n7", "n8", "n9",
+			"n0->n4", "n2->n3", "n2->n6", "n3->n9", "n4->n6", "n6->n7", "n6->n8", "n7->n9", "n8->n9"}, model.Down, false},
+		{"a port over a trunk", []string{"n0:diamond", "n1", "n2:diamond", "n3:diamond", "n0->n3", "n1->n3", "n2->n3"}, model.Right, false},
+		{"a side column over a trunk", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4",
+			"n0->n1", "n0->n2", "n1->n2", "n1->n3", "n2->n4", "n2->n3", "n3->n4"}, model.Up, false},
 		{"labels in one spot", []string{"a->b", "a->b", "a->b", "b->c", "a->c"}, model.Left, false},
 		{"text", []string{"start->check:diamond", "check->ok", "check->retry", "retry->start", "ok->ok", "check->check"}, model.Down, true},
 		{"text sideways", []string{"a->b", "a->c", "b->d", "c->d", "d->a", "a->d"}, model.Left, true},
+		{"side rails joining their trunks", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n3->n2", "n3->n1", "n3->n1", "n3->n2"}, model.Right, false},
+		{"a side rail with an end elsewhere joining a trunk", []string{"n0", "n1:parallelogram", "n2:circle", "n3:circle", "n4:diamond", "n5:diamond", "n6:circle",
+			"n1->n3", "n5->n0", "n5->n2", "n5->n0", "n3->n2", "n4->n2", "n5->n6", "n0->n1", "n5->n2", "n5->n3", "n0->n1", "n2->n1"}, model.Left, false},
+		{"a near jog off its trunk's rail", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, model.Up, false},
+		{"text wires that swap columns", []string{"n5->n3", "n4->n3", "n4->n2", "n2->n3", "n4->n5", "n3->n4", "n1->n2", "n1->n4"}, model.Down, true},
+		{"parallel wires that nearly swap columns", []string{"n0:cylinder", "n2:diamond", "n3:circle", "n3->n2", "n2->n3", "n2->n0", "n3->n2", "n2->n3"}, model.Right, false},
+		{"ports that take a spot beside others or refuse one", []string{"n0", "n1", "n2:diamond", "n3:diamond", "n4:diamond", "n5:diamond",
+			"n0->n3", "n1->n3", "n0->n2", "n1->n2", "n1->n2", "n1->n4", "n1->n4", "n0->n4", "n0->n5", "n1->n5"}, model.Right, false},
 		{"text faces grown for their ports", []string{"h->a", "h->b", "h->c", "h->d", "h->e", "h->f", "a->z", "b->z", "c->z", "d->z"}, model.Right, true},
 		{"text labels on turned cells", []string{"a->b", "a->c", "a->d", "b->e", "c->e", "d->e", "a->e"}, model.Up, true},
 		{"labels sliding past their turns", []string{"gw->users", "gw->orders", "gw->billing", "gw->search"}, model.Right, false},
@@ -460,6 +485,92 @@ func TestLayout_Deterministic(t *testing.T) {
 				require.Equal(t, first, runLayout(t, g, cfg))
 			}
 		})
+	}
+}
+
+// TestLayout_DeterministicCycleRelease is C1 for S8's lanes where a
+// cycle's release that accepts verticals side by side tries the other
+// units of its tier: the text layout of terminalsAColumnOff under DOWN,
+// whose cycle releases a unit instead of the first pick (instead_of), the
+// candidates compared by their counts, then taken in order, laid out 50
+// times.
+func TestLayout_DeterministicCycleRelease(t *testing.T) {
+	g := terminalsAColumnOff(t, model.Down)
+	ctx, buf := layoutdbgtest.Capture()
+	_, err := Layout(ctx, g, TextConfig(model.Down), nil)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
+		return r["decision"] == "lane_cycle_released" && r["instead_of"] != nil
+	}), "the fixture must release another unit than the first pick")
+	first := runLayout(t, g, TextConfig(model.Down))
+	for range 49 {
+		require.Equal(t, first, runLayout(t, g, TextConfig(model.Down)))
+	}
+}
+
+// TestLayout_DeterministicRefusals is C1 for S8's ports and lanes where a
+// move is refused for the lane cycle it would release and the next is
+// tried: the probe's congruent seed 52 under RIGHT, remade small, a group
+// and its copy fed by src, where a near swap refuses its first move and a
+// port refuses a spot beside other ends, laid out 50 times.
+func TestLayout_DeterministicRefusals(t *testing.T) {
+	g := graph(t, map[string]string{"n0_c0": "n0", "n5_c0": "n5", "n0_c1": "n0", "n5_c1": "n5"},
+		"n0:circle", "n2:rounded", "n3:cylinder", "n4:rounded", "n5:circle", "n6:rounded", "n7:cylinder", "n8:circle", "src",
+		"n0_c0:circle", "n5_c0:circle", "n0_c1:circle", "n5_c1:circle",
+		"n4->n2", "n0->n7", "n6->n7", "n3->n2", "n0->n4", "n3->n6", "n4->n5",
+		"n0_c0->n8", "n0_c0->n7", "n0_c0->n4", "n4->n5_c0", "n0_c1->n8", "n0_c1->n7", "n0_c1->n4", "n4->n5_c1", "src->n0_c1")
+	for i, id := range []string{"n4->n2#0", "n0->n7#0", "n6->n7#0", "n3->n2#0", "n0->n4#0", "n3->n6#0", "n4->n5#0",
+		"n0->n8#0_c0", "n0->n7#0_c0", "n0->n4#0_c0", "n4->n5#0_c0", "n0->n8#0_c1", "n0->n7#0_c1", "n0->n4#0_c1", "n4->n5#0_c1", "src->n0_c1"} {
+		g.Edges[i].ID = id
+	}
+	g = grouped(g, model.Group{ID: "g0", Label: "G0", Contains: []string{"n2", "n3", "n8"}, Children: []string{"g1", "g1_c1"}},
+		model.Group{ID: "g1", Label: "g1", Contains: []string{"n0", "n5"}},
+		model.Group{ID: "g2", Label: "G2", Contains: []string{"n4", "n7"}},
+		model.Group{ID: "g1_c1", Label: "g1_c1", Contains: []string{"n0_c1", "n5_c1"}})
+	g.Direction = model.Right
+	ctx, buf := layoutdbgtest.Capture()
+	_, err := Layout(ctx, g, screen(), nil)
+	require.NoError(t, err)
+	recs := layoutdbgtest.Records(t, buf)
+	require.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+		return r["decision"] == "columns_swapped" && r["near"] == true && r["refused"].(float64) > 0
+	}), "the fixture must refuse a near swap's move")
+	require.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+		return r["decision"] == "port_gave_way" && r["refused"].(float64) > 0
+	}), "the fixture must refuse a spot beside")
+	first := runLayout(t, g, screen())
+	for range 49 {
+		require.Equal(t, first, runLayout(t, g, screen()))
+	}
+}
+
+// TestLayout_DeterministicGapPreference is C1 for S8's lanes where both
+// orders of a pair run two verticals side by side and the sort takes the
+// farther one ahead of the first in edge order: hemmedSwap without n4,
+// anchored on the whole graph's layout, under DOWN, laid out 50 times. A
+// cycle of preferences, where the sort falls back on the first unit, is
+// packed 50 times by TestPack_APreferenceCycleTakesTheFirstUnit (route):
+// no probe layout reaches one.
+func TestLayout_DeterministicGapPreference(t *testing.T) {
+	whole, err := Layout(context.Background(), hemmedSwap(t, model.Down), screen(), nil)
+	require.NoError(t, err)
+	g := without(hemmedSwap(t, model.Down), "n4")
+	ctx, buf := layoutdbgtest.Capture()
+	_, err = Layout(ctx, g, screen(), whole.LayoutHints)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
+		return r["decision"] == "lane_gap_preferred" && r["kept"] == true && slices.Equal(strs(r["below"]), []string{"n5->n7#0"})
+	}), "the fixture must take the farther order ahead of the first in edge order")
+	run := func() string {
+		pg, err := Layout(context.Background(), g, screen(), whole.LayoutHints)
+		require.NoError(t, err)
+		out, err := json.Marshal(pg)
+		require.NoError(t, err)
+		return string(out)
+	}
+	first := run()
+	for range 49 {
+		require.Equal(t, first, run())
 	}
 }
 

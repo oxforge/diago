@@ -20,6 +20,12 @@ import (
 // (S9) never move, nor does a side column here: it gave way already, in
 // columns, and a port moves off one that found no spot there; but the
 // column of the exit whose first hop ends on the port follows it (follow).
+// Where no step of the port's lands on a clear spot, it takes one exactly
+// InLaneGap beside the ends it must clear (besideSpot), unless it is a
+// terminal's, where the parent level anchors its wire (S9), or its wire
+// runs straight from it on its x to the next stop, which a spot beside
+// would give two bends (straightAt). Each port that gives way is logged,
+// found or not.
 func (r *router) deconflict(ctx context.Context) {
 	for e, chain := range r.g.Chains {
 		if len(chain) < 2 {
@@ -36,10 +42,22 @@ func (r *router) deconflict(ctx context.Context) {
 			}
 			c, x0 := w.channels(i)[0], w.stops[i]
 			if r.clear(c, x0, e, v, 0) {
+				if layoutdbg.Armed(ctx) && r.trunkHeld([]int{c}, e, x0) {
+					r.trunkJoined(ctx, e, "port", x0, 0)
+				}
 				continue
 			}
 			x, passes, ok := r.spot(c, e, v, which, x0)
+			beside, refused := false, 0
+			if !ok && !r.g.IsTerminal(v) && !r.straightAt(e, which) {
+				x, refused, ok = r.besideSpot(c, e, v, which, i, x0)
+				beside = ok
+			}
 			if !ok {
+				layoutdbg.Decision(ctx, "port_gave_way",
+					"phase", "route", "module", "diago", "spec_ref", "S8",
+					"edge", r.g.Level.Edges[e].ID, "end", endName(which), "from", x0, "to", x0, "passes", false, "reordered", 0,
+					"column_followed", false, "found", false, "beside", false, "refused", refused)
 				continue
 			}
 			r.move(c, e, i, x)
@@ -51,7 +69,7 @@ func (r *router) deconflict(ctx context.Context) {
 			layoutdbg.Decision(ctx, "port_gave_way",
 				"phase", "route", "module", "diago", "spec_ref", "S8",
 				"edge", r.g.Level.Edges[e].ID, "end", endName(which), "from", x0, "to", x, "passes", passes, "reordered", reordered,
-				"column_followed", followed)
+				"column_followed", followed, "found", true, "beside", beside, "refused", refused)
 		}
 	}
 }
@@ -105,6 +123,75 @@ func (r *router) spot(c, e, v, which int, x0 float64) (x float64, passes, ok boo
 	return x, passes, ok
 }
 
+// straightAt reports whether the wire of edge e runs straight from its
+// end which (its head or its tail) on its x to the next stop, through the
+// end's channel (S8, Ports).
+func (r *router) straightAt(e, which int) bool {
+	st := r.wires[e].stops
+	if which == ports.Tail {
+		return math.Abs(st[len(st)-1]-st[len(st)-2]) <= noise
+	}
+	return math.Abs(st[1]-st[0]) <= noise
+}
+
+// besideSpot is the spot a port of edge e on node v (which: its head or
+// its tail), stop i of its wire at x0 in channel c, gives way to where no
+// step of spot is clear (S8, Ports): of the spots exactly InLaneGap
+// beside another node's port or side column, or a dummy column, in
+// channel c, within four steps of x0, nearest first, right before left,
+// each once (two within float noise one spot), the first that lies over
+// the middle nine tenths of its face's usable span, is clear as a step's
+// spot must be, passes no other end of v, leaves its wire no jog shorter
+// than Q2's floor (jogFloor) against the stop next to it, and leaves the
+// channel's lane order releasing no more units from a cycle than it does
+// now (clean); refused counts the spots
+// only that last condition turned down. Between two such ends 2 ×
+// InLaneGap apart the one clear spot lies exactly InLaneGap from both,
+// where a step lands only from a whole number of steps away. ok is false
+// when none is.
+func (r *router) besideSpot(c, e, v, which, i int, x0 float64) (x float64, refused int, ok bool) {
+	var spots []float64
+	for _, cl := range r.claims[c] {
+		if cl.edge == e || cl.node == v {
+			continue
+		}
+		for _, dir := range [2]float64{1, -1} {
+			at := cl.x + dir*r.o.InLaneGap
+			for math.Abs(at-cl.x) < r.o.InLaneGap {
+				at = math.Nextafter(at, at+dir)
+			}
+			if d := math.Abs(at - x0); d > noise && d <= 4*r.o.InLaneGap+noise {
+				spots = append(spots, at)
+			}
+		}
+	}
+	slices.SortStableFunc(spots, func(a, b float64) int {
+		if da, db := math.Abs(a-x0), math.Abs(b-x0); math.Abs(da-db) > noise {
+			return cmp.Compare(da, db)
+		}
+		return cmp.Compare(b, a) // right before left
+	})
+	// Two ends 2 × InLaneGap apart give the spot between them twice.
+	spots = slices.CompactFunc(spots, func(a, b float64) bool { return math.Abs(a-b) <= noise })
+	next := r.wires[e].stops[1]
+	if which == ports.Tail {
+		next = r.wires[e].stops[i-1]
+	}
+	for _, at := range spots {
+		if !r.onSpan(v, which, at) || !r.clear(c, at, e, v, r.o.InLaneGap/2) || r.passes(c, e, v, x0, at) {
+			continue
+		}
+		if d := math.Abs(next - at); d > noise && d < r.jogFloor() {
+			continue
+		}
+		if r.clean(swapMove{e: e, s: i, step: 1, run: 1, x: at}) {
+			return at, refused, true
+		}
+		refused++
+	}
+	return 0, refused, false
+}
+
 // passes reports whether a port of edge e on node v that moves from x0 to
 // x in channel c passes another end of v there, or lands on one (S8,
 // Stops).
@@ -154,7 +241,8 @@ func (r *router) orderFace(c, v, which int) int {
 
 // clear reports whether no other edge holds an x in channel c within
 // InLaneGap of x at a port or side column of a node other than v or at a
-// dummy column, or within rake at another end on v.
+// dummy column, or within rake at another end on v; the trunk of the
+// pinned in-vertex e ends on holds nothing (trunkClaim).
 func (r *router) clear(c int, x float64, e, v int, rake float64) bool {
 	for _, cl := range r.claims[c] {
 		if cl.edge == e {
@@ -164,7 +252,7 @@ func (r *router) clear(c int, x float64, e, v int, rake float64) bool {
 		if cl.node == v {
 			gap = rake
 		}
-		if math.Abs(cl.x-x) < gap {
+		if math.Abs(cl.x-x) < gap && !r.trunkClaim(e, cl, x) {
 			return false
 		}
 	}
@@ -183,17 +271,65 @@ func (r *router) move(c, e, i int, x float64) {
 
 // free reports whether stop i of edge e's wire w may move to x (S8,
 // Stops): no other edge holds an x within InLaneGap of it in the stop's
-// channels, and it keeps InLaneGap from every self-loop leg of its row,
-// which no claim records.
+// channels, the trunk of the pinned in-vertex e ends on aside
+// (trunkClaim), and it keeps InLaneGap from every self-loop leg of its
+// row, which no claim records.
 func (r *router) free(w wire, i int, x float64, e int) bool {
 	for _, c := range w.channels(i) {
 		for _, cl := range r.claims[c] {
-			if cl.edge != e && math.Abs(cl.x-x) < r.o.InLaneGap {
+			if cl.edge != e && math.Abs(cl.x-x) < r.o.InLaneGap && !r.trunkClaim(e, cl, x) {
 				return false
 			}
 		}
 	}
 	return !r.nearLoop(w.start+i, x)
+}
+
+// trunk reports whether x is the trunk of the pinned in-vertex edge e
+// ends on, which edge f's in-port holds at fx (S8, Ports and Stops): f
+// ends on that vertex too, and fx, x and e's in-port, the vertex's x, are
+// one x within float noise. The wires converge on the vertex there, a
+// shared-vertex bundle (C9.1), so what f holds there holds nothing
+// against e: e's port or side column on that x does not give way from it,
+// and e's stops may move onto it, so that e joins the trunk instead of
+// running beside it within the track gap (C9.2) and stepping onto it
+// (Q2).
+func (r *router) trunk(e, f int, fx, x float64) bool {
+	if f == e || !r.pinnedEnd(e, ports.Tail) || !r.pinnedEnd(f, ports.Tail) || r.end(f, ports.Tail) != r.end(e, ports.Tail) {
+		return false
+	}
+	return math.Abs(fx-x) <= noise && math.Abs(r.port[e][ports.Tail]-x) <= noise
+}
+
+// trunkClaim reports whether claim cl is another wire's in-port on the
+// pinned in-vertex edge e ends on, held at x, that vertex's trunk (trunk).
+func (r *router) trunkClaim(e int, cl claim, x float64) bool {
+	return cl.stop == len(r.g.Chains[cl.edge])-1 && r.trunk(e, cl.edge, cl.x, x)
+}
+
+// trunkHeld reports whether, in one of channels, a trunk claim that free
+// and clear skip lies within InLaneGap of x: whether edge e's port or
+// stop at x is free there only by the trunk exception (trunkClaim).
+func (r *router) trunkHeld(channels []int, e int, x float64) bool {
+	for _, c := range channels {
+		for _, cl := range r.claims[c] {
+			if cl.edge != e && math.Abs(cl.x-x) < r.o.InLaneGap && r.trunkClaim(e, cl, x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// trunkJoined logs that edge e joined its trunk at x (S8, Ports and
+// Stops): by its port or its side column staying on it, where it would
+// have given way, by n of its stops moving onto it, where they would have
+// been held off, or by its side rail moving out onto it, n the rail's
+// ends, e the rail's end that converges there (joinTrunk).
+func (r *router) trunkJoined(ctx context.Context, e int, by string, x float64, n int) {
+	layoutdbg.Decision(ctx, "trunk_joined",
+		"phase", "route", "module", "diago", "spec_ref", "S8",
+		"edge", r.g.Level.Edges[e].ID, "by", by, "x", x, "stops", n)
 }
 
 // nearLoop reports whether x lies within InLaneGap of a self-loop leg in

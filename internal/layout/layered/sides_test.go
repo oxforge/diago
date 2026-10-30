@@ -4,12 +4,16 @@ import (
 	"context"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layout/layered/route"
+	"github.com/oxforge/diago/internal/layout/metrics"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
@@ -359,6 +363,117 @@ func TestLayout_ASideColumnKeepsReachWhileAWireStraightens(t *testing.T) {
 	}
 }
 
+// TestLayout_ASideExitJoinsItsTrunkWithoutAStep pins S8's trunk on the
+// finished layout, on screen, in every direction: the in-ports of the
+// wires that end on a pinned node's in-vertex hold the vertex's x for no
+// other wire that ends there too, so a wire that converges on that trunk
+// joins it, with no wire beside it within the track gap (C9.2) and no
+// step onto it under Q2's floor. Each case is a random flowchart, shrunk
+// while it kept its defect without one part of the rule (a search over
+// small decision graphs): diamond n2's side exit to n6 comes down 4 px
+// beside the trunk n4's exit runs into n6 on, and its stops move onto it
+// (Stops); n1's port, over n3's in-vertex, where the exits of n0 and n2
+// converge, keeps its x instead of giving way from it (Ports); and n1's
+// side column, out over n2's in-vertex, where n0's exit converges, stays
+// there (Ports). The controls: each case without a trunk to converge
+// on (n4's exit led on to n9 past n6, which leaves the layout without the
+// micro-jog n3->n9 takes once n4 has no exit at all; n0's and n2's exits
+// dropped; n0's exit to n2 dropped), and the decision probe's seed 129,
+// whose side exit n1->n8 ran 5 px beside n5->n8's into n8 until S7's
+// bottom clause moved it off.
+func TestLayout_ASideExitJoinsItsTrunkWithoutAStep(t *testing.T) {
+	cases := []struct {
+		name           string
+		specs          []string
+		trunk, control []string // the edges the case's wire converges with, which its control replaces with control
+	}{
+		{"a side exit beside a trunk", []string{"n0", "n2:diamond", "n3", "n4:diamond", "n6:diamond", "n7", "n8", "n9",
+			"n0->n4", "n2->n3", "n2->n6", "n3->n9", "n4->n6", "n6->n7", "n6->n8", "n7->n9", "n8->n9"}, []string{"n4->n6"}, []string{"n4->n9"}},
+		{"a port over a trunk", []string{"n0:diamond", "n1", "n2:diamond", "n3:diamond", "n0->n3", "n1->n3", "n2->n3"},
+			[]string{"n0->n3", "n2->n3"}, nil},
+		{"a side column over a trunk", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4",
+			"n0->n1", "n0->n2", "n1->n2", "n1->n3", "n2->n4", "n2->n3", "n3->n4"}, []string{"n0->n2"}, nil},
+	}
+	raw, err := os.ReadFile("testdata/a-side-exit-kept-off-a-trunk.json")
+	require.NoError(t, err)
+	kept, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	check := func(t *testing.T, g model.Graph, dir model.Direction) {
+		t.Helper()
+		g.Direction = dir
+		pg, err := Layout(context.Background(), g, screen(), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+			assert.NotEqual(t, "C9.2", v.Rule, "%s %s: %s", dir, v.Subject, v.Detail)
+		}
+		if m := metrics.Measure(pg, metrics.ScreenOptions(dir, ids(g))); m.Jogs > 0 {
+			for _, e := range pg.Edges {
+				t.Logf("%s %s %v", dir, e.ID, e.Points)
+			}
+			t.Errorf("%s: %d micro-jogs", dir, m.Jogs)
+		}
+	}
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, c := range cases {
+			g := graph(t, nil, c.specs...)
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) { check(t, g, dir) })
+			specs := slices.DeleteFunc(slices.Clone(c.specs), func(s string) bool { return slices.Contains(c.trunk, s) })
+			g = graph(t, nil, append(specs, c.control...)...)
+			t.Run(c.name+" without a trunk/"+dir.String(), func(t *testing.T) { check(t, g, dir) })
+		}
+		t.Run("the probe's seed 129/"+dir.String(), func(t *testing.T) { check(t, *kept, dir) })
+	}
+}
+
+// TestLayout_TrunkJoinsAndGiveWaysAreLogged pins S8's route records of
+// the trunk and the side columns' give-way: trunk_joined names the wire
+// that joins a trunk and how, by its stops moving onto it, by its port or
+// by its side column staying on it (the three cases of
+// TestLayout_ASideExitJoinsItsTrunkWithoutAStep, DOWN); column_gave_way
+// names a side column that gives way, whether it found a spot or not
+// (testdata/back-edge-within-a-cell.json, where n1->n3#0 finds one and
+// n1->n3#1 none in the first pass).
+func TestLayout_TrunkJoinsAndGiveWaysAreLogged(t *testing.T) {
+	records := func(t *testing.T, g model.Graph) []map[string]any {
+		t.Helper()
+		ctx, buf := layoutdbgtest.Capture()
+		_, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		return layoutdbgtest.Records(t, buf)
+	}
+	has := func(recs []map[string]any, want map[string]any) bool {
+		return slices.ContainsFunc(recs, func(r map[string]any) bool {
+			for k, v := range want {
+				if r[k] != v {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	for _, c := range []struct {
+		specs    []string
+		edge, by string
+	}{
+		{[]string{"n0", "n2:diamond", "n3", "n4:diamond", "n6:diamond", "n7", "n8", "n9",
+			"n0->n4", "n2->n3", "n2->n6", "n3->n9", "n4->n6", "n6->n7", "n6->n8", "n7->n9", "n8->n9"}, "n2->n6#0", "stops"},
+		{[]string{"n0:diamond", "n1", "n2:diamond", "n3:diamond", "n0->n3", "n1->n3", "n2->n3"}, "n1->n3#0", "port"},
+		{[]string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4",
+			"n0->n1", "n0->n2", "n1->n2", "n1->n3", "n2->n4", "n2->n3", "n3->n4"}, "n1->n2#0", "column"},
+	} {
+		recs := records(t, graph(t, nil, c.specs...))
+		assert.True(t, has(recs, map[string]any{"decision": "trunk_joined", "phase": "route", "spec_ref": "S8", "edge": c.edge, "by": c.by}),
+			"%s joins its trunk by its %s", c.edge, c.by)
+	}
+	raw, err := os.ReadFile("testdata/back-edge-within-a-cell.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	recs := records(t, *g)
+	assert.True(t, has(recs, map[string]any{"decision": "column_gave_way", "phase": "route", "spec_ref": "S8", "edge": "n1->n3#0", "found": true}))
+	assert.True(t, has(recs, map[string]any{"decision": "column_gave_way", "phase": "route", "spec_ref": "S8", "edge": "n1->n3#1", "found": false}))
+}
+
 // cascadeOfDecisions is testdata/a-cascade-of-decisions.json's graph, its
 // ids for labels.
 var cascadeOfDecisions = []string{
@@ -630,6 +745,99 @@ func TestLayout_AFartherExitSharesALeavingEndsSide(t *testing.T) {
 	}
 }
 
+// TestLayout_ACycleReleaseOnScreenCrossesOnceLess pins S8's lanes on a
+// screen layout, in every direction (the random probe's pinned seed 390,
+// shrunk): pinned n5's exits into G1 and n3's into G0 meet in a cycle of
+// side-by-side constraints in the channel between the groups. Released,
+// the first pick, n3->n7, runs beside another wire and the wires cross
+// twice; released instead, n2->n5 runs beside n5->n3, the one pair the
+// cycle still leaves side by side, and the wires cross once. In text the
+// cycle does not form, and the layout meets the whole contract.
+func TestLayout_ACycleReleaseOnScreenCrossesOnceLess(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		g := graph(t, nil, "n0:circle", "n2:circle", "n3:circle", "n4:diamond", "n5:parallelogram", "n7:circle",
+			"n3->n7", "n2->n5", "n5->n3", "n5->n4")
+		g = grouped(g, model.Group{ID: "g0", Label: "G0", Contains: []string{"n0", "n5", "n7"}},
+			model.Group{ID: "g1", Label: "G1", Contains: []string{"n2", "n3"}})
+		g.Direction = dir
+		t.Run("screen/"+dir.String(), func(t *testing.T) {
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, g, screen(), nil)
+			require.NoError(t, err)
+			var got []string
+			for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+				got = append(got, v.Rule+" "+v.Subject+": "+v.Detail)
+			}
+			assert.Equal(t, []string{"C9.2 n2->n5#0: segment 1 is 4.00 px from segment 2 of edge n5->n3#0, under the 8 px track gap"}, got,
+				"only the pair the cycle leaves")
+			var routes [][]model.Point
+			for _, e := range pg.Edges {
+				routes = append(routes, e.Points)
+			}
+			crossings := 0
+			for _, cs := range route.Crossings(routes, 5) {
+				crossings += len(cs)
+			}
+			assert.Equal(t, 1, crossings, "the first pick's order crossed twice")
+			var released []any
+			for _, r := range layoutdbgtest.Records(t, buf) {
+				if r["decision"] == "lane_cycle_released" {
+					released = append(released, []any{r["released"], r["instead_of"]})
+				}
+			}
+			assert.Equal(t, []any{[]any{[]any{"n2->n5#0"}, []any{"n3->n7#0"}}}, released, "n2->n5 released instead of n3->n7")
+		})
+		t.Run("text/"+dir.String(), func(t *testing.T) {
+			layText(t, g)
+		})
+	}
+}
+
+// TestLayout_ACycleReleaseKeepsTheContractsCount pins S8's lanes on the
+// finished layout, on screen, in every direction: a cycle's release takes
+// another unit of its tier only where the contract counts no more pairs of
+// verticals on one track or under the track gap, wire by wire. The cases
+// are random grouped graphs of many wires converging on diamonds and
+// circles, minimal for their defect: a cycle whose other unit, a rail of
+// two wires into n9, would cross fewer runs but run n0->n1#0's column
+// 2.40 px beside the rail's column, a pair for each wire (DOWN and UP);
+// and one whose other unit would cross fewer runs but run n7->n10#0's
+// column 4.47 px beside n10->n12#0's, where the first pick's pair lies
+// within the contract's tolerance of the track gap (RIGHT and LEFT). With
+// the first picks, no two edges run on one track or under the track gap
+// (C9).
+func TestLayout_ACycleReleaseKeepsTheContractsCount(t *testing.T) {
+	cases := []struct {
+		name   string
+		specs  []string
+		groups []model.Group
+	}{
+		{"a rail beside a column", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3:circle", "n4:circle", "n6:diamond", "n8", "n9:circle", "n10:diamond",
+			"n0->n10", "n0->n1", "n1->n4", "n1->n8", "n2->n9", "n6->n9", "n1->n2", "n1->n2", "n1->n3", "n9->n10", "n9->n10"},
+			[]model.Group{{ID: "g0", Label: "G0", Contains: []string{"n1", "n9"}}, {ID: "g1", Label: "G1", Contains: []string{"n2", "n6", "n10"}}}},
+		{"a pair under the track gap", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3", "n4:diamond", "n5:diamond", "n6:diamond", "n7:circle",
+			"n8", "n9:diamond", "n10:diamond", "n11", "n12:circle",
+			"n1->n5", "n1->n12", "n2->n3", "n2->n3", "n3->n7", "n3->n5", "n4->n11", "n4->n12", "n5->n6", "n5->n7", "n6->n7", "n6->n12",
+			"n7->n10", "n8->n9", "n8->n10", "n10->n11", "n10->n12", "n11->n12", "n0->n1", "n0->n2", "n2->n4", "n3->n4", "n7->n9", "n9->n10", "n6->n12"},
+			[]model.Group{{ID: "g0", Label: "G0", Contains: []string{"n1", "n5", "n9"}}, {ID: "g1", Label: "G1", Contains: []string{"n2", "n6", "n10"}}}},
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				g := grouped(graph(t, nil, c.specs...), c.groups...)
+				g.Direction = dir
+				pg, err := Layout(context.Background(), g, screen(), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+					if strings.HasPrefix(v.Rule, "C9") {
+						t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestLayout_TwoCyclesKeepTheirVerticalsApart pins S8's ports end to end:
 // diamond n0 forms a two-cycle one hop apart with each of diamonds n1 and
 // n2 (the random probe's seed 145). The back edges' side columns land
@@ -831,5 +1039,272 @@ func TestLayout_ATextFaceLinkMovesNothingUnderOneCell(t *testing.T) {
 			require.Len(t, linked, 1)
 			assert.Equal(t, true, linked[0]["moved"], "a residual over a cell moves the dummy")
 		})
+	}
+}
+
+// TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap pins S8's trunk on
+// the finished layout, on screen, in every direction: a wire that reaches
+// a pinned node's in-vertex by a jog of a few px never comes down beside
+// the trunk the other wires into the vertex feed, within the track gap
+// (C9.2). A side rail that lands beside the trunk moves out onto it as one
+// (Ports), its wires into the vertex straight on it, an end of it that
+// goes elsewhere leaving it a lane above the converging jogs (Lanes),
+// unless that end and a converging wire would swap columns there; a jog
+// whose column may not move onto the trunk keeps off the vertex's rail
+// and joins the trunk a lane above it (Lanes). The first four cases are
+// random small graphs, minimal for their defect (no node or edge could go
+// without losing it): diamond n0's side exit into circle n2 leaves group
+// g0 on an anchored port 4 px beside n2's in-vertex, where n3's exit
+// converges (DOWN and UP); diamond n1's side column into circle n0, which
+// diamond n3's facing column holds back, lands 4 px beside n0's
+// in-vertex, where n1's other exit and n3's converge (every direction);
+// diamond n3's two pairs of edges into n1 and n2 leave two side rails 2.68
+// and 13.32 px inside the in-vertices (RIGHT and LEFT); and diamond n5's
+// side rail, two ends into circle n2 and two into rect n0, lands 4.84 px
+// inside n2's in-vertex, where n4's exit converges (RIGHT and LEFT). The
+// fifth is a graph of many wires converging on diamonds and circles,
+// minimal for its defect too: under RIGHT and LEFT diamond n0's side rail
+// lands 4.05 px inside circle n5's in-vertex, and its end n0->n3#0 would
+// leave n5's trunk for circle n3's in-vertex, within InLaneGap of the side
+// column n2->n5#0 enters the channel on, converging on n5 too: the two
+// would swap columns (C9.1, had the rail joined the trunk), so the rail
+// stays and n0->n5#0's near jog keeps off n5's rail. Each
+// logs, where it had its defect, the rail that parts or the converging
+// end of the rail that joins its trunk. The controls, in every direction:
+// the first two cases without the exit their near jog converges with.
+func TestLayout_AJogIntoAPinnedInVertexKeepsTheTrackGap(t *testing.T) {
+	cases := []struct {
+		name    string
+		specs   []string
+		group   []string          // g0's nodes, if any
+		control string            // the edge the control drops
+		record  map[string]any    // the record the case logs where it had its defect, by the fields it names
+		dirs    []model.Direction // where it had its defect
+	}{
+		{"an anchored port beside a trunk", []string{"n0:diamond", "n1:diamond", "n2:circle", "n3:circle",
+			"n2->n1", "n0->n2", "n3->n2", "n0->n1", "n3->n1"}, []string{"n0", "n3"}, "n3->n2",
+			map[string]any{"decision": "rail_parted", "node": "n2", "near": []any{"n0->n2#0"}}, []model.Direction{model.Down, model.Up}},
+		{"a held column beside a trunk", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n0->n3", "n3->n0", "n1->n0", "n1->n0", "n2->n3", "n2->n1"}, nil, "n3->n0",
+			map[string]any{"decision": "rail_parted", "node": "n0", "near": []any{"n1->n0#0"}}, []model.Direction{model.Down, model.Up, model.Right, model.Left}},
+		{"side rails beside two trunks", []string{"n0:circle", "n1:diamond", "n2:circle", "n3:diamond",
+			"n3->n2", "n3->n1", "n3->n1", "n3->n2"}, nil, "",
+			map[string]any{"decision": "trunk_joined", "by": "rail", "edge": "n3->n1#0"}, []model.Direction{model.Right, model.Left}},
+		{"a side rail with an end elsewhere", []string{"n0", "n1:parallelogram", "n2:circle", "n3:circle", "n4:diamond", "n5:diamond", "n6:circle",
+			"n1->n3", "n5->n0", "n5->n2", "n5->n0", "n3->n2", "n4->n2", "n5->n6", "n0->n1", "n5->n2", "n5->n3", "n0->n1", "n2->n1"}, nil, "",
+			map[string]any{"decision": "trunk_joined", "by": "rail", "edge": "n5->n2#0"}, []model.Direction{model.Right, model.Left}},
+		{"a side rail whose end would swap columns on a trunk", []string{"n0:diamond", "n1:diamond", "n2:diamond", "n3:circle", "n4", "n5:circle",
+			"n6", "n7", "n8:diamond", "n9", "n10", "n11:diamond", "n0->n6", "n0->n11", "n1->n2", "n1->n4", "n2->n10", "n2->n10", "n3->n8",
+			"n4->n5", "n4->n5", "n5->n8", "n5->n7", "n6->n9", "n7->n8", "n7->n9", "n8->n10", "n8->n9", "n9->n10", "n10->n11", "n10->n11",
+			"n1->n3", "n2->n3", "n0->n3", "n0->n5", "n2->n5", "n3->n8", "n6->n8"}, nil, "",
+			map[string]any{"decision": "rail_parted", "node": "n5", "near": []any{"n0->n5#0"}}, []model.Direction{model.Right, model.Left}},
+	}
+	has := func(recs []map[string]any, want map[string]any) bool {
+		return slices.ContainsFunc(recs, func(r map[string]any) bool {
+			for k, v := range want {
+				if !reflect.DeepEqual(r[k], v) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	lay := func(t *testing.T, specs, group []string, dir model.Direction) []map[string]any {
+		t.Helper()
+		g := graph(t, nil, specs...)
+		if group != nil {
+			g.Groups = []model.Group{{ID: "g0", Label: "G0", Contains: group}}
+		}
+		g.Direction = dir
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+			t.Errorf("%s %s %s: %s", dir, v.Rule, v.Subject, v.Detail)
+		}
+		return layoutdbgtest.Records(t, buf)
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				recs := lay(t, c.specs, c.group, dir)
+				if !slices.Contains(c.dirs, dir) {
+					return
+				}
+				assert.True(t, has(recs, c.record), "%s: the case logs %v", dir, c.record)
+			})
+			if c.control == "" {
+				continue
+			}
+			t.Run(c.name+" without "+c.control+"/"+dir.String(), func(t *testing.T) {
+				specs := slices.Clone(c.specs)
+				specs = slices.Delete(specs, slices.Index(specs, c.control), slices.Index(specs, c.control)+1)
+				lay(t, specs, c.group, dir)
+			})
+		}
+	}
+}
+
+// TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap pins S8's lanes
+// on the finished layout, on screen, in every direction: two jogs of one
+// channel that nearly swap columns, each reaching its lane within
+// InLaneGap of the column the other leaves its lane on, would run two
+// verticals side by side in either lane order (C9.2), so one of their
+// stops moves to InLaneGap from the stop it faces, on its own side of it,
+// and the lane order keeps them apart. The cases are random small graphs,
+// minimal for their defect (no node or edge could go without losing it):
+// group g0's anchored ports feed diamond n1, one 2.73 px inside the side
+// column back edge n1->n0#0 leaves n1 on, which takes the port 5.19 px
+// beside n1's in-vertex, and n3->n4#0's port 16 px out holds the column's
+// give-way off every spot its steps reach, so the column moves out to
+// exactly InLaneGap from both ports (RIGHT and LEFT, the probe's seed 79
+// remade small); two parallel wires from circle n3 to diamond n2 (RIGHT
+// and LEFT); diamond n4's exit into circle n5 in group g0, beside
+// n0->n4#0's run into n4 (every direction); and src's fan into n4 and the
+// two groups' copies of it, src->n4_c1#0 nearly swapping with
+// n0->n4_c0#0, src's wire moving off under DOWN and UP and n0's under
+// RIGHT and LEFT (every direction, the probe's congruent seed 205 remade
+// small, a congruent fan's near swap). Each logs, where it had its defect,
+// the near swap and the edge whose stop moved. The control, in
+// every direction: the first case without n3->n4, whose column gives way
+// by a step.
+func TestLayout_TwoWiresThatNearlySwapColumnsKeepTheTrackGap(t *testing.T) {
+	g0 := func(nodes ...string) []model.Group { return []model.Group{{ID: "g0", Label: "G0", Contains: nodes}} }
+	fan := []string{"n0:cylinder", "n1:parallelogram", "n3:cylinder", "n4", "n5:parallelogram", "src", "n2_c0:diamond", "n4_c0", "n4_c1",
+		"n1->n0", "n3->n0", "n5->n3", "n1->n3", "n0->n3", "n4->n5", "n0->n4", "src->n4",
+		"n5->n4_c0", "n4_c0->n3", "n4_c0->n5", "n0->n4_c0", "src->n4_c0",
+		"n5->n4_c1", "n4_c1->n3", "n4_c1->n5", "n0->n4_c1", "src->n4_c1"}
+	fanGroups := []model.Group{{ID: "g0_c0", Label: "G0", Contains: []string{"n2_c0", "n4_c0"}}, {ID: "g0_c1", Label: "G0", Contains: []string{"n4_c1"}}}
+	cases := []struct {
+		name    string
+		specs   []string
+		groups  []model.Group     // the groups, if any
+		moved   string            // the edge whose stop moves where the case had its defect
+		dirs    []model.Direction // where it had its defect
+		control string            // the edge the control drops
+	}{
+		{"a side column beside a group's ports", []string{"n0:circle", "n1:diamond", "n3:parallelogram", "n4:circle",
+			"n0->n3", "n3->n1", "n3->n4", "n1->n0"}, g0("n0", "n3"), "n1->n0#0", []model.Direction{model.Right, model.Left}, "n3->n4"},
+		{"two parallel wires", []string{"n0:cylinder", "n2:diamond", "n3:circle",
+			"n3->n2", "n2->n3", "n2->n0", "n3->n2", "n2->n3"}, nil, "n3->n2#0", []model.Direction{model.Right, model.Left}, ""},
+		{"an exit beside a run into its node", []string{"n0:parallelogram", "n3", "n4:diamond", "n5:circle",
+			"n5->n0", "n4->n5", "n0->n3", "n0->n3", "n0->n4"}, g0("n0", "n5"), "n4->n5#0",
+			[]model.Direction{model.Down, model.Up, model.Right, model.Left}, ""},
+		{"a fan into a group's copies", fan, fanGroups, "src->n4_c1#0", []model.Direction{model.Down, model.Up}, ""},
+		{"a fan into a group's copies, across", fan, fanGroups, "n0->n4_c0#0", []model.Direction{model.Right, model.Left}, ""},
+	}
+	lay := func(t *testing.T, specs []string, groups []model.Group, dir model.Direction) []map[string]any {
+		t.Helper()
+		g := graph(t, nil, specs...)
+		g.Groups = groups
+		g.Direction = dir
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+			t.Errorf("%s %s %s: %s", dir, v.Rule, v.Subject, v.Detail)
+		}
+		return layoutdbgtest.Records(t, buf)
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				recs := lay(t, c.specs, c.groups, dir)
+				if !slices.Contains(c.dirs, dir) {
+					return
+				}
+				assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+					return r["decision"] == "columns_swapped" && r["near"] == true && r["moved"] == c.moved
+				}), "%s: a near swap moves %s", dir, c.moved)
+			})
+			if c.control == "" {
+				continue
+			}
+			t.Run(c.name+" without "+c.control+"/"+dir.String(), func(t *testing.T) {
+				specs := slices.Clone(c.specs)
+				specs = slices.Delete(specs, slices.Index(specs, c.control), slices.Index(specs, c.control)+1)
+				lay(t, specs, c.groups, dir)
+			})
+		}
+	}
+}
+
+// TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear pins
+// S8's ports on the finished layout, on screen, in every direction: a port that
+// lands within InLaneGap of other ports and finds no clear spot among its steps
+// takes the nearest spot exactly InLaneGap beside them, where it passes no
+// other end of its node, leaves its wire no jog under Q2's floor and the
+// channel's lane order releases no more units from a cycle than it does now.
+// The cases are random small graphs, minimal for their defect: group g1's
+// terminals 16 apart feed cylinder n0, whose in-ports n7->n0#0 and n7->n0#1
+// land 6.7 and 2.6 px beside the terminal of back edge n0->n5#0, whose side
+// column, Reach out and hemmed by a terminal 5.6 px off, cannot give way; their
+// steps all land beside another terminal, the two take the spots between them
+// and the side column keeps the track gap (RIGHT and LEFT, the probe's
+// congruent seed 388 remade small); and rects n0 and n1 feeding diamonds, where
+// n1->n2#1's port keeps off the spot beside n2's trunk, which would leave it a
+// jog under Q2's floor into the trunk and part it from the rail there, so that
+// the lane order would run n0->n2#0 across n0->n4#0 twice, and n1->n5#0's port
+// takes its spot beside (RIGHT and LEFT). Each logs, where it had its defect, a
+// port taking a spot beside.
+func TestLayout_APortNoStepClearsTakesTheSpotExactlyBesideTheEndsItMustClear(t *testing.T) {
+	cases := []struct {
+		name   string
+		specs  []string
+		groups []model.Group
+		beside []string          // the edges whose port takes a spot beside, where the case had its defect
+		stays  []string          // the edges whose port finds no spot there and stays
+		apart  [2]string         // two edges that must not cross there, if any
+		dirs   []model.Direction // where it had its defect
+	}{
+		{"terminals feeding a cylinder", []string{"n0:cylinder", "n1:hexagon", "n2:hexagon", "n5:cylinder", "n6:rounded", "n7:hexagon", "n8:cylinder",
+			"n7->n2", "n6->n0", "n1->n5", "n7->n0", "n7->n0", "n0->n5", "n1->n8", "n0->n8"},
+			[]model.Group{{ID: "g0", Label: "G0", Contains: []string{"n2", "n5", "n6"}}, {ID: "g1", Label: "G1", Contains: []string{"n0", "n1"}}},
+			[]string{"n7->n0#0", "n7->n0#1"}, nil, [2]string{}, []model.Direction{model.Right, model.Left}},
+		{"rects feeding diamonds", []string{"n0", "n1", "n2:diamond", "n3:diamond", "n4:diamond", "n5:diamond",
+			"n0->n3", "n1->n3", "n0->n2", "n1->n2", "n1->n2", "n1->n4", "n1->n4", "n0->n4", "n0->n5", "n1->n5"},
+			nil, []string{"n1->n5#0"}, []string{"n1->n2#1"}, [2]string{"n0->n2#0", "n0->n4#0"}, []model.Direction{model.Right, model.Left}},
+	}
+	for _, c := range cases {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"/"+dir.String(), func(t *testing.T) {
+				g := graph(t, nil, c.specs...)
+				g.Groups = c.groups
+				g.Direction = dir
+				ctx, buf := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, g, screen(), nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+					t.Errorf("%s %s %s: %s", dir, v.Rule, v.Subject, v.Detail)
+				}
+				if !slices.Contains(c.dirs, dir) {
+					return
+				}
+				recs := layoutdbgtest.Records(t, buf)
+				for _, e := range c.beside {
+					assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+						return r["decision"] == "port_gave_way" && r["edge"] == e && r["beside"] == true
+					}), "%s: %s's port takes a spot beside", dir, e)
+				}
+				for _, e := range c.stays {
+					assert.True(t, slices.ContainsFunc(recs, func(r map[string]any) bool {
+						return r["decision"] == "port_gave_way" && r["edge"] == e && r["found"] == false
+					}), "%s: %s's port finds no spot and stays", dir, e)
+				}
+				if c.apart[0] == "" {
+					return
+				}
+				var routes [][]model.Point
+				for _, id := range c.apart {
+					for _, e := range pg.Edges {
+						if e.ID == id {
+							routes = append(routes, e.Points)
+						}
+					}
+				}
+				require.Len(t, routes, 2)
+				assert.Empty(t, route.Crossings(routes, 0)[1], "%s: %s and %s do not cross", dir, c.apart[0], c.apart[1])
+			})
+		}
 	}
 }
