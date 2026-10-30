@@ -618,3 +618,19 @@ func TestRoute_ARailKeepsOffATrunkItsEndWouldSwapOn(t *testing.T) {
 	}
 }
 
+// TestRoute_AOneHopBackEdgesEndsTakeASideBothMayTake pins S8's side for a
+// one-hop back edge's ends on screen: b, right of a, sends b->a back, and
+// a's end attaches first, aiming over b's center, right of its own. Where
+// b's right face holds b's self-loop, b's end may not follow it there and
+// may take the left, so both ends take the left side and the wire runs out
+// of b's left side, along and into a's left side. The control: without
+// the loop, both take the right, where b's center lies.
+func TestRoute_AOneHopBackEdgesEndsTakeASideBothMayTake(t *testing.T) {
+	xs := map[string]float64{"a": 100, "b": 160}
+	g := graph(t, nil, "a->b", "b->a", "b->b")
+	res, route := twice(t, g, screen, xs)
+	assert.Equal(t, [2]ports.Vertex{ports.Left, ports.Left}, res.Side[1], "both ends on the left")
+	assertRoute(t, pts(120, 108, 40, 108, 40, 20, 60, 20), route("b->a#0"))
+	res, _ = twice(t, graph(t, nil, "a->b", "b->a"), screen, xs)
+	assert.Equal(t, [2]ports.Vertex{ports.Right, ports.Right}, res.Side[1], "without the loop, both on the right")
+}
