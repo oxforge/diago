@@ -508,6 +508,50 @@ func TestLayout_DeterministicCycleRelease(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicOwnFallback is C1 for S10's fallback by
+// ownership, where no spot of a ladder is clear: three parallel labelled
+// edges and two more under DOWN, one of whose labels takes the first of
+// the least overlap among the spots it reads as its own and another,
+// with none, the first of the least overlap of all; and a labelled K5 in
+// text under UP, whose two fallbacks take spots of their own wires. Each
+// is laid out 50 times.
+func TestLayout_DeterministicOwnFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		specs []string
+		dir   model.Direction
+		text  bool
+		owns  []bool // the own values the fixture's label_unresolved records must hold
+	}{
+		{"labels in one spot", []string{"a->b", "a->b", "a->b", "b->c", "a->c"}, model.Down, false, []bool{true, false}},
+		{"a K5 in text", []string{"a->b", "a->c", "a->d", "a->e", "b->c", "b->d", "b->e", "c->d", "c->e", "d->e"}, model.Up, true, []bool{true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := graph(t, nil, tc.specs...)
+			g.Direction = tc.dir
+			for i := range g.Edges {
+				g.Edges[i].Label = "label"
+			}
+			cfg := screen()
+			if tc.text {
+				cfg = TextConfig(tc.dir)
+			}
+			ctx, buf := layoutdbgtest.Capture()
+			_, err := Layout(ctx, g, cfg, nil)
+			require.NoError(t, err)
+			for _, own := range tc.owns {
+				require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
+					return r["decision"] == "label_unresolved" && r["own"] == own
+				}), "the fixture must fall back with own %v", own)
+			}
+			first := runLayout(t, g, cfg)
+			for range 49 {
+				require.Equal(t, first, runLayout(t, g, cfg))
+			}
+		})
+	}
+}
+
 // TestLayout_DeterministicRefusals is C1 for S8's ports and lanes where a
 // move is refused for the lane cycle it would release and the next is
 // tried: the probe's congruent seed 52 under RIGHT, remade small, a group

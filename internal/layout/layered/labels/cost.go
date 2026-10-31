@@ -12,13 +12,15 @@ import (
 // label keeps along its row (slack), since they must clear each other
 // too. A box's cost stops adding terms once the sum reaches bound, where
 // the spot cannot win (cost), unless the placer is exact (scoring).
-func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound float64) float64 {
+// Without mis no box's misreading counts (misread): the spot's whole
+// overlap when every box reads as its own (ownAt).
+func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound float64, mis bool) float64 {
 	if p.exact {
 		bound = math.Inf(1)
 	}
 	c := 0.0
 	for j, k := range all {
-		c += p.cost(p.boxAt(s, e, k, size), size(p.edges[k]).Lines, k, c, bound)
+		c += p.cost(p.boxAt(s, e, k, size), size(p.edges[k]).Lines, k, c, bound, mis)
 		for _, l := range all[j+1:] {
 			c += area(p.slack(p.boxAt(s, e, k, size)), p.boxAt(s, e, l, size))
 		}
@@ -26,18 +28,32 @@ func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound 
 	return c
 }
 
+// ownAt reports whether every box of the edges all placed at spot s
+// (boxAt) reads as its own edge's: no other edge's wire lies nearer to it
+// than its own, beyond the slack (misread), so that none of the spot's
+// overlap is a misreading (S10).
+func (p *placer) ownAt(s spot, e int, all []int, size func(Edge) Size) bool {
+	for _, k := range all {
+		if p.misreads(p.boxAt(s, e, k, size), size(p.edges[k]).Lines, k) {
+			return false
+		}
+	}
+	return true
+}
+
 // cost is how much spot s of edge e overlaps, its lines as wide as lines
 // in the text profile (Size): the area it shares with node
 // boxes, envelopes, the box a self-loop encloses with a loop nested inside
 // it (hollows), placed labels and its own wire grown by the gap, plus
-// the length of other edges' wires inside it, plus how much nearer than
-// its own wire another edge's lies to it, beyond the slack. Zero is clear.
+// the length of other edges' wires inside it, plus, with mis, how much
+// nearer than its own wire another edge's lies to it, beyond the slack
+// (misread). Zero, with mis, is clear.
 // Every term is non-negative, so once base, what the spot has cost so far,
 // plus the terms summed here reaches bound, the least cost found, the spot
 // cannot win: cost returns what it has summed, and the rest is skipped. It
 // visits only the boxes near s (grid), and adds the terms in the order of
 // the full scan, which leaves every sum as that scan gives it.
-func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64) float64 {
+func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64, mis bool) float64 {
 	c := 0.0
 	for _, i := range p.nodeGrid.nearBox(s) {
 		c += area(s, p.nodes[i])
@@ -74,6 +90,9 @@ func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64) float
 		if base+c >= bound {
 			return c
 		}
+	}
+	if !mis {
+		return c
 	}
 	return c + p.misread(s, lines, e)
 }
@@ -141,9 +160,21 @@ func (p *placer) border(s Rect) float64 {
 // s, and that grown by a negative slack (grid), and skips one farther
 // along an axis than the nearest found, unless the placer is exact
 // (scoring).
-func (p *placer) misread(s Rect, lines []float64, e int) float64 {
+func (p *placer) misread(s Rect, lines []float64, e int) float64 { return p.nearer(s, lines, e, false) }
+
+// misreads reports whether misread is above zero for box s of edge e: a
+// reader takes s for another edge's (ownAt).
+func (p *placer) misreads(s Rect, lines []float64, e int) bool {
+	return p.nearer(s, lines, e, true) > 0
+}
+
+// nearer is misread; with stop it stops at the first segment of another
+// edge that lies nearer to s than e's own wire, beyond the slack, and
+// returns how much nearer that one lies, above zero exactly when misread
+// is.
+func (p *placer) nearer(s Rect, lines []float64, e int, stop bool) float64 {
 	if p.o.Text {
-		return p.misreadCells(s, lines, e)
+		return p.misreadCells(s, lines, e, stop)
 	}
 	lo, hi := p.first[e], p.first[e+1]
 	own, other := math.Inf(1), math.Inf(1)
@@ -159,6 +190,9 @@ func (p *placer) misread(s Rect, lines []float64, e int) float64 {
 		g := p.segs[i]
 		if dx, dy := max(s.X-(g.X+g.W), g.X-(s.X+s.W)), max(s.Y-(g.Y+g.H), g.Y-(s.Y+s.H)); p.exact || (dx < other && dy < other) {
 			other = min(other, apart(s, g))
+			if stop && own-other-p.o.OwnSlack > noise {
+				break
+			}
 		}
 	}
 	if x := own - other - p.o.OwnSlack; x > noise {

@@ -101,8 +101,8 @@ func (p *placer) cellGap(a, b Rect) float64 {
 // within the own wire's distance of the box along each axis, and that
 // grown by a negative slack (grid): a gap is at least its blank columns
 // and twice its blank rows, so every segment nearer than the own wire is
-// among them.
-func (p *placer) misreadCells(s Rect, lines []float64, e int) float64 {
+// among them. With stop it stops as nearer does.
+func (p *placer) misreadCells(s Rect, lines []float64, e int, stop bool) float64 {
 	cells := p.lineCells(s, lines)
 	gap := func(d Rect) float64 {
 		g := math.Inf(1)
@@ -120,6 +120,9 @@ func (p *placer) misreadCells(s Rect, lines []float64, e int) float64 {
 	for _, i := range p.drawnGrid.touching(s.X-r, s.Y-r, s.X+s.W+r, s.Y+s.H+r) {
 		if i < lo || i >= hi {
 			other = min(other, gap(p.drawn[i]))
+			if stop && own-other-p.o.OwnSlack > noise {
+				break
+			}
 		}
 	}
 	if x := own - other - p.o.OwnSlack; x > noise {

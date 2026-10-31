@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -332,6 +333,112 @@ func TestPlace_ALabelNearerOtherWiresEverywhereFallsBack(t *testing.T) {
 	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}}, wire(78), wire(2))
 	assert.Equal(t, &Rect{46, 65, 30, 10}, got[0].Label)
 	assert.True(t, got[0].LabelUnresolved)
+}
+
+// TestPlace_AnUnresolvedLabelTakesASpotOfItsOwnWire pins S10's fallback
+// order: where no spot of the ladder is clear, the label takes the spot
+// with the least overlap among those no other edge's wire lies nearer to
+// than its own, beyond the slack, and only when there is none the spot
+// with the least overlap overall, marked unresolved either way, its
+// label_unresolved record saying which (own). On screen walls take every
+// spot beside the run but the two beside its middle, right, x, and left,
+// y: f's wire down x = 78 lies 2 from x, 4 nearer than the label's own
+// wire, and a node takes 5 of y. So x has the least overlap, 4, all of it
+// a misreading, and y, read as its own, 5.
+func TestPlace_AnUnresolvedLabelTakesASpotOfItsOwnWire(t *testing.T) {
+	x, y := Rect{46, 65, 30, 10}, Rect{4, 65, 30, 10}
+	// walls is every node of the case, for edges whose runs lie dxs right
+	// of the first's: above and below the middles' row and on it between
+	// the spots, and in each y the node
+	walls := func(dxs ...float64) []Rect {
+		last := dxs[len(dxs)-1]
+		nodes := []Rect{{-100, -100, last + 600, 165}, {-100, 75, last + 600, 175}, {-100, 65, 104, 10}}
+		for i, dx := range dxs {
+			end := last + 500
+			if i+1 < len(dxs) {
+				end = dxs[i+1] + 4
+			}
+			nodes = append(nodes, Rect{76 + dx, 65, end - 76 - dx, 10}, Rect{4 + dx, 65, 1, 5})
+		}
+		return nodes
+	}
+	wire := func(id string, x float64) Edge {
+		return Edge{ID: id, Points: []model.Point{{X: x, Y: 0}, {X: x, Y: 140}}}
+	}
+	e := Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}}
+	own := func(t *testing.T, records []map[string]any) any {
+		t.Helper()
+		for _, r := range records {
+			if r["decision"] == "label_unresolved" && r["edge"] == "e" {
+				return r["own"]
+			}
+		}
+		t.Fatal("no label_unresolved record for e")
+		return nil
+	}
+
+	t.Run("the own spot wins over a misread one with less overlap", func(t *testing.T) {
+		ctx, buf := layoutdbgtest.Capture()
+		got := Place(ctx, walls(0), make([]bool, 5), nil, []Edge{e, wire("f", 78)}, screen)
+		assert.Equal(t, &y, got[0].Label, "left, read as its own, though it overlaps more")
+		assert.True(t, got[0].LabelUnresolved)
+		assert.Equal(t, true, own(t, layoutdbgtest.Records(t, buf)))
+	})
+
+	t.Run("the control: with no own spot the least overlap wins", func(t *testing.T) {
+		// g's wire down x = 2 lies 2 from y, and f's and g's wires lie
+		// nearer than the label's own to every spot
+		ctx, buf := layoutdbgtest.Capture()
+		got := Place(ctx, walls(0), make([]bool, 5), nil, []Edge{e, wire("f", 78), wire("g", 2)}, screen)
+		assert.Equal(t, &x, got[0].Label, "right, the least overlap, still marked unresolved")
+		assert.True(t, got[0].LabelUnresolved)
+		assert.Equal(t, false, own(t, layoutdbgtest.Records(t, buf)))
+	})
+
+	t.Run("copies take the copied spot", func(t *testing.T) {
+		// c copies e's label 200 right (S12), its own walls and f's wire
+		// beside it moved with it: the spot is chosen once, for both boxes,
+		// x costing 8 and y 10, and c's box moves with e's
+		c := Edge{ID: "c", Points: []model.Point{{X: 240, Y: 40}, {X: 240, Y: 100}}, Label: Size{W: 30, H: 10}}
+		lead := e
+		lead.Copies = []int{1}
+		moved := func(r Rect) *Rect { return &Rect{r.X + 200, r.Y, r.W, r.H} }
+		got := place(t, walls(0, 200), nil, screen, lead, c, wire("f", 78), wire("f2", 278))
+		assert.Equal(t, &y, got[0].Label)
+		assert.Equal(t, moved(y), got[1].Label, "moved with e's")
+		assert.True(t, got[0].LabelUnresolved && got[1].LabelUnresolved)
+
+		// with g2's wire down x = 202, 2 from c's box at y, no spot is
+		// both boxes' own: the pair takes the least overlap, x
+		got = place(t, walls(0, 200), nil, screen, lead, c, wire("f", 78), wire("f2", 278), wire("g2", 202))
+		assert.Equal(t, &x, got[0].Label, "y reads as its own for e only")
+		assert.Equal(t, moved(x), got[1].Label)
+		assert.True(t, got[0].LabelUnresolved && got[1].LabelUnresolved)
+	})
+
+	t.Run("text", func(t *testing.T) {
+		// in cells, walls take every row but row 5 and the cells before
+		// column 4 on it. f's wire down column 17 takes the blank after the
+		// first spot right of the run, columns 12..16, and touches it: 2,
+		// half of it a misreading. The first left of it, columns 4..8,
+		// lies a blank column from its own wire and eight from f's, read
+		// as its own, but the wall takes the blank before it and a node
+		// its last cell: 3 (S10 Text cells)
+		nodes := append(cellBoxes[:2:2], Rect{-20, -20, 60, 25}, Rect{-20, 6, 60, 20}, Rect{-20, 5, 24, 1}, Rect{8, 5, 1, 1})
+		wire := func(id string, column float64) Edge {
+			return Edge{ID: id, Points: []model.Point{{X: column + 0.5, Y: -20}, {X: column + 0.5, Y: 30}}}
+		}
+		e := Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1, Lines: []float64{5}}}
+		got := place(t, nodes, nil, text(model.Down), e, wire("f", 17))
+		assert.Equal(t, &Rect{4, 5, 5, 1}, got[0].Label, "left, read as its own")
+		assert.True(t, got[0].LabelUnresolved)
+
+		// the control: g's wire down column 3 touches every spot left of
+		// the run
+		got = place(t, nodes, nil, text(model.Down), e, wire("f", 17), wire("g", 3))
+		assert.Equal(t, &Rect{12, 5, 5, 1}, got[0].Label, "right, the least overlap")
+		assert.True(t, got[0].LabelUnresolved)
+	})
 }
 
 func TestPlace_ACardinalityTakesNoSpotNearerAnotherEdgesWire(t *testing.T) {
