@@ -36,7 +36,7 @@ var labelWords = []string{"read", "write", "query", "HTTPS", "result", "publish"
 // draws (-probe.labels). An edge that has a label, a decision's exit,
 // keeps it.
 func labelledGraph(g model.Graph, seed int64) model.Graph {
-	rng := rand.New(rand.NewSource(seed + 2<<32)) // apart from randomGraph's, flatEdgesGraph's and pinnedGraph's draws
+	rng := rand.New(rand.NewSource(seed + (2 << 32))) // apart from randomGraph's, flatEdgesGraph's and pinnedGraph's draws
 	g.Edges = slices.Clone(g.Edges)
 	for i := range g.Edges {
 		if g.Edges[i].Label != "" {
