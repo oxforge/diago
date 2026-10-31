@@ -456,20 +456,7 @@ func fanGaps(ctx context.Context, lg *lgraph.Graph, cfg Config, side [][2]ports.
 		return len(chain) == 2 && plain(chain[0]) && plain(chain[1]) && lv.Edges[e].TextLabel[0] > 0
 	}
 	ranks := ports.Ranks(lg, side)
-	slots := make([][2][]int, len(lg.Vertices)) // per vertex and face: its ends' edges in slot order
-	for e, chain := range lg.Chains {
-		if len(chain) < 2 {
-			continue
-		}
-		for which, v := range [2]int{chain[0], chain[len(chain)-1]} {
-			if r := ranks[e][which]; !r.Anchored && r.Of > 0 {
-				if slots[v][which] == nil {
-					slots[v][which] = make([]int, r.Of)
-				}
-				slots[v][which][r.At] = e
-			}
-		}
-	}
+	slots := slotEnds(lg, ranks)
 	// spacing returns the gap right of slot k on face which of vertex v as
 	// the face's ends spread there.
 	spacing := func(v, which, k int) float64 {
@@ -560,6 +547,28 @@ func fanGaps(ctx context.Context, lg *lgraph.Graph, cfg Config, side [][2]ports.
 	}
 }
 
+// slotEnds is, per vertex of lg and per face (ports.Head its out-face,
+// ports.Tail its in-face), the edges whose ends hold a slot there, in
+// slot order (ranks, from ports.Ranks): an anchored end and an end with
+// no slot hold none (S8, Shape ports).
+func slotEnds(lg *lgraph.Graph, ranks [][2]ports.Rank) [][2][]int {
+	slots := make([][2][]int, len(lg.Vertices))
+	for e, chain := range lg.Chains {
+		if len(chain) < 2 {
+			continue
+		}
+		for which, v := range [2]int{chain[0], chain[len(chain)-1]} {
+			if r := ranks[e][which]; !r.Anchored && r.Of > 0 {
+				if slots[v][which] == nil {
+					slots[v][which] = make([]int, r.Of)
+				}
+				slots[v][which][r.At] = e
+			}
+		}
+	}
+	return slots
+}
+
 // holdRoom widens, after S6, each node with faces whose face holds the
 // end of an edge keeping room across the flow for its label or a
 // cardinality (lgraph.LabelRoom) with a port right of it, where the
@@ -582,20 +591,7 @@ func holdRoom(ctx context.Context, lg *lgraph.Graph, cfg Config, dir model.Direc
 		return
 	}
 	ranks := ports.Ranks(lg, nil)
-	slots := make([][2][]int, len(lg.Vertices)) // per vertex and face: its ends' edges in slot order
-	for e, chain := range lg.Chains {
-		if len(chain) < 2 {
-			continue
-		}
-		for which, v := range [2]int{chain[0], chain[len(chain)-1]} {
-			if r := ranks[e][which]; !r.Anchored && r.Of > 0 {
-				if slots[v][which] == nil {
-					slots[v][which] = make([]int, r.Of)
-				}
-				slots[v][which][r.At] = e
-			}
-		}
-	}
+	slots := slotEnds(lg, ranks)
 	for v, vx := range lg.Vertices {
 		if vx.Node < 0 {
 			continue

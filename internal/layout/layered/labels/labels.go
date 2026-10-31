@@ -265,13 +265,12 @@ func (p *placer) envelope(e Edge) (Rect, bool) {
 // pick takes the spot of edge e's what, its label or a cardinality, from
 // the ladder spots (climb): the first spot clear of everything, or else
 // the first of its ring clear but for the group frames it covers, or else
-// the one with the least overlap, marked
-// unresolved; when no spot is clear, outright or but for a border, and a
-// home group (S10) holds one of the boxes, the ladder runs again without
-// the home groups. It registers the spot: for edge e and, at its spot
-// moved as their first route points are, for every copy of e (S12) with
-// a route and a box, each at its own size (boxAt). It returns each edge's
-// box by edge index.
+// the one with the least overlap, marked unresolved; when no spot is
+// clear, outright or but for a border, and a home group (S10) holds one
+// of the boxes, the ladder runs again without the home groups. It
+// registers the spot: for edge e and, at its spot moved as their first
+// route points are, for every copy of e (S12) with a route and a box,
+// each at its own size (boxAt). It returns each edge's box by edge index.
 func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[spot], size func(Edge) Size) (map[int]*Rect, bool) {
 	all := []int{e}
 	for _, k := range p.edges[e].Copies {

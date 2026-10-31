@@ -113,14 +113,14 @@ func (n *nesting) wrap(ctx context.Context, c int) {
 // title as S10 blocks it (labels.Fit). When those crossings leave the
 // title no free spot, the content moves along the band and the box grows
 // by the least that frees one: either the content moves right until its
-// first crossing keeps the label gap from a title in the left slot, or it
-// moves left, as far as its padding allows, and the box grows until its
-// last crossing keeps the gap from a title in the right slot; the one
-// that grows the box less, the left on a tie. Nothing grows under RIGHT
-// and LEFT, where no terminal lies on the band's side, for an empty
-// group, which has no row, nor in the text profile, where a moved
-// crossing can cost the wire through it its straight run. It records
-// title_room.
+// first crossing keeps the label gap from a title in the left slot, or
+// it moves left as far as it needs, at most to its padding, and the box
+// grows until its last crossing keeps the gap from a title in the right
+// slot; the one that grows the box less, the left on a tie. Nothing
+// grows under RIGHT and LEFT, where no terminal lies on the band's side,
+// for an empty group, which has no row, nor in the text profile, where a
+// moved crossing can cost the wire through it its straight run. It
+// records title_room.
 func (n *nesting) titleRoom(ctx context.Context, c int) {
 	l, cfg := n.levels[c], n.cfg
 	if sideways(n.dir) || cfg.Text || len(l.out.Layers) == 0 {
