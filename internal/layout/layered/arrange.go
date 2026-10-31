@@ -28,6 +28,7 @@ type levelLayout struct {
 	Graph  *lgraph.Graph
 	X      []float64
 	Route  *route.Result
+	Fans   [][]int // the fans route was handed, whose spread runs it pairs (S8; S12, Rule C): per fan, its level edges; nil for none and for a copied level
 }
 
 // arrangeLevel runs S3 to S8 over lv, whose edges reversed orients (S2):
@@ -52,6 +53,7 @@ func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Co
 		return nil, fmt.Errorf("layered: %w", err)
 	}
 	pl.route.Fans = oneLayer(fans, pl.Layers)
+	pl.Fans = pl.route.Fans
 	if err := pass(ctx, pl); err != nil {
 		return nil, err
 	}

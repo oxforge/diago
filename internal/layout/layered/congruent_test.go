@@ -850,15 +850,16 @@ func notOneFan(t *testing.T) model.Graph {
 // members in one layer and each member's edges from the source the
 // counterparts of the representative's. The root level of notOneFan hands
 // route no fan (fan_edges), nor does twoDCs with b a layer lower than a
-// (layers), once the root's layers are known. Controls: with t feeding
-// B's In in place of s's second edge, the root hands route s's three
-// edges; twoDCs as it is, lb's two.
+// (layers), once the root's layers are known: the test reads what the
+// root's arrangement handed route (levelLayout.Fans). Controls: with t
+// feeding B's In in place of s's second edge, the root hands route s's
+// three edges; twoDCs as it is, lb's two.
 func TestNesting_AFanThatIsNotOneFanGetsNoLanes(t *testing.T) {
 	routed := func(t *testing.T, g model.Graph) [][]string {
 		n := nestingOf(t, context.Background(), g, screen())
 		l := n.levels[0]
 		var out [][]string
-		for _, fan := range oneLayer(n.fans(0), l.out.Layers) {
+		for _, fan := range l.out.Fans {
 			var ids []string
 			for _, le := range fan {
 				ids = append(ids, n.g.Edges[l.carries[le]].ID)
