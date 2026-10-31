@@ -1,0 +1,15 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "web", "label": "Web"},
+    {"id": "api", "label": "API"},
+    {"id": "primary", "label": "Primary", "shape": "cylinder"},
+    {"id": "standby", "label": "Standby", "shape": "cylinder"}
+  ],
+  "edges": [
+    {"from": "web", "to": "api"},
+    {"from": "api", "to": "primary"},
+    {"from": "primary", "to": "standby", "label": "replication", "style": "dashed", "flat": true}
+  ]
+}

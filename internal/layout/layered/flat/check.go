@@ -27,10 +27,37 @@ func (s *scene) check(c candidate) string {
 	if retraces(pts) {
 		return "C10"
 	}
+	if r := s.obstacles(pts, s.a, s.b); r != "" {
+		return r
+	}
+	if !s.stub(pts[0], pts[1], c.from) || !s.stub(pts[last+1], pts[last], c.to) {
+		return "C7"
+	}
+	if r := s.shapePorts(c); r != "" {
+		return r
+	}
+	f := model.PositionedEdge{ID: s.id, From: s.pg.Nodes[s.a].ID, To: s.pg.Nodes[s.b].ID, Points: pts}
+	for _, j := range s.wires {
+		if r := s.spacing(f, s.pg.Edges[j]); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// obstacles returns the first of C4, C5, C6.1 and C6.2 that the route
+// along pts breaks against the scene's node and group boxes, as check
+// names it, or "": from and to are the nodes its first segment leaves and
+// its last enters, -1 for none. A segment that breaks one of them still
+// breaks it grown longer on its own line, so a terminal run that breaks
+// one breaks it at every cross run farther from its node (S9, Flat edges;
+// reach).
+func (s *scene) obstacles(pts []model.Point, from, to int) string {
+	last := len(pts) - 2
 	// the terminal segment at its own end starts on the outline, inside
 	// the box for some shapes, and C7 sends it outward: C4 and C5 leave it
 	// alone there, and bind every other segment at the edge's own nodes too
-	own := func(i, n int) bool { return (i == 0 && n == s.a) || (i == last && n == s.b) }
+	own := func(i, n int) bool { return (i == 0 && n == from) || (i == last && n == to) }
 	for n, nd := range s.pg.Nodes {
 		b := s.box(n)
 		for i := 0; i <= last; i++ {
@@ -62,18 +89,6 @@ func (s *scene) check(c candidate) string {
 	for g, gr := range s.pg.Groups {
 		if !s.free[g] && s.alongSide(pts, bounds{gr.X, gr.Y, gr.X + gr.Width, gr.Y + gr.Height}) {
 			return "C6.2 group " + gr.ID
-		}
-	}
-	if !s.stub(pts[0], pts[1], c.from) || !s.stub(pts[last+1], pts[last], c.to) {
-		return "C7"
-	}
-	if r := s.shapePorts(c); r != "" {
-		return r
-	}
-	f := model.PositionedEdge{ID: s.id, From: s.pg.Nodes[s.a].ID, To: s.pg.Nodes[s.b].ID, Points: pts}
-	for _, j := range s.wires {
-		if r := s.spacing(f, s.pg.Edges[j]); r != "" {
-			return r
 		}
 	}
 	return ""
@@ -132,7 +147,10 @@ func (s *scene) stub(at, next model.Point, f ports.Face) bool {
 // in the engine's frame (C8.3); by the edge's kind (C0), a forward edge
 // entering at the in-vertex (C8.2), a back edge attaching at side
 // vertices (C8.4), and a forward edge leaving apart from the node's other
-// forward exits (C8.5).
+// forward exits (C8.5). An edge of the lateral kind (the boxes overlap on
+// the flow axis) matches neither case below and so skips C8.2, C8.4 and
+// C8.5 by design: the contract binds them to forward and back edges only
+// (scene.go, edgeKind); C8.3 binds every kind.
 func (s *scene) shapePorts(c candidate) string {
 	pa, pb := s.pinned(s.a), s.pinned(s.b)
 	if pa && c.from == ports.FaceIn {
@@ -239,24 +257,72 @@ func (s *scene) spacing(f, w model.PositionedEdge) string {
 	return ""
 }
 
-// terminal reports whether segment i of e is its terminal segment at node
-// id: the first at its From node, the last at its To node.
-func terminal(e model.PositionedEdge, i int, id string) bool {
-	return (i == 0 && e.From == id) || (i == len(e.Points)-2 && e.To == id)
+// crossings counts the points where a segment of the route pts crosses a
+// segment of a wire drawn so far, one across the flow and the other along
+// it, strictly inside both by more than float noise (noise, 1e-6, where
+// Q1's measure allows 0.01; S9, Flat edges, Choice).
+func (s *scene) crossings(pts []model.Point) int {
+	n := 0
+	for _, j := range s.wires {
+		w := s.pg.Edges[j].Points
+		for i := 0; i+1 < len(pts); i++ {
+			for k := 0; k+1 < len(w); k++ {
+				if crosses(pts[i], pts[i+1], w[k], w[k+1]) {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// crosses reports whether the segments p1-p2 and q1-q2, one horizontal
+// and the other vertical, cross strictly inside both.
+func crosses(p1, p2, q1, q2 model.Point) bool {
+	if !horizontal(p1, p2) {
+		p1, p2, q1, q2 = q1, q2, p1, p2
+	}
+	if !horizontal(p1, p2) || !vertical(q1, q2) {
+		return false
+	}
+	return strictly(q1.X, p1.X, p2.X) && strictly(p1.Y, q1.Y, q2.Y)
+}
+
+// strictly reports whether v lies between a and b, in either order, by
+// more than float noise.
+func strictly(v, a, b float64) bool { return v > min(a, b)+noise && v < max(a, b)-noise }
+
+// terminal reports whether segment i of e is its terminal segment at its
+// To end (atTo) or its From end: the last or the first.
+func terminal(e model.PositionedEdge, i int, atTo bool) bool {
+	if atTo {
+		return i == len(e.Points)-2
+	}
+	return i == 0
 }
 
 // near reports whether segment i of e is one of the two segments nearest
-// its end at node id.
-func near(e model.PositionedEdge, i int, id string) bool {
-	last := len(e.Points) - 2
-	return (e.From == id && i <= 1) || (e.To == id && i >= last-1)
+// its To end (atTo) or its From end.
+func near(e model.PositionedEdge, i int, atTo bool) bool {
+	if atTo {
+		return i >= len(e.Points)-3
+	}
+	return i <= 1
 }
 
 // shared reports whether segment i of a and segment j of b are both at
-// their ends at one node, by at (terminal: a rake; near: a comb).
-func shared(a model.PositionedEdge, i int, b model.PositionedEdge, j int, at func(model.PositionedEdge, int, string) bool) bool {
-	for _, id := range []string{a.From, a.To} {
-		if at(a, i, id) && at(b, j, id) {
+// their ends at one node, by at (terminal: a rake; near: a comb). Ends are
+// taken by index, so a self-loop's two ends are told apart.
+func shared(a model.PositionedEdge, i int, b model.PositionedEdge, j int, at func(model.PositionedEdge, int, bool) bool) bool {
+	for _, atTo := range []bool{false, true} {
+		id := a.From
+		if atTo {
+			id = a.To
+		}
+		if !at(a, i, atTo) {
+			continue
+		}
+		if (b.From == id && at(b, j, false)) || (b.To == id && at(b, j, true)) {
 			return true
 		}
 	}
@@ -270,12 +336,12 @@ type nodeEnd struct {
 }
 
 // ends are e's ends that segment i lies at, by at.
-func ends(e model.PositionedEdge, i int, at func(model.PositionedEdge, int, string) bool) []nodeEnd {
+func ends(e model.PositionedEdge, i int, at func(model.PositionedEdge, int, bool) bool) []nodeEnd {
 	var out []nodeEnd
-	if at(e, i, e.From) {
+	if at(e, i, false) {
 		out = append(out, nodeEnd{e.From, e.Points[0]})
 	}
-	if at(e, i, e.To) {
+	if at(e, i, true) {
 		out = append(out, nodeEnd{e.To, e.Points[len(e.Points)-1]})
 	}
 	return out

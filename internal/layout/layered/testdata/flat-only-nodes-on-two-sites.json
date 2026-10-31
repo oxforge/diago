@@ -1,0 +1,23 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "api1", "label": "API"},
+    {"id": "p1", "label": "Primary", "shape": "cylinder"},
+    {"id": "s1", "label": "Standby", "shape": "cylinder"},
+    {"id": "api2", "label": "API"},
+    {"id": "p2", "label": "Primary", "shape": "cylinder"},
+    {"id": "s2", "label": "Standby", "shape": "cylinder"}
+  ],
+  "edges": [
+    {"from": "api1", "to": "p1"},
+    {"id": "l1", "from": "p1", "to": "s1", "flat": true},
+    {"from": "api2", "to": "p2"},
+    {"id": "l2", "from": "p2", "to": "s2", "flat": true},
+    {"id": "geo", "from": "p1", "to": "p2", "flat": true, "label": "replication"}
+  ],
+  "groups": [
+    {"id": "east", "label": "US East", "contains": ["api1", "p1", "s1"]},
+    {"id": "west", "label": "US West", "contains": ["api2", "p2", "s2"]}
+  ]
+}

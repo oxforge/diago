@@ -59,11 +59,163 @@ type Options struct {
 // replacement seeding the next round, until none replaces it, so the
 // ordering is its own anchored ordering (S13), or until maxReplacements
 // did. A vertex in a band (lgraph.Graph.Bands) stays in it (S6, Bands).
-// A done ctx stops it at the next sweep, transposition round, side move,
-// loop transposition pass or cascade move, with the best ordering so
-// far: every vertex once, on its own layer.
+// A node that follows a flat partner on its layer (lgraph.Level.Follow)
+// takes no part: the layers are ordered without it, from the seed without
+// it, and it is then put beside its partner (beside). A done ctx stops it
+// at the next sweep, transposition round, side move, loop transposition
+// pass or cascade move, with the best ordering so far: every vertex once,
+// on its own layer.
 func Minimize(ctx context.Context, g *lgraph.Graph, o Options) [][]int {
-	return settle(ctx, g, o, maxReplacements)
+	follow := followers(g)
+	if follow == nil {
+		return settle(ctx, g, o, maxReplacements)
+	}
+	work := *g
+	work.Layers = snapshot(g.Layers)
+	for l, layer := range work.Layers {
+		work.Layers[l] = slices.DeleteFunc(layer, func(v int) bool { return follow[v] >= 0 })
+	}
+	return beside(ctx, g, settle(ctx, &work, o, maxReplacements), follow)
+}
+
+// followers returns, per vertex of g, the vertex it follows (S6, Flat
+// partners): for a node that follows a flat partner on its own layer
+// (lgraph.Level.Follow), that partner, and -1 for every other vertex; nil
+// when no vertex follows one.
+func followers(g *lgraph.Graph) []int {
+	var out []int
+	for v, vx := range g.Vertices {
+		if vx.Node < 0 {
+			continue
+		}
+		p := g.Level.Follows(vx.Node)
+		if p < 0 || g.Vertices[p].Layer != vx.Layer {
+			continue
+		}
+		if out == nil {
+			out = make([]int, len(g.Vertices))
+			for w := range out {
+				out[w] = -1
+			}
+		}
+		out[v] = p
+	}
+	return out
+}
+
+// beside puts every vertex that follows a partner (follow) beside it in
+// layers, the order of the others (S6, Flat partners). A partner's
+// followers go in edge order (partnered), each on the side that counts
+// fewer of what would stand in its flat edge's way there or in whose way
+// it would stand (pulls): the followers put there before it, the
+// partner's other flat partners lying on that side and, on the right, the
+// partner's self-loops; a tie goes to the side it lies on in g's order,
+// the seed. Each goes just outside the followers on its side before it.
+// Each follower_ordered record names the node, its partner, the side and
+// what each side counted.
+func beside(ctx context.Context, g *lgraph.Graph, layers [][]int, follow []int) [][]int {
+	seed := g.Index()
+	pos := make([]int, len(g.Vertices))
+	for _, layer := range layers {
+		for i, v := range layer {
+			pos[v] = i
+		}
+	}
+	left, right := map[int][]int{}, map[int][]int{} // per partner, its followers on each side, outermost first on the left and last on the right
+	for _, layer := range g.Layers {
+		for _, p := range layer {
+			fs := partnered(g, follow, p)
+			if len(fs) == 0 {
+				continue
+			}
+			count := pulls(g, follow, pos, p)
+			for _, v := range fs {
+				side := "right"
+				if count[0] < count[1] || (count[0] == count[1] && seed[v] < seed[p]) {
+					side = "left"
+				}
+				layoutdbg.Decision(ctx, "follower_ordered",
+					"phase", "order", "module", "diago", "spec_ref", "S6",
+					"node", g.Vertices[v].ID, "partner", g.Vertices[p].ID, "side", side, "left", count[0], "right", count[1])
+				if side == "left" {
+					left[p] = append([]int{v}, left[p]...)
+					count[0]++
+				} else {
+					right[p] = append(right[p], v)
+					count[1]++
+				}
+			}
+		}
+	}
+	out := make([][]int, len(layers))
+	for l, layer := range layers {
+		out[l] = make([]int, 0, len(g.Layers[l]))
+		for _, v := range layer {
+			out[l] = append(out[l], left[v]...)
+			out[l] = append(out[l], v)
+			out[l] = append(out[l], right[v]...)
+		}
+	}
+	return out
+}
+
+// partnered lists the vertices that follow p (follow), in edge order of
+// the flat edges that make them follow it (lgraph.Level.FlatEnds), any the
+// level lists no such edge for after them in g's order.
+func partnered(g *lgraph.Graph, follow []int, p int) []int {
+	var out []int
+	for _, fe := range g.Level.FlatEnds {
+		if fe.At == p && fe.Other >= 0 && follow[fe.Other] == p && !slices.Contains(out, fe.Other) {
+			out = append(out, fe.Other)
+		}
+	}
+	for _, layer := range g.Layers {
+		for _, v := range layer {
+			if follow[v] == p && !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// pulls counts, per side of partner p, left then right, what stands in the
+// way of a follower's flat edge there (S6, Flat partners): each other flat
+// partner of p lying on that side, and on the right p's self-loops, one
+// count for them all, which S8 nests on its right face. An other flat
+// partner is the other end of a flat edge at p that does not follow p; it
+// lies on the side of p its level node, or the partner that node follows,
+// lies on in pos, the order of the others, when the two share p's layer,
+// and else on the side the whole-graph seed puts it (FlatEnd.Side).
+func pulls(g *lgraph.Graph, follow, pos []int, p int) [2]int {
+	var count [2]int
+	for _, fe := range g.Level.FlatEnds {
+		if fe.At != p || (fe.Other >= 0 && follow[fe.Other] == p) {
+			continue
+		}
+		side := fe.Side
+		if o := fe.Other; o >= 0 {
+			if follow[o] >= 0 {
+				o = follow[o]
+			}
+			if o != p && g.Vertices[o].Layer == g.Vertices[p].Layer {
+				side = cmp.Compare(pos[o], pos[p])
+			}
+		}
+		switch side {
+		case -1:
+			count[0]++
+		case 1:
+			count[1]++
+		}
+	}
+	for e := range g.Level.Edges {
+		if g.Level.SelfLoop(e) && g.Level.Edges[e].From == p {
+			count[1]++
+			break
+		}
+	}
+	return count
 }
 
 // settle is Minimize with at most most orderings replacing the best.

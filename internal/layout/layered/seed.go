@@ -16,6 +16,9 @@ func (n *nesting) seed(ctx context.Context) ([]float64, error) {
 	if err != nil {
 		return nil, err
 	}
+	lv.Follow = n.follow // a node of the level for every graph node, in order
+	self := func(v int) int { return v }
+	lv.FlatEnds = n.flatEnds(n.follow, func(v int) (int, bool) { return v, true }, self, false)
 	pl, err := planLevel(ctx, lv, cycle.Break(ctx, lv, nil), n.cfg, n.dir, nil, nil)
 	if err != nil {
 		return nil, err

@@ -131,13 +131,13 @@ func Build(g model.Graph) (*Tree, error) {
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("nest: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		t.Home[i] = t.common(t.In[from], t.In[to])
+		t.Home[i] = t.Common(t.In[from], t.In[to])
 	}
 	return t, nil
 }
 
-// common is the nearest container that holds both a and b.
-func (t *Tree) common(a, b int) int {
+// Common is the nearest container that holds both containers a and b.
+func (t *Tree) Common(a, b int) int {
 	for x := a; x != -1; x = t.Containers[x].Parent {
 		for y := b; y != -1; y = t.Containers[y].Parent {
 			if x == y {

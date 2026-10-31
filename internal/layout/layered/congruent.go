@@ -153,9 +153,11 @@ func (n *nesting) nodesIn(k int) []int {
 // with the edge of k that crosses at the corresponding node, in the same
 // direction and on the same row (S9), each with a label and
 // cardinalities where its partner has them. Parallel edges pair in
-// declaration order. The containers pair first (pairContainers), then the
-// nodes (pairNodes), then the edges (pairEdges), and the first that
-// cannot says why.
+// declaration order. Every level of the two subtrees keeps the same
+// rooms for flat labels between corresponding groups (sameRooms). The
+// containers pair first (pairContainers), then the nodes (pairNodes), then
+// the edges (pairEdges), then the rooms, and the first that cannot says
+// why.
 func (n *nesting) correspond(r, k int) (correspondence, string) {
 	m := correspondence{nodes: map[int]int{}, containers: map[int]int{}, edges: map[int]int{}}
 	if why := n.pairContainers(r, k, m); why != "" {
@@ -164,7 +166,49 @@ func (n *nesting) correspond(r, k int) (correspondence, string) {
 	if why := n.pairNodes(r, k, m); why != "" {
 		return m, why
 	}
-	return m, n.pairEdges(r, k, m)
+	if why := n.pairEdges(r, k, m); why != "" {
+		return m, why
+	}
+	return m, n.sameRooms(r, m)
+}
+
+// sameRooms says why the levels of container r's subtree and of their
+// counterparts under m (correspond) keep different rooms for flat labels
+// (lgraph.Level.Apart; S9, Flat edges, Room for its label), "" when they
+// keep the same: per level, each pair of groups that keeps a room, its
+// counterparts keeping one, across the flow and along it within
+// congruentTol (flat_rooms). S12 copies a level's gaps (Rule A), so a
+// member whose rooms differ would take a gap its own labels do not fit.
+func (n *nesting) sameRooms(r int, m correspondence) string {
+	type pair struct{ a, b int }
+	rooms := func(c int, name func(int) int) map[pair][2]float64 {
+		l := n.levels[c]
+		out := map[pair][2]float64{}
+		for _, p := range l.lv.Apart {
+			a, b := name(l.stands[p.A].Container), name(l.stands[p.B].Container)
+			if a > b {
+				a, b = b, a
+			}
+			cur := out[pair{a, b}]
+			out[pair{a, b}] = [2]float64{max(cur[0], p.Across), max(cur[1], p.Along)}
+		}
+		return out
+	}
+	same := func(v int) int { return v }
+	mapped := func(v int) int { return m.containers[v] }
+	for _, c := range n.preorder(r, nil) {
+		want, got := rooms(c, mapped), rooms(m.containers[c], same)
+		if len(want) != len(got) {
+			return "flat_rooms"
+		}
+		for p, w := range want {
+			g, ok := got[p]
+			if !ok || math.Abs(w[0]-g[0]) > congruentTol || math.Abs(w[1]-g[1]) > congruentTol {
+				return "flat_rooms"
+			}
+		}
+	}
+	return ""
 }
 
 // pairContainers maps the containers of r's subtree onto k's, in

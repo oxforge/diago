@@ -67,6 +67,59 @@ type Anchor struct {
 type Level struct {
 	Nodes []Node
 	Edges []Edge
+	// Follow gives, per node, the node of the level it follows: for a node
+	// whose only edges are flat, the flat partner whose layer it takes and
+	// beside which it is ordered (S3, S6), -1 for none; nil for none.
+	Follow []int
+	// Apart lists the pairs of nodes, sibling groups a labelled flat edge
+	// joins, that keep room between them for its label (S9, Flat edges);
+	// nil for none.
+	Apart []Apart
+	// FlatEnds lists, in edge order, the flat edges at the nodes others
+	// follow (Follow), by which S6 chooses each follower's side (S6, Flat
+	// partners); nil for none.
+	FlatEnds []FlatEnd
+}
+
+// FlatEnd is a flat edge at a node of the level that another node follows
+// (S6, Flat partners): At, that node; Other, the node of the level that
+// stands for its other end (the end itself, or the group holding it), -1
+// when that end lies outside the level; and Side, the side of At that end
+// lies on in the whole-graph seed (S9), -1 left, 1 right, 0 on neither or
+// without that seed.
+type FlatEnd struct {
+	At, Other int
+	Side      int
+}
+
+// Apart is the room two nodes of a level keep between them for the label
+// of a flat edge that joins them (S9, Flat edges): Across, the least clear
+// space between their boxes when they lie next to each other in one layer
+// (S7), and Along, the least height of the channel between their layers
+// when they lie in adjacent layers (S8).
+type Apart struct {
+	A, B          int
+	Across, Along float64
+}
+
+// ApartAcross returns the room across the flow nodes a and b keep between
+// them (Apart), the largest of their pairs', in either order; 0 for none.
+func (lv *Level) ApartAcross(a, b int) float64 {
+	room := 0.0
+	for _, p := range lv.Apart {
+		if (p.A == a && p.B == b) || (p.A == b && p.B == a) {
+			room = max(room, p.Across)
+		}
+	}
+	return room
+}
+
+// Follows returns the node that node v follows (Follow), or -1 for none.
+func (lv *Level) Follows(v int) int {
+	if lv.Follow == nil {
+		return -1
+	}
+	return lv.Follow[v]
 }
 
 // SelfLoop reports whether edge e joins a node to itself.

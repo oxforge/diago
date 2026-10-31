@@ -3,13 +3,15 @@
 // once the levels are composed this router draws it between its two
 // nodes, as a straight run across or along the flow, an L or a Z, whichever
 // first, in order of bends, meets the output contract against everything
-// already placed. Everything is in the
+// already placed, at its position that crosses the fewest wires drawn so
+// far. Everything is in the
 // engine's top-to-bottom frame: y is the flow axis, downstream +y, and
 // S11 turns the result with the rest of the layout.
 package flat
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
@@ -60,7 +62,11 @@ const (
 )
 
 func (k Kind) String() string {
-	return [...]string{"none", "straight", "straight_along", "l", "z"}[k]
+	names := [...]string{"none", "straight", "straight_along", "l", "z"}
+	if k < 0 || int(k) >= len(names) {
+		return "kind(" + strconv.Itoa(int(k)) + ")"
+	}
+	return names[k]
 }
 
 // Refusal is why a candidate was refused: it does not apply (Tried 0), or
@@ -74,10 +80,11 @@ type Refusal struct {
 // Result is a flat edge's route in the engine's frame, from its From node
 // to its To node, or none.
 type Result struct {
-	Kind    Kind          // the candidate kept; None when every one was refused
-	Points  []model.Point // the kept route; nil for None
-	Refused []Refusal     // the candidates refused, in order: those before the kept one, or all four
-	Skipped int           // the kept candidate's positions refused before the kept one
+	Kind      Kind          // the candidate kept; None when every one was refused
+	Points    []model.Point // the kept route; nil for None
+	Refused   []Refusal     // the candidates refused, in order: those before the kept one, or all four
+	Skipped   int           // the kept candidate's positions before the kept one, each refused or crossing more often
+	Crossings int           // how many times the kept route crosses the wires drawn so far (Q1)
 }
 
 // noise is the float tolerance of every comparison but the edge's kind
@@ -90,8 +97,10 @@ const noise = 1e-6
 // other edge's route drawn so far, an edge with fewer than two points not
 // drawn yet. It tries the straight run across the flow, the straight run
 // along it, the L and the Z, in order of bends, each over its positions in
-// order, and keeps the first route that meets the output contract against
-// all of them. Its decisions are recorded as phase flat.
+// order, and of the first with a position that meets the output contract
+// against all of them keeps the one whose route crosses the other routes
+// the fewest times (Q1), the earliest on a tie. Its decisions are
+// recorded as phase flat.
 func Route(ctx context.Context, pg *model.PositionedGraph, e int, o Options) Result {
 	s, why := newScene(pg, e, o)
 	if s == nil {
@@ -106,45 +115,86 @@ func Route(ctx context.Context, pg *model.PositionedGraph, e int, o Options) Res
 	var res Result
 	refused := 0 // the positions refused so far, over every candidate
 	for _, k := range []Kind{Straight, StraightAlong, L, Z} {
-		tried, first := 0, ""
-		var kept *candidate
-		try := func(c candidate) bool {
-			if r := s.check(c); r != "" {
-				tried++
-				if first == "" {
-					first = r
-				}
-				return false
-			}
-			kept = &c
-			return true
-		}
+		t := &trial{s: s}
 		var why string
 		switch k {
 		case Straight:
-			why = s.straight(try)
+			why = s.straight(t.try)
 		case StraightAlong:
-			why = s.along(try)
+			why = s.along(t.try)
 		case L:
-			why = s.l(try)
+			why = s.l(t.try)
 		default:
-			why = s.z(try)
+			why = s.z(t.try, t.refuse)
 		}
-		refused += tried
-		if kept != nil {
-			res.Kind, res.Points, res.Skipped = k, kept.pts, tried
+		if t.kept != nil {
+			refused += t.at
+			res.Kind, res.Points, res.Skipped, res.Crossings = k, t.kept.pts, t.at, t.crosses
 			layoutdbg.Decision(ctx, "flat_edge_routed",
 				"phase", "flat", "module", "diago", "spec_ref", "S9",
-				"edge", s.id, "kind", k.String(), "refused", refused)
+				"edge", s.id, "kind", k.String(), "refused", refused, "crossings", t.crosses)
 			return res
 		}
-		if tried == 0 {
-			first = why
+		refused += t.tried
+		reason := t.first
+		if t.tried == 0 {
+			reason = why
 		}
-		res.Refused = append(res.Refused, Refusal{Kind: k, Tried: tried, Reason: first})
+		res.Refused = append(res.Refused, Refusal{Kind: k, Tried: t.tried, Reason: reason})
 	}
 	unrouted(ctx, s.id, res)
 	return res
+}
+
+// trial is one candidate's walk over its positions, in order (S9, Flat
+// edges, Choice): the position kept so far, the one that meets every
+// check and crosses the wires drawn so far the fewest times, the earliest
+// on a tie, and its index; and the positions walked, with the rule the
+// first of them refused breaks.
+type trial struct {
+	s       *scene
+	kept    *candidate
+	at      int // the kept position's index in the candidate's order
+	crosses int // how many times the kept route crosses the wires drawn so far
+	tried   int // the positions walked so far
+	first   string
+}
+
+// try walks position c and keeps it when it meets every rule (check) and
+// crosses fewer wires than the position kept so far (crossings): once one
+// is kept, a position that crosses as many cannot win, so it is passed
+// over with no check. It reports whether the walk is over, the kept route
+// crossing nothing, which no later position can better.
+func (t *trial) try(c candidate) bool {
+	i, n := t.tried, -1
+	t.tried++
+	if t.kept != nil {
+		if n = t.s.crossings(c.pts); n >= t.crosses {
+			return false
+		}
+	}
+	if r := t.s.check(c); r != "" {
+		if t.first == "" && t.kept == nil {
+			t.first = r
+		}
+		return false
+	}
+	if n < 0 {
+		n = t.s.crossings(c.pts)
+	}
+	t.kept, t.at, t.crosses = &c, i, n
+	return n == 0
+}
+
+// refuse counts n positions refused, from c on, with no check of their
+// own: a check made once for all of them refuses each (a Z's terminal
+// runs, reach). When c is the first position refused and none is kept,
+// its own check names the rule, as try would.
+func (t *trial) refuse(c candidate, n int) {
+	if t.first == "" && t.kept == nil {
+		t.first = t.s.check(c)
+	}
+	t.tried += n
 }
 
 // unrouted records a flat edge no candidate routes, with each candidate's

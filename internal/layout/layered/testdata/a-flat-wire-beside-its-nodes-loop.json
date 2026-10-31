@@ -1,0 +1,15 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "s", "label": "Source"},
+    {"id": "a", "label": "Worker A"},
+    {"id": "b", "label": "Worker B"}
+  ],
+  "edges": [
+    {"from": "s", "to": "a"},
+    {"from": "s", "to": "b"},
+    {"from": "a", "to": "a", "label": "retry"},
+    {"from": "a", "to": "b", "label": "handoff", "flat": true}
+  ]
+}

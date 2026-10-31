@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -702,4 +703,161 @@ func TestSides_SkipsAMoveThatLeavesTheOrderUnchanged(t *testing.T) {
 	assert.Equal(t, want, got)
 	assert.Zero(t, c)
 	assert.Zero(t, ran, "the left move runs no sweep")
+}
+
+// follow builds specs on the given layers, each node of follows by id
+// following its partner by id (lgraph.Level.Follow).
+func follow(t *testing.T, layers []int, follows map[string]string, specs ...string) *lgraph.Graph {
+	t.Helper()
+	g := build(t, layers, nil, nil, specs...)
+	lv := g.Level
+	index := func(id string) int {
+		i := slices.IndexFunc(lv.Nodes, func(n lgraph.Node) bool { return n.ID == id })
+		require.GreaterOrEqual(t, i, 0, id)
+		return i
+	}
+	lv.Follow = make([]int, len(lv.Nodes))
+	for i := range lv.Follow {
+		lv.Follow[i] = -1
+	}
+	for f, p := range follows {
+		lv.Follow[index(f)] = index(p)
+	}
+	return g
+}
+
+// flatEnds sets g's flat edges at the partners its nodes follow
+// (lgraph.Level.FlatEnds), in edge order, each "at->other" by id, an
+// "at->" one with its other end outside the level on the side of at that
+// sides gives, in order (FlatEnd.Side).
+func flatEnds(t *testing.T, g *lgraph.Graph, ends []string, sides ...int) {
+	t.Helper()
+	index := func(id string) int {
+		i := slices.IndexFunc(g.Level.Nodes, func(n lgraph.Node) bool { return n.ID == id })
+		require.GreaterOrEqual(t, i, 0, id)
+		return i
+	}
+	g.Level.FlatEnds = nil
+	for _, e := range ends {
+		at, other, ok := strings.Cut(e, "->")
+		require.True(t, ok, e)
+		fe := lgraph.FlatEnd{At: index(at), Other: -1}
+		if other != "" {
+			fe.Other = index(other)
+		} else {
+			fe.Side, sides = sides[0], sides[1:]
+		}
+		g.Level.FlatEnds = append(g.Level.FlatEnds, fe)
+	}
+}
+
+// TestMinimize_PutsAFollowerBesideItsPartner pins S6's flat partners: a
+// node that follows a partner on its layer is left out of the order and
+// put beside the partner, the other vertices taking the order the level
+// has without it. A partner's followers go in edge order, each on the
+// side that counts fewer of the followers put there before it, the
+// partner's other flat partners lying there and, on the right, its
+// self-loops, a tie going to the side it lies on in the seed, and each
+// just outside the followers on its side before it. Each graph crosses a
+// -> d and b -> c, which the order untangles to d c, moving c away from
+// where the seed has f.
+func TestMinimize_PutsAFollowerBesideItsPartner(t *testing.T) {
+	ctx := context.Background()
+	t.Run("on the right, as in the seed", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "c", "d", "f", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "c", "f"}}, ids(g))
+	})
+	t.Run("on the left, as in the seed", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "f", "c", "d", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f", "c"}}, ids(g))
+	})
+	t.Run("two followers, one on each side", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "f1", "c", "d", "f2", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f1", "c", "f2"}}, ids(g))
+	})
+	t.Run("two followers on one side in the seed take the partner's two sides, in edge order", func(t *testing.T) {
+		for _, tc := range []struct {
+			ends []string
+			want []string
+		}{
+			{[]string{"c->f2", "c->f1"}, []string{"d", "f1", "c", "f2"}},
+			{[]string{"c->f1", "c->f2"}, []string{"d", "f2", "c", "f1"}},
+		} {
+			g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "c", "f2", "d", "f1", "a->d", "b->c")
+			flatEnds(t, g, tc.ends)
+			g.Layers = Minimize(ctx, g, Options{})
+			assert.Equal(t, [][]string{{"a", "b"}, tc.want}, ids(g), "%v", tc.ends)
+		}
+	})
+	t.Run("a third follower goes outside the first", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c", "f3": "c"}, "a", "b", "c", "f1", "f2", "f3", "d", "a->d", "b->c")
+		flatEnds(t, g, []string{"c->f1", "c->f2", "c->f3"})
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f2", "c", "f1", "f3"}}, ids(g))
+	})
+	t.Run("away from another flat partner on its layer", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "f", "c", "d", "a->d", "b->c")
+		flatEnds(t, g, []string{"c->d", "c->f"})
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "c", "f"}}, ids(g), "d lies left of c, so f leaves its seed side")
+	})
+	t.Run("away from another flat partner that follows a node on its layer", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f": "c", "e": "d"}, "a", "b", "f", "c", "d", "e", "a->d", "b->c")
+		flatEnds(t, g, []string{"c->e", "c->f", "d->e"})
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "e", "c", "f"}}, ids(g), "e lies where d does, left of c")
+	})
+	t.Run("away from where the whole-graph seed puts another flat partner", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "c", "d", "f", "a->d", "b->c")
+		flatEnds(t, g, []string{"c->f", "c->"}, 1)
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f", "c"}}, ids(g))
+	})
+	t.Run("away from the face of its partner's self-loops", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "c", "d", "f", "a->d", "b->c", "c->c", "c->c")
+		flatEnds(t, g, []string{"c->f"})
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f", "c"}}, ids(g))
+	})
+	t.Run("the control: a tie keeps the seed side", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "c", "d", "f", "a->d", "b->c", "c->c")
+		flatEnds(t, g, []string{"c->f", "c->"}, -1)
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "c", "f"}}, ids(g), "a flat partner on the left and the loops on the right")
+	})
+	t.Run("the control: without the partner, a lone vertex", func(t *testing.T) {
+		g := build(t, []int{0, 0, 1, 1, 1}, nil, nil, "a", "b", "f", "c", "d", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"f", "d", "c"}}, ids(g), "f targets its own index, 0, and d ties it later in the seed")
+	})
+	t.Run("a partner on another layer is not followed", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "a"}, "a", "b", "f", "c", "d", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"f", "d", "c"}}, ids(g))
+	})
+	t.Run("seeded from it, it keeps it", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "f1", "c", "d", "f2", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		want := snapshot(g.Layers)
+		assert.Equal(t, want, Minimize(ctx, g, Options{Anchored: true}))
+	})
+	t.Run("the record names the node, its partner, the side and what each side counted", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "f1", "c", "d", "f2", "a->d", "b->c", "c->c")
+		flatEnds(t, g, []string{"c->f1", "c->f2"})
+		dbg, buf := layoutdbgtest.Capture()
+		Minimize(dbg, g, Options{})
+		var got []map[string]any
+		for _, entry := range layoutdbgtest.Records(t, buf) {
+			if entry["decision"] == "follower_ordered" {
+				got = append(got, map[string]any{"node": entry["node"], "partner": entry["partner"], "side": entry["side"], "left": entry["left"], "right": entry["right"]})
+			}
+		}
+		assert.Equal(t, []map[string]any{
+			{"node": "f1", "partner": "c", "side": "left", "left": 0.0, "right": 1.0},
+			{"node": "f2", "partner": "c", "side": "right", "left": 1.0, "right": 1.0},
+		}, got)
+	})
 }

@@ -28,14 +28,15 @@ func Assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []i
 
 // Layer runs S3 over lv: Assign's layers, then the isolated nodes placed
 // (placeIsolated). It returns the layers and which nodes kept their previous
-// layer: those that adopted it (Adopt); nil when previous is nil. Its
-// layers_assigned record, the last of the stage, logs the final
-// numbering: the layer count and the total edge span (Span) once the
-// layer an isolated node left has closed, beside the longest-path
-// layering's span.
+// layer: those that adopted it (Adopt), but for a node that follows its
+// flat partner (lgraph.Level.Follow), which takes the partner's layer
+// instead; nil when previous is nil. Its layers_assigned record, the last
+// of the stage, logs the final numbering: the layer count and the total
+// edge span (Span) once the layer an isolated node left has closed,
+// beside the longest-path layering's span.
 func Layer(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []int, room Room) ([]int, []bool) {
 	layers, kept, longest := assign(ctx, lv, reversed, previous)
-	layers = placeIsolated(ctx, lv, reversed, layers, kept, room)
+	layers, kept = placeIsolated(ctx, lv, reversed, layers, kept, room)
 	layoutdbg.Decision(ctx, "layers_assigned",
 		"phase", "rank", "module", "diago", "spec_ref", "S3",
 		"layers", lgraph.LayerCount(layers),
@@ -437,22 +438,43 @@ type Room struct {
 const eps = 1e-9
 
 // placeIsolated moves the isolated nodes of lv, those no edge touches, not
-// even a self-loop, in declaration order, each to the row with the most
-// room where it fits by S3's estimate (S3, Isolated nodes), and returns
-// the layers renumbered to a contiguous range from 0. layers is the
-// level's layering (Assign), and is not modified; kept marks the nodes
-// that adopted a previous layer (S13), which keep it; nil marks none.
-// Each node's isolated_placed record logs its layer in the renumbered
-// layers.
-func placeIsolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []int, kept []bool, room Room) []int {
+// even a self-loop, in declaration order (S3, Isolated nodes): one that
+// follows a flat partner (lgraph.Level.Follow) that an edge touches to
+// that partner's layer, and every other to the row with the most room
+// where it fits by S3's estimate. It returns the layers renumbered to a
+// contiguous range from 0, and kept without the nodes that follow a
+// partner. layers is the level's layering (Assign), and is not modified;
+// kept marks the nodes that adopted a previous layer (S13), which keep it
+// unless they follow a partner; nil marks none, and stays nil. Each
+// node's isolated_placed record logs its layer in the renumbered layers,
+// and either the partner it follows or whether it fits a row and the
+// room of the row it took.
+func placeIsolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layers []int, kept []bool, room Room) ([]int, []bool) {
 	touched := make([]bool, len(lv.Nodes))
 	for _, ed := range lv.Edges {
 		touched[ed.From], touched[ed.To] = true, true
 	}
 	if !slices.Contains(touched, false) {
-		return layers
+		return layers, kept
+	}
+	// follows is the partner an isolated node follows, -1 for none: never
+	// an isolated node, so that no node takes a layer from another that
+	// follows (S3).
+	follows := func(v int) int {
+		if p := lv.Follows(v); p >= 0 && !touched[v] && touched[p] {
+			return p
+		}
+		return -1
 	}
 	out := slices.Clone(layers)
+	if kept != nil {
+		kept = slices.Clone(kept)
+		for v := range kept {
+			if follows(v) >= 0 {
+				kept[v] = false
+			}
+		}
+	}
 	count := lgraph.LayerCount(out)
 	r := rows{extent: make([]float64, count), vertices: make([]int, count), tallest: make([]float64, count), row: make([]bool, count), gap: room.Gap}
 	placed := func(v int) bool { return touched[v] || (kept != nil && kept[v]) }
@@ -471,13 +493,19 @@ func placeIsolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layer
 		}
 	}
 	type placement struct {
-		v    int
-		fits bool
-		room float64
+		v, follows int
+		fits       bool
+		room       float64
 	}
 	var placements []placement
 	for v, nd := range lv.Nodes {
 		if placed(v) {
+			continue
+		}
+		if p := follows(v); p >= 0 {
+			out[v] = out[p]
+			r.add(out[v], nd.W, nd.H, true)
+			placements = append(placements, placement{v: v, follows: p})
 			continue
 		}
 		best, most := -1, 0.0
@@ -491,7 +519,7 @@ func placeIsolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layer
 			out[v] = best
 		}
 		r.add(out[v], nd.W, nd.H, true)
-		placements = append(placements, placement{v: v, fits: best >= 0, room: most})
+		placements = append(placements, placement{v: v, follows: -1, fits: best >= 0, room: most})
 	}
 	used := slices.Clone(out)
 	slices.Sort(used)
@@ -500,11 +528,17 @@ func placeIsolated(ctx context.Context, lv *lgraph.Level, reversed []bool, layer
 		out[v], _ = slices.BinarySearch(used, out[v])
 	}
 	for _, pl := range placements {
+		if pl.follows >= 0 {
+			layoutdbg.Decision(ctx, "isolated_placed",
+				"phase", "rank", "module", "diago", "spec_ref", "S3",
+				"node", lv.Nodes[pl.v].ID, "layer", out[pl.v], "follows", lv.Nodes[pl.follows].ID)
+			continue
+		}
 		layoutdbg.Decision(ctx, "isolated_placed",
 			"phase", "rank", "module", "diago", "spec_ref", "S3",
 			"node", lv.Nodes[pl.v].ID, "layer", out[pl.v], "fits", pl.fits, "room", pl.room)
 	}
-	return out
+	return out, kept
 }
 
 // rows tracks each layer's extent for placeIsolated: its vertices' cross-axis

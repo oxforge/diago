@@ -367,7 +367,8 @@ func isolated(t *testing.T, heights map[string]float64, kept []string, specs ...
 			adopted[i] = slices.Contains(kept, n.ID)
 		}
 	}
-	return lv, layers, placeIsolated(ctx, lv, reversed, layers, adopted, room)
+	out, _ := placeIsolated(ctx, lv, reversed, layers, adopted, room)
+	return lv, layers, out
 }
 
 // TestPlaceIsolated pins S3's isolated nodes: an edgeless node moves to the
@@ -419,7 +420,8 @@ func TestPlaceIsolated(t *testing.T) {
 			adopted[i] = slices.Contains(kept, n.ID)
 		}
 		ctx := context.Background()
-		return lv, placeIsolated(ctx, lv, cycle.Break(ctx, lv, nil), in, adopted, room)
+		out, _ := placeIsolated(ctx, lv, cycle.Break(ctx, lv, nil), in, adopted, room)
+		return lv, out
 	}
 	t.Run("the layer an isolated node leaves closes", func(t *testing.T) {
 		// iso leaves layer 0 for c's row, which has room: the layers renumber
@@ -457,9 +459,91 @@ func TestPlaceIsolated(t *testing.T) {
 		ctx := context.Background()
 		reversed := cycle.Break(ctx, lv, nil)
 		layers := Assign(ctx, lv, reversed, nil)
-		out := placeIsolated(ctx, lv, reversed, layers, nil, room)
+		out, _ := placeIsolated(ctx, lv, reversed, layers, nil, room)
 		assert.Equal(t, layers, out, "rows [a] and [b] have no room, and the terminal rows are none")
 		assert.Equal(t, at(t, lv, out, "a"), at(t, lv, out, "iso"))
+	})
+}
+
+// following gives lv's node from the flat partner to by id it follows
+// (lgraph.Level.Follow), every other node none.
+func following(t *testing.T, lv *lgraph.Level, from, to string) {
+	t.Helper()
+	lv.Follow = make([]int, len(lv.Nodes))
+	for i := range lv.Follow {
+		lv.Follow[i] = -1
+	}
+	f := slices.IndexFunc(lv.Nodes, func(n lgraph.Node) bool { return n.ID == from })
+	p := slices.IndexFunc(lv.Nodes, func(n lgraph.Node) bool { return n.ID == to })
+	require.True(t, f >= 0 && p >= 0, "%s follows %s", from, to)
+	lv.Follow[f] = p
+}
+
+// TestPlaceIsolated_FollowsAFlatPartner pins S3's flat partners: an
+// isolated node that follows a partner an edge touches takes the
+// partner's layer, whatever layer it adopted, and keeps none, and counts
+// in that row; one whose partner is isolated is placed as any other
+// isolated node, so no node takes its layer from one that follows.
+// Every node is 80 x 40, as in TestPlaceIsolated.
+func TestPlaceIsolated_FollowsAFlatPartner(t *testing.T) {
+	ctx := context.Background()
+	place := func(t *testing.T, lv *lgraph.Level, kept []bool) ([]int, []bool) {
+		t.Helper()
+		reversed := cycle.Break(ctx, lv, nil)
+		return placeIsolated(ctx, lv, reversed, Assign(ctx, lv, reversed, nil), kept, room)
+	}
+	t.Run("a node takes its partner's layer", func(t *testing.T) {
+		lv := lgraphtest.Level(t, "a->b", "b->c", "f")
+		following(t, lv, "f", "c")
+		out, _ := place(t, lv, nil)
+		assert.Equal(t, 2, at(t, lv, out, "f"))
+		assert.Equal(t, at(t, lv, out, "c"), at(t, lv, out, "f"))
+	})
+	t.Run("the control: without the partner, the sources' layer", func(t *testing.T) {
+		lv := lgraphtest.Level(t, "a->b", "b->c", "f")
+		out, _ := place(t, lv, nil)
+		assert.Equal(t, 0, at(t, lv, out, "f"), "no row has 120 of room")
+	})
+	t.Run("a follower counts in its partner's row", func(t *testing.T) {
+		// f joins [a b], 320 wide: c's row then has 240 of room and iso
+		// takes it, where without f it would take a's
+		lv := lgraphtest.Level(t, "a->c", "b->c", "f", "iso")
+		following(t, lv, "f", "a")
+		out, _ := place(t, lv, nil)
+		assert.Equal(t, []int{0, 1}, []int{at(t, lv, out, "f"), at(t, lv, out, "iso")})
+	})
+	t.Run("an isolated partner is not followed", func(t *testing.T) {
+		lv := lgraphtest.Level(t, "a->c", "b->c", "f", "g")
+		alone, _ := place(t, lgraphtest.Level(t, "a->c", "b->c", "f", "g"), nil)
+		following(t, lv, "f", "g")
+		out, _ := place(t, lv, nil)
+		assert.Equal(t, alone, out, "f and g placed as edgeless nodes")
+	})
+	t.Run("a follower that adopted a layer takes its partner's and keeps none", func(t *testing.T) {
+		lv := lgraphtest.Level(t, "a->b", "b->c", "f")
+		following(t, lv, "f", "c")
+		kept := []bool{false, false, false, true} // f adopted layer 0
+		out, still := place(t, lv, kept)
+		assert.Equal(t, at(t, lv, out, "c"), at(t, lv, out, "f"))
+		assert.Equal(t, []bool{false, false, false, false}, still)
+		assert.Equal(t, []bool{false, false, false, true}, kept, "kept is not modified")
+	})
+	t.Run("the record names the partner", func(t *testing.T) {
+		lv := lgraphtest.Level(t, "a->b", "b->c", "f", "iso")
+		following(t, lv, "f", "c")
+		dbg, buf := layoutdbgtest.Capture()
+		reversed := cycle.Break(dbg, lv, nil)
+		placeIsolated(dbg, lv, reversed, Assign(ctx, lv, reversed, nil), nil, room)
+		var got []map[string]any
+		for _, entry := range layoutdbgtest.Records(t, buf) {
+			if entry["decision"] == "isolated_placed" {
+				got = append(got, map[string]any{"node": entry["node"], "layer": entry["layer"], "follows": entry["follows"], "fits": entry["fits"]})
+			}
+		}
+		assert.Equal(t, []map[string]any{
+			{"node": "f", "layer": 2.0, "follows": "c", "fits": nil},
+			{"node": "iso", "layer": 0.0, "follows": nil, "fits": true}, // [c f] is 200 wide: a's row has 120 of room
+		}, got)
 	})
 }
 
