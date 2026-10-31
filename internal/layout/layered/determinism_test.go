@@ -876,8 +876,10 @@ func TestLayout_DeterministicTitleRoom(t *testing.T) {
 // aim at its maps and choices: nested sets whose copies reach one group
 // twice, a fan whose ranks share lanes, labels placed with their copies,
 // labels and copies that cannot clear each other (S10), a nested set
-// degraded because its members copy apart, and a fan pair released
-// because it cannot agree (S8).
+// degraded because its members copy apart, a fan pair released because
+// it cannot agree (S8), a chain of copies that takes the reversals it
+// copies (Rule A), and the fans a grouped source's stand-in keeps on its
+// ports, a congruence's and a degraded set's beside one (S7, Rule C).
 func TestLayout_DeterministicCongruences(t *testing.T) {
 	cases := []struct {
 		name string
@@ -896,6 +898,32 @@ func TestLayout_DeterministicCongruences(t *testing.T) {
 				model.Group{ID: "a", Contains: []string{"n2"}},
 				model.Group{ID: "b", Contains: []string{"m2"}})
 		}, model.Down, true},
+		{"a chain of copies", func(t *testing.T) model.Graph { return threeLevels(t, false) }, model.Down, false},
+		{"a fan from a grouped source", func(t *testing.T) model.Graph { return groupedSource(t, nil) }, model.Right, false},
+		{"a grouped source's fans, a congruence's and a degraded set's", func(t *testing.T) model.Graph {
+			// a second balancer in Edge, lb2, feeds E and F, which do not
+			// correspond (node_count): that set degrades, and Edge keeps
+			// both fans' terminals on their sources' ports
+			return groupedSource(t, func(spec map[string]any) {
+				spec["nodes"] = append(spec["nodes"].([]any), map[string]any{"id": "lb2", "label": "Load Balancer"})
+				groups := spec["groups"].([]any)
+				edge := groups[0].(map[string]any)
+				edge["contains"] = append(edge["contains"].([]any), "lb2")
+				for _, dc := range []string{"e", "f"} {
+					nodes := []string{dc + "_in", dc + "_app"}
+					if dc == "f" {
+						nodes = append(nodes, "f_db")
+					}
+					for _, id := range nodes {
+						spec["nodes"] = append(spec["nodes"].([]any), map[string]any{"id": id, "label": id})
+					}
+					spec["edges"] = append(spec["edges"].([]any), map[string]any{"from": "lb2", "to": dc + "_in"}, map[string]any{"from": dc + "_in", "to": dc + "_app"})
+					groups = append(groups, map[string]any{"id": dc, "label": dc, "contains": nodes})
+				}
+				spec["edges"] = append(spec["edges"].([]any), map[string]any{"from": "f_app", "to": "f_db"})
+				spec["groups"] = groups
+			})
+		}, model.Right, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
