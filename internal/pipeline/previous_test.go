@@ -3,8 +3,10 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"regexp"
 	"testing"
 
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
@@ -168,4 +170,66 @@ func TestRenderWithOptions_PreviousData(t *testing.T) {
 		require.True(t, errors.As(err, &ve), "want ValidationErrors, got %v", err)
 		assert.Equal(t, "previous", ve[0].Field)
 	}
+}
+
+// hemmedSpec has a label that finds no clear spot beside its straight
+// wire under RIGHT, shorter than the label along the flow, so its layout
+// runs again keeping room for it and keeps that run (S8, Label room).
+const hemmedSpec = `{"type":"flow","direction":"RIGHT","nodes":[{"id":"svc","label":"Order Service"},
+{"id":"db","label":"Orders DB","shape":"cylinder"},{"id":"cache","label":"Cache","shape":"cylinder"},{"id":"audit","label":"Audit Log"}],
+"edges":[{"from":"svc","to":"db"},{"from":"svc","to":"cache","label":"async refresh"},{"from":"svc","to":"audit"}]}`
+
+// heldField is the carrier's held labels as an SVG's metadata writes them.
+var heldField = regexp.MustCompile(`,&quot;held&quot;:\{[^}]*\}`)
+
+// TestRenderWithOptions_AnSVGHoldsTheLabelRoomItKept pins C18's held and
+// S13 (Label room) through the SVG: the SVG of a layout whose label room
+// kept its second run names the label it kept room for in its carrier,
+// and a render anchored on it reproduces it byte for byte (C18.1). The
+// same SVG without the field, as written before it existed, anchors as a
+// carrier that held nothing: no held label is read and the second run is
+// compared with the first. A text render anchored on the SVG ignores the
+// held label: the label room is screen-only, so the text art is the one
+// anchored on the SVG without it.
+func TestRenderWithOptions_AnSVGHoldsTheLabelRoomItKept(t *testing.T) {
+	spec := []byte(hemmedSpec)
+	svg, err := RenderWithOptions(context.Background(), spec, Options{})
+	require.NoError(t, err)
+	carrier, err := ParsePrevious(context.Background(), svg, "flow", "svg", "")
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{"svc->cache#0": {model.HeldLabel}}, carrier.Held)
+	again, err := RenderWithOptions(context.Background(), spec, Options{PreviousData: svg})
+	require.NoError(t, err)
+	assert.Equal(t, string(svg), string(again), "C18.1: anchored on its own SVG, the render reproduces")
+
+	old := heldField.ReplaceAll(svg, nil)
+	require.NotEqual(t, string(svg), string(old), "the field is stripped")
+	t.Run("an SVG without held labels", func(t *testing.T) {
+		ctx, log := layoutdbgtest.Capture()
+		_, err := RenderWithOptions(ctx, spec, Options{PreviousData: old})
+		require.NoError(t, err)
+		var kept []map[string]any
+		for _, r := range layoutdbgtest.Records(t, log) {
+			assert.NotEqual(t, "previous_held", r["decision"], "no held label to read")
+			if r["decision"] == "label_room" {
+				assert.Nil(t, r["held"], "no room kept for a held label")
+			}
+			if r["decision"] == "label_room_kept" {
+				kept = append(kept, r)
+			}
+		}
+		require.Len(t, kept, 1)
+		assert.EqualValues(t, 0, kept[0]["held"], "the second run is compared with the first")
+	})
+	t.Run("a text render ignores held labels", func(t *testing.T) {
+		ctx, log := layoutdbgtest.Capture()
+		text, err := RenderWithOptions(ctx, spec, Options{Format: "text", PreviousData: svg})
+		require.NoError(t, err)
+		for _, r := range layoutdbgtest.Records(t, log) {
+			assert.NotEqual(t, "previous_held", r["decision"])
+		}
+		without, err := RenderWithOptions(context.Background(), spec, Options{Format: "text", PreviousData: old})
+		require.NoError(t, err)
+		assert.Equal(t, string(without), string(text))
+	})
 }

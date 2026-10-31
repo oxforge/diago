@@ -1,0 +1,33 @@
+{
+  "type": "flow",
+  "direction": "RIGHT",
+  "nodes": [
+    {"id": "n0", "label": "n0", "shape": "rounded"},
+    {"id": "n1", "label": "n1", "shape": "rect"},
+    {"id": "n2", "label": "n2", "shape": "hexagon"},
+    {"id": "n3", "label": "n3", "shape": "rounded"},
+    {"id": "n5", "label": "n5", "shape": "diamond"},
+    {"id": "n6", "label": "n6", "shape": "parallelogram"},
+    {"id": "n7", "label": "n7", "shape": "cylinder"},
+    {"id": "n8", "label": "n8", "shape": "rounded"}
+  ],
+  "edges": [
+    {"id": "n3->n0#0", "from": "n3", "to": "n0", "label": "HTTPS ack query"},
+    {"id": "n3->n6#0", "from": "n3", "to": "n6", "label": "query"},
+    {"id": "n0->n2#0", "from": "n0", "to": "n2", "label": "HTTPS"},
+    {"id": "n7->n0#0", "from": "n7", "to": "n0", "label": "query sync state", "flat": true},
+    {"id": "n0->n8#0", "from": "n0", "to": "n8", "label": "HTTPS query publish"},
+    {"id": "n2->n3#0", "from": "n2", "to": "n3", "label": "query result subscribe"},
+    {"id": "n3->n2#0", "from": "n3", "to": "n2", "label": "subscribe ack publish"},
+    {"id": "n6->n3#0", "from": "n6", "to": "n3", "label": "read"},
+    {"id": "n1->n2#0", "from": "n1", "to": "n2", "label": "retry later publish query"},
+    {"id": "n5->n3#0", "from": "n5", "to": "n3", "label": "subscribe retry later"},
+    {"id": "n0->n8#1", "from": "n0", "to": "n8", "label": "HTTPS", "flat": true},
+    {"id": "n6->n8#0", "from": "n6", "to": "n8", "label": "publish"},
+    {"id": "n7->n2#0", "from": "n7", "to": "n2", "label": "subscribe query read"},
+    {"id": "n3->n7#0", "from": "n3", "to": "n7", "label": "HTTPS subscribe"}
+  ],
+  "groups": [
+    {"id": "g0", "label": "g0", "contains": ["n0", "n2", "n6"]}
+  ]
+}

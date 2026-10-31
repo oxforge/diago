@@ -45,6 +45,24 @@ func TestLayoutHints_RankedIsOmittedWhenEmpty(t *testing.T) {
 	assert.Equal(t, h.Ranked, back.Ranked)
 }
 
+func TestLayoutHints_HeldIsOmittedWhenEmpty(t *testing.T) {
+	// A carrier whose layout kept no label room is byte-identical to one
+	// written before held existed (C18); one that kept some names, per
+	// edge, what it kept room for, the edges sorted.
+	h := NewLayoutHints()
+	h.Held = map[string][]string{}
+	b, err := json.Marshal(h)
+	require.NoError(t, err)
+	assert.Equal(t, `{"version":1,"scopes":{},"reversed":[]}`, string(b))
+	h.Held = map[string][]string{"e2": {HeldLabel, HeldToCard}, "e1": {HeldFromCard}}
+	b, err = json.Marshal(h)
+	require.NoError(t, err)
+	assert.Equal(t, `{"version":1,"scopes":{},"reversed":[],"held":{"e1":["from_card"],"e2":["label","to_card"]}}`, string(b))
+	var back LayoutHints
+	require.NoError(t, json.Unmarshal(b, &back))
+	assert.Equal(t, h.Held, back.Held)
+}
+
 func TestLayoutHints_EmptyReversedIsArray(t *testing.T) {
 	b, _ := json.Marshal(NewLayoutHints())
 	assert.Equal(t, `{"version":1,"scopes":{},"reversed":[]}`, string(b))

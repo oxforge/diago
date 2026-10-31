@@ -837,7 +837,8 @@ func TestLayout_DeterministicGroups(t *testing.T) {
 // aim at its choices: the second run kept over the first, the edges kept
 // room for in edge order, the one gap a face spreads, right of the first
 // of its held ends in slot order, and their labels placed before the
-// others (S10).
+// others (S10); and, anchored on a carrier that holds labels (S13, Label
+// room), the held labels read and written back in the carrier.
 func TestLayout_DeterministicLabelRoom(t *testing.T) {
 	for _, c := range hemmedCases {
 		for _, dir := range []model.Direction{model.Right, model.Left} {
@@ -849,6 +850,23 @@ func TestLayout_DeterministicLabelRoom(t *testing.T) {
 				}
 			})
 		}
+	}
+	for _, dir := range []model.Direction{model.Right, model.Left} {
+		t.Run("anchored on held labels_"+dir.String(), func(t *testing.T) {
+			g := hemmedGraph(t, keptForLabelRoom, schema.ParseFlow, "", "", dir)
+			fresh, err := Layout(context.Background(), g, screen(), nil)
+			require.NoError(t, err)
+			require.NotEmpty(t, fresh.LayoutHints.Held)
+			anchored := func() string {
+				pg, err := Layout(context.Background(), g, screen(), fresh.LayoutHints)
+				require.NoError(t, err)
+				return layoutJSON(t, pg)
+			}
+			first := anchored()
+			for range 49 {
+				require.Equal(t, first, anchored())
+			}
+		})
 	}
 }
 

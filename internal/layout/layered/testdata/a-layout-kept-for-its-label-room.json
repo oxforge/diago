@@ -1,0 +1,44 @@
+{
+  "type": "flow",
+  "direction": "RIGHT",
+  "nodes": [
+    {"id": "n0", "label": "n0", "shape": "cylinder"},
+    {"id": "n1", "label": "n1", "shape": "rect"},
+    {"id": "n2", "label": "n2", "shape": "cylinder"},
+    {"id": "n3", "label": "n3", "shape": "cylinder"},
+    {"id": "n4", "label": "n4", "shape": "parallelogram"},
+    {"id": "n5", "label": "n5", "shape": "cylinder"},
+    {"id": "n6", "label": "n6", "shape": "circle"},
+    {"id": "n7", "label": "n7", "shape": "rounded"},
+    {"id": "src", "label": "src", "shape": "rect"},
+    {"id": "n2_c0", "label": "n2", "shape": "cylinder"},
+    {"id": "n3_c0", "label": "n3", "shape": "cylinder"}
+  ],
+  "edges": [
+    {"id": "n7->n6#0", "from": "n7", "to": "n6", "label": "publish"},
+    {"id": "n0->n5#0", "from": "n0", "to": "n5", "label": "ack read write"},
+    {"id": "n1->n5#0", "from": "n1", "to": "n5", "label": "publish result read"},
+    {"id": "n7->n3#0", "from": "n7", "to": "n3", "label": "ack publish"},
+    {"id": "n1->n4#0", "from": "n1", "to": "n4", "label": "query read"},
+    {"id": "n0->n6#0", "from": "n0", "to": "n6", "label": "HTTPS"},
+    {"id": "n3->n5#0", "from": "n3", "to": "n5", "label": "publish subscribe write"},
+    {"id": "n4->n6#0", "from": "n4", "to": "n6", "label": "HTTPS"},
+    {"id": "n2->n3#0", "from": "n2", "to": "n3", "label": "query subscribe"},
+    {"id": "n5->n1#0", "from": "n5", "to": "n1", "label": "retry later publish"},
+    {"id": "n5->n1#1", "from": "n5", "to": "n1", "label": "query publish"},
+    {"id": "n6->n3#0", "from": "n6", "to": "n3", "label": "sync state publish query"},
+    {"id": "n2->n3#1", "from": "n2", "to": "n3", "label": "HTTPS subscribe result"},
+    {"id": "src->n3", "from": "src", "to": "n3", "label": "retry later read result"},
+    {"id": "n7->n3#0_c0", "from": "n7", "to": "n3_c0", "label": "retry later"},
+    {"id": "n3->n5#0_c0", "from": "n3_c0", "to": "n5", "label": "result"},
+    {"id": "n2->n3#0_c0", "from": "n2_c0", "to": "n3_c0", "label": "ack"},
+    {"id": "n6->n3#0_c0", "from": "n6", "to": "n3_c0", "label": "subscribe HTTPS"},
+    {"id": "n2->n3#1_c0", "from": "n2_c0", "to": "n3_c0", "label": "ack write retry later"},
+    {"id": "src->n3_c0", "from": "src", "to": "n3_c0", "label": "read"}
+  ],
+  "groups": [
+    {"id": "g0", "label": "G0", "contains": ["n2", "n3"]},
+    {"id": "g1", "label": "G1", "contains": ["n1", "n4", "n5", "n6"]},
+    {"id": "g0_c0", "label": "G0", "contains": ["n2_c0", "n3_c0"]}
+  ]
+}
