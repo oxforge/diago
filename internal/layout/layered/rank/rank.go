@@ -63,7 +63,9 @@ func assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []i
 
 // Adopt returns layers, the longest-path layering, with the previous
 // layers adopted wherever the level still allows them (S13), and which
-// nodes adopted theirs; layers is not modified. The previous layers are
+// nodes adopted theirs; layers is not modified. previous holds one entry
+// per node of lv, as layers does: the node's layer in the previous
+// layout, or -1 for none. The previous layers are
 // first aligned with layers: shifted alike, by the amount under which the
 // most of them are adopted, among those that put one of them exactly on
 // its node's layer in layers, the highest the node can take; on a tie,
@@ -77,7 +79,9 @@ func assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []i
 // go. Then every node is pushed below its predecessors, which moves only
 // nodes without a previous layer, since adopting left them the room.
 // Tighten renumbers the result. An aligned layer past the int range
-// saturates at its end.
+// saturates at its end. S2 leaves lv acyclic; on a cyclic level, which
+// none is, the checks still end, and the push stops after one pass per
+// node and logs layer_cascade_bounded.
 func Adopt(ctx context.Context, lv *lgraph.Level, reversed []bool, layers, previous []int) ([]int, []bool) {
 	adj := adjacent(lv, reversed)
 	var visit, shifts []int
@@ -106,7 +110,10 @@ func Adopt(ctx context.Context, lv *lgraph.Level, reversed []bool, layers, previ
 		"phase", "anchoring", "module", "diago", "spec_ref", "S13",
 		"shift", shift, "adopted", most, "nodes", len(visit), "shifts", shifts)
 	out, adopted := adoptAt(ctx, lv, adj, layers, previous, visit, shift, true)
-	for range max(1, len(out)) {
+	// An acyclic level settles within one pass per node, since each pass
+	// carries every push one edge further; only a cycle runs into the bound.
+	sweeps, settled := max(1, len(out)), false
+	for range sweeps {
 		pushed := false
 		for v := range out {
 			for _, s := range adj.succs[v] {
@@ -119,8 +126,14 @@ func Adopt(ctx context.Context, lv *lgraph.Level, reversed []bool, layers, previ
 			}
 		}
 		if !pushed {
+			settled = true
 			break
 		}
+	}
+	if !settled {
+		layoutdbg.Decision(ctx, "layer_cascade_bounded",
+			"phase", "anchoring", "module", "diago", "spec_ref", "S13",
+			"sweeps", sweeps)
 	}
 	return out, adopted
 }
@@ -135,7 +148,9 @@ func adoptAt(ctx context.Context, lv *lgraph.Level, adj adjacency, layers, previ
 	adopted := make([]bool, len(out))
 	// deepest is the deepest layer node v can end up on: its own when it
 	// has a previous layer, visited already, since it lies deeper; else
-	// one above the shallowest that its successors allow.
+	// one above the shallowest that its successors allow. A node is known
+	// before its successors are read, as unbounded, so that on a cyclic
+	// level, which S2 never leaves, a walk that comes back to it ends.
 	deepest := make([]int, len(out))
 	known := make([]bool, len(out))
 	var reach func(v int) int
@@ -144,11 +159,12 @@ func adoptAt(ctx context.Context, lv *lgraph.Level, adj adjacency, layers, previ
 			return out[v]
 		}
 		if !known[v] {
+			deepest[v], known[v] = math.MaxInt, true
 			d := math.MaxInt
 			for _, s := range adj.succs[v] {
 				d = min(d, reach(s)-1)
 			}
-			deepest[v], known[v] = d, true
+			deepest[v] = d
 		}
 		return deepest[v]
 	}
@@ -163,9 +179,12 @@ func adoptAt(ctx context.Context, lv *lgraph.Level, adj adjacency, layers, previ
 				break
 			}
 		}
-		for _, s := range adj.succs[v] {
-			if reason == "" && reach(s) <= want {
-				reason = "successor:" + lv.Nodes[s].ID
+		if reason == "" {
+			for _, s := range adj.succs[v] {
+				if reach(s) <= want {
+					reason = "successor:" + lv.Nodes[s].ID
+					break
+				}
 			}
 		}
 		if reason != "" {

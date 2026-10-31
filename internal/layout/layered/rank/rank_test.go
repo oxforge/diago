@@ -315,6 +315,31 @@ func TestAssign_APushCascadesThroughEveryPass(t *testing.T) {
 	assert.Contains(t, recs, "layer_adopted a")
 	pushed := slices.DeleteFunc(slices.Clone(recs), func(r string) bool { return !strings.HasPrefix(r, "layer_pushed") })
 	assert.Equal(t, []string{"layer_pushed b", "layer_pushed c"}, pushed, "c only once b has moved")
+	assert.NotContains(t, strings.Join(recs, "\n"), "layer_cascade_bounded", "a push over two passes settles within the bound")
+}
+
+// TestAdopt_ACyclicLevelEnds: S2 leaves every level acyclic, so Adopt
+// never meets a cycle (S13). Handed one, it still ends: v, with a
+// previous layer, feeds a and b, new, which feed each other. Checking v's
+// successors walks the cycle without recursing forever, and the push
+// round it, which never settles, stops after one pass per node and is
+// recorded.
+func TestAdopt_ACyclicLevelEnds(t *testing.T) {
+	lv := lgraphtest.Level(t, "v->a", "a->b", "b->a")
+	reversed := make([]bool, len(lv.Edges))
+	ctx, buf := layoutdbgtest.Capture()
+	out, adopted := Adopt(ctx, lv, reversed, LongestPath(lv, reversed), []int{0, -1, -1})
+	assert.Equal(t, []bool{true, false, false}, adopted)
+	assert.Equal(t, 0, out[0], "v keeps its layer")
+	var bounded []map[string]any
+	for _, r := range layoutdbgtest.Records(t, buf) {
+		if r["decision"] == "layer_cascade_bounded" {
+			bounded = append(bounded, r)
+		}
+	}
+	require.Len(t, bounded, 1)
+	assert.Equal(t, "anchoring", bounded[0]["phase"])
+	assert.Equal(t, float64(3), bounded[0]["sweeps"], "one pass per node")
 }
 
 // TestAdopt_ExtremeLayersDoNotWrap: a carrier's layers are unbounded, so
