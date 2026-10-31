@@ -1,0 +1,20 @@
+{
+  "type": "class",
+  "classes": [
+    {"id": "Animal"},
+    {"id": "Dog"},
+    {"id": "Pet"},
+    {"id": "Owner"},
+    {"id": "Club"},
+    {"id": "Vet"},
+    {"id": "Clinic"}
+  ],
+  "relations": [
+    {"from": "Dog", "to": "Animal", "kind": "inheritance"},
+    {"from": "Dog", "to": "Pet", "kind": "inheritance"},
+    {"from": "Owner", "to": "Dog", "kind": "composition", "label": "keeps", "from_card": "1", "to_card": "many"},
+    {"from": "Club", "to": "Owner", "kind": "aggregation", "label": "members", "from_card": "0..1", "to_card": "*"},
+    {"from": "Vet", "to": "Dog", "kind": "association", "label": "treats", "directed": true},
+    {"from": "Vet", "to": "Clinic", "kind": "association"}
+  ]
+}

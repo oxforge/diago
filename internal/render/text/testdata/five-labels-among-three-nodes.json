@@ -1,0 +1,3 @@
+{"type":"flow","direction":"UP",
+ "nodes":[{"id":"n0","label":"n0"},{"id":"n1","label":"n1"},{"id":"n2","label":"n2"}],
+ "edges":[{"id":"e0","from":"n2","to":"n0","label":"write"},{"id":"e1","from":"n1","to":"n2","label":"publish"},{"id":"e2","from":"n0","to":"n2","label":"publish"},{"id":"e3","from":"n2","to":"n0","label":"ack"},{"id":"e4","from":"n0","to":"n1","label":"read"}]}

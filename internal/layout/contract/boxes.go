@@ -7,8 +7,9 @@ import (
 	"github.com/oxforge/diago/internal/model"
 )
 
-// boxOverlapTol is the overlap, on both axes, of two boxes, or the depth a
-// wire runs inside a title or label box, that C13 and C14 report.
+// boxOverlapTol is the overlap, on both axes, of two boxes, that C13 and
+// C14.1 report, or the depth a wire runs inside a title box, that C13
+// reports; a label box's is sideTol (C14.2).
 const boxOverlapTol = 0.5
 
 // overlap returns the overlap of two boxes on each axis (negative when

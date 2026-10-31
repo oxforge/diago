@@ -216,7 +216,7 @@ func TestPlaceText_ARunElsewhereInTheSeedsRowLeavesTheWireVertical(t *testing.T)
 			g.hline(a.x, b.x, a.y, styleSolid)
 		}
 	}
-	require.True(t, placeText(g, pts, cellPoint{12, 2}, "yes"))
+	require.True(t, placeText(g, []cellEdge{{pts: pts}}, 0, cellPoint{12, 2}, "yes"))
 	assert.Equal(t, "yes", string([]rune{g.glyphAt(12, 2), g.glyphAt(13, 2), g.glyphAt(14, 2)}), "at the seed:\n%s", g.String())
 }
 
@@ -238,12 +238,12 @@ func TestPlaceText_AWideTextTakesARunOfItsDisplayWidth(t *testing.T) {
 	g := newCharGrid(12, 3)
 	g.vline(0, 2, 2, styleSolid)
 	g.setGlyph(9, 1, 'x') // the four cells from the seed and a slack cell each side are clear
-	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, "数据"))
+	require.True(t, placeText(g, []cellEdge{{pts: []cellPoint{{2, 0}, {2, 2}}}}, 0, cellPoint{4, 1}, "数据"))
 	assert.Equal(t, '数', g.runeAt(4, 1), "at the seed:\n%s", g.String())
 	g = newCharGrid(12, 3)
 	g.vline(0, 2, 2, styleSolid)
 	g.setGlyph(8, 1, 'x') // no slack cell after the four at the seed
-	require.True(t, placeText(g, []cellPoint{{2, 0}, {2, 2}}, cellPoint{4, 1}, "数据"))
+	require.True(t, placeText(g, []cellEdge{{pts: []cellPoint{{2, 0}, {2, 2}}}}, 0, cellPoint{4, 1}, "数据"))
 	assert.NotEqual(t, '数', g.runeAt(4, 1), "not at the seed:\n%s", g.String())
 }
 
@@ -352,7 +352,10 @@ func TestDrawAt_AShorterLinesBlankKeepsAFrameSide(t *testing.T) {
 }
 
 // An unresolved block takes a spot of the ladder only where every one of
-// its rows fits: here ink on the seed's second row sends it along the row.
+// its rows fits: here ink on the seed's second row sends it a row up. The
+// first spot along the row clear of the ink on both rows, three cells
+// along, lies four blank columns from the wire, past the two cells a
+// label keeps within (S10 Text cells).
 func TestPlaceText_ABlockFitsOnEveryRow(t *testing.T) {
 	scene := func(ink bool) *charGrid {
 		g := newCharGrid(12, 4)
@@ -363,12 +366,12 @@ func TestPlaceText_ABlockFitsOnEveryRow(t *testing.T) {
 		return g
 	}
 	g := scene(false)
-	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, "ab\nc"))
+	require.True(t, placeText(g, []cellEdge{{pts: []cellPoint{{1, 0}, {1, 3}}}}, 0, cellPoint{3, 1}, "ab\nc"))
 	assert.Equal(t, [2]rune{'a', 'c'}, [2]rune{g.runeAt(3, 1), g.runeAt(3, 2)}, "at the seed, the control:\n%s", g.String())
 
 	g = scene(true)
-	require.True(t, placeText(g, []cellPoint{{1, 0}, {1, 3}}, cellPoint{3, 1}, "ab\nc"))
-	assert.Equal(t, [2]rune{'a', 'c'}, [2]rune{g.runeAt(6, 1), g.runeAt(6, 2)}, "three cells along, clear of the ink on both rows:\n%s", g.String())
+	require.True(t, placeText(g, []cellEdge{{pts: []cellPoint{{1, 0}, {1, 3}}}}, 0, cellPoint{3, 1}, "ab\nc"))
+	assert.Equal(t, [2]rune{'a', 'c'}, [2]rune{g.runeAt(3, 0), g.runeAt(3, 1)}, "a row up, clear of the ink on both rows:\n%s", g.String())
 }
 
 // TestPlaceText_ABlockAboveAHorizontalWireEndsNextToIt: a horizontal wire
@@ -389,11 +392,82 @@ func TestPlaceText_ABlockAboveAHorizontalWireEndsNextToIt(t *testing.T) {
 				g.setGlyph(x, y, 'x')
 			}
 		}
-		require.True(t, placeText(g, []cellPoint{{0, 6}, {19, 6}}, cellPoint{5, 6}, tc.text), "%q:\n%s", tc.text, g.String())
+		require.True(t, placeText(g, []cellEdge{{pts: []cellPoint{{0, 6}, {19, 6}}}}, 0, cellPoint{5, 6}, tc.text), "%q:\n%s", tc.text, g.String())
 		lines := strings.Split(tc.text, "\n")
 		for i, l := range lines {
 			assert.Equal(t, rune(l[0]), g.runeAt(5, tc.top+i), "%q: line %d on row %d:\n%s", tc.text, i, tc.top+i, g.String())
 		}
 		assert.Equal(t, 5, tc.top+len(lines)-1, "its last row next to the wire")
 	}
+}
+
+// wired is a grid of cols by rows with each of edges' wires drawn, solid,
+// along its polyline.
+func wired(cols, rows int, edges []cellEdge) *charGrid {
+	g := newCharGrid(cols, rows)
+	for _, ce := range edges {
+		ce.style = styleSolid
+		drawEdgeRuns(g, ce)
+	}
+	return g
+}
+
+// TestPlaceText_KeepsWithinTwoCellsOfItsWire: the ladder takes a spot a
+// blank column or a blank row from its edge's wire, and refuses one two
+// blank columns or two blank rows from it (S10 Text cells), moving on to
+// the next spot of its ladder. Across: the wire runs down column 2, and
+// abc, seeded at column 4, a blank column from it, is drawn there; seeded
+// at column 5, two blank columns from it, it is drawn at column 4, the
+// first spot of its ladder within two cells. Along: the wire runs down
+// column 4 and ends on row 3, and abc, over its column, seeded on row 5, a
+// blank row below its end, is drawn there; seeded on row 6, two blank
+// rows below it, it is drawn a row up, on row 5.
+func TestPlaceText_KeepsWithinTwoCellsOfItsWire(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		wire   []cellPoint
+		seed   cellPoint
+		drawn  cellPoint
+		cols   int
+		blanks string
+	}{
+		{"a blank column", []cellPoint{{2, 0}, {2, 6}}, cellPoint{4, 3}, cellPoint{4, 3}, 14, "column"},
+		{"two blank columns", []cellPoint{{2, 0}, {2, 6}}, cellPoint{5, 3}, cellPoint{4, 3}, 14, "column"},
+		{"a blank row", []cellPoint{{4, 0}, {4, 3}}, cellPoint{3, 5}, cellPoint{3, 5}, 10, "row"},
+		{"two blank rows", []cellPoint{{4, 0}, {4, 3}}, cellPoint{3, 6}, cellPoint{3, 5}, 10, "row"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edges := []cellEdge{{pts: tc.wire}}
+			g := wired(tc.cols, 9, edges)
+			require.True(t, placeText(g, edges, 0, tc.seed, "abc"), "%s:\n%s", tc.name, g.String())
+			assert.Equal(t, "abc", string([]rune{g.runeAt(tc.drawn.x, tc.drawn.y), g.runeAt(tc.drawn.x+1, tc.drawn.y), g.runeAt(tc.drawn.x+2, tc.drawn.y)}),
+				"drawn from %v, a %s at most from its wire:\n%s", tc.drawn, tc.blanks, g.String())
+		})
+	}
+}
+
+// TestPlaceText_ATieReadsAsItsOwnWire: e's wire runs down column 2 and
+// f's down column 7, and ab, seeded on columns 4..5, lies a blank column
+// from each: text has no own-wire slack, so a tie reads as e's and the
+// ladder draws ab at its seed (S10 Text cells).
+func TestPlaceText_ATieReadsAsItsOwnWire(t *testing.T) {
+	edges := []cellEdge{{pts: []cellPoint{{2, 0}, {2, 6}}}, {pts: []cellPoint{{7, 0}, {7, 6}}}}
+	g := wired(12, 7, edges)
+	require.True(t, placeText(g, edges, 0, cellPoint{4, 3}, "ab"), "%s", g.String())
+	assert.Equal(t, [2]rune{'a', 'b'}, [2]rune{g.runeAt(4, 3), g.runeAt(5, 3)}, "at the seed:\n%s", g.String())
+}
+
+// TestPlaceText_ReadsEachLinesCells: a block is read on the cells of its
+// lines, not on its whole box (S10 Text cells). long over ab, seeded at
+// (6, 2), takes columns 6..9 of row 2 and, centered, 7..8 of row 3; e's
+// wire runs down column 11, a blank column from long. f's wire runs along
+// row 4 to column 5, diagonally next to the box's blank corner cell,
+// (6, 3), but a blank column from ab and a blank row from long: as near
+// the lines as e's wire, a tie, so the block is e's and drawn at its
+// seed, where the whole box would lie nearer f's wire.
+func TestPlaceText_ReadsEachLinesCells(t *testing.T) {
+	edges := []cellEdge{{pts: []cellPoint{{11, 0}, {11, 6}}}, {pts: []cellPoint{{0, 4}, {5, 4}}}}
+	g := wired(14, 7, edges)
+	require.True(t, placeText(g, edges, 0, cellPoint{6, 2}, "long\nab"), "%s", g.String())
+	assert.Equal(t, [2]rune{'l', 'a'}, [2]rune{g.runeAt(6, 2), g.runeAt(7, 3)}, "at the seed:\n%s", g.String())
 }

@@ -1,6 +1,11 @@
 package text
 
 import (
+	"context"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,7 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/cells"
+	"github.com/oxforge/diago/internal/layout/layered"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // cellNode builds a node whose box covers cells [col, col+w) x [row, row+h).
@@ -189,6 +197,253 @@ func TestRender_LabelThatFitsNowhereIsReported(t *testing.T) {
 	}
 	if strings.Contains(r.Art, "far too long") {
 		t.Fatalf("dropped label must not be drawn:\n%s", r.Art)
+	}
+}
+
+// flowText lays the flow spec testdata/name out in the text profile under
+// dir, with ctx's debug logger when it has one, and renders it.
+func flowText(t *testing.T, ctx context.Context, name string, dir model.Direction) (*model.PositionedGraph, Result) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", name))
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	g.Direction = dir
+	tg, cfg := layered.ForText(ctx, *g)
+	pg, err := layered.Layout(ctx, tg, cfg, nil)
+	require.NoError(t, err)
+	return pg, mustRender(t, pg)
+}
+
+// edgeByID is pg's edge id.
+func edgeByID(t *testing.T, pg *model.PositionedGraph, id string) model.PositionedEdge {
+	t.Helper()
+	i := slices.IndexFunc(pg.Edges, func(e model.PositionedEdge) bool { return e.ID == id })
+	require.GreaterOrEqual(t, i, 0, "edge %s", id)
+	return pg.Edges[i]
+}
+
+// artCells is a block of cells of the art: columns x to x+w-1 of rows y
+// to y+h-1.
+type artCells struct{ x, y, w, h int }
+
+// findOnce is the cells the art of r draws s in, a text of one line that
+// must occur in it once.
+func findOnce(t *testing.T, r Result, s string) artCells {
+	t.Helper()
+	var at []artCells
+	for row, line := range strings.Split(r.Art, "\n") {
+		for off := 0; ; {
+			i := strings.Index(line[off:], s)
+			if i < 0 {
+				break
+			}
+			at = append(at, artCells{cells.Width(line[:off+i]), row + r.TopRow, cells.Width(s), 1})
+			off += i + len(s)
+		}
+	}
+	require.Len(t, at, 1, "%q must occur once in the art:\n%s", s, r.Art)
+	return at[0]
+}
+
+// wiresRead is how a reader of the art takes the cells of a label's lines
+// (S10 Text cells), measured apart from the renderer, on the cells each
+// segment of a wire of the layout takes, a point on a cell boundary in the
+// cell right of it or below it: by edge id, how far the lines lie from
+// its wire, hypot(dc, 2·dr), dc and dr the blank columns and rows between
+// them; and how many cells from its own wire they lie, the larger of the
+// column and the row differences of their nearest cells (1 beside it).
+type wiresRead struct {
+	dist  map[string]float64
+	reach int
+}
+
+// readWires reads the cells ls of a label of edge id against pg's wires.
+func readWires(pg *model.PositionedGraph, id string, ls []artCells) wiresRead {
+	w := wiresRead{dist: map[string]float64{}, reach: math.MaxInt}
+	for _, e := range pg.Edges {
+		d := math.Inf(1)
+		for k := 1; k < len(e.Points); k++ {
+			a, b := e.Points[k-1], e.Points[k]
+			x0, y0 := px2col(min(a.X, b.X)), px2row(min(a.Y, b.Y))
+			seg := artCells{x0, y0, px2col(max(a.X, b.X)) - x0 + 1, px2row(max(a.Y, b.Y)) - y0 + 1}
+			for _, l := range ls {
+				cols := max(l.x-(seg.x+seg.w-1), seg.x-(l.x+l.w-1), 0)
+				rows := max(l.y-(seg.y+seg.h-1), seg.y-(l.y+l.h-1), 0)
+				d = min(d, math.Hypot(float64(max(cols-1, 0)), 2*float64(max(rows-1, 0))))
+				if e.ID == id {
+					w.reach = min(w.reach, max(cols, rows))
+				}
+			}
+		}
+		w.dist[e.ID] = d
+	}
+	return w
+}
+
+// beside reports whether w reads as edge id's: within two cells of its
+// wire, and no other edge's wire nearer.
+func (w wiresRead) beside(id string) bool {
+	for k, d := range w.dist {
+		if k != id && d < w.dist[id] {
+			return false
+		}
+	}
+	return w.reach <= 2
+}
+
+// TestRender_AnUnresolvedLabelStaysBesideItsOwnWire: the renderer's
+// ladder draws a label or a cardinality S10 left unresolved only where a
+// reader takes it for its own edge's, measured on the cells it draws each
+// line of the text and each run of a wire in: within two cells of its own
+// wire, and no other edge's wire strictly nearer; where its ladder holds
+// no such spot it drops the text and reports it (S10 Text cells).
+func TestRender_AnUnresolvedLabelStaysBesideItsOwnWire(t *testing.T) {
+	t.Run("a label between two loops", func(t *testing.T) {
+		// testdata/three-labels-between-two-nodes.json: forward's
+		// "advance" runs from a to b between the loops of back and retry,
+		// both b to a, one on either side. S10 leaves it unresolved, and
+		// the ladder once drew it beside back's wire, eleven cells from
+		// its own. back's "restart" and retry's "refresh", which S10
+		// resolved, are the controls.
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(dir.String(), func(t *testing.T) {
+				pg, r := flowText(t, context.Background(), "three-labels-between-two-nodes.json", dir)
+				require.True(t, edgeByID(t, pg, "forward").LabelUnresolved, "S10 leaves advance unresolved")
+				for _, id := range []string{"back", "retry"} {
+					e := edgeByID(t, pg, id)
+					w := readWires(pg, id, []artCells{findOnce(t, r, e.Label)})
+					assert.True(t, w.beside(id), "%q beside its own wire: %+v\n%s", e.Label, w, r.Art)
+				}
+				if slices.Contains(r.DroppedLabels, DroppedLabel{ID: "forward", From: "a", To: "b", Label: "advance"}) {
+					assert.NotContains(t, r.Art, "advance", "a dropped label is not drawn")
+					return
+				}
+				w := readWires(pg, "forward", []artCells{findOnce(t, r, "advance")})
+				assert.True(t, w.beside("forward"), "advance beside its own wire, or dropped: %+v\n%s", w, r.Art)
+			})
+		}
+	})
+	t.Run("the plugin example", func(t *testing.T) {
+		// testdata/architecture.v2.json, the plugin's worked example:
+		// "reads old + new" (e-cmd-decode) once fell back under
+		// decodeDocument, nearer the "IR graphs" wire (e-decode-diff)
+		// than its own
+		pg, r := flowText(t, context.Background(), "architecture.v2.json", model.Down)
+		w := readWires(pg, "e-cmd-decode", []artCells{findOnce(t, r, "reads old + new")})
+		assert.LessOrEqual(t, w.dist["e-cmd-decode"], w.dist["e-decode-diff"], "%+v\n%s", w, r.Art)
+		assert.True(t, w.beside("e-cmd-decode"), "%+v\n%s", w, r.Art)
+	})
+	t.Run("a cardinality", func(t *testing.T) {
+		// e's wire runs down column 6 and f's down column 16. f's label
+		// "ok", resolved on columns 8..9 of row 4, takes the seed of e's
+		// unresolved cardinality "1..*": the first spot of the ladder
+		// with room, columns 11..14, lies beside f's wire; the next,
+		// mirrored to the other side of e's wire, columns 1..4, is e's.
+		pos, w := boxAt(8, 4, 4)
+		okPos, okW := boxAt(8, 4, 2)
+		pg := &model.PositionedGraph{
+			Edges: []model.PositionedEdge{
+				{ID: "e", Points: []model.Point{{X: 52, Y: 8}, {X: 52, Y: 184}},
+					ToCard: &model.EndLabel{Text: "1..*", Pos: pos, Width: w, Height: cellH, Unresolved: true}},
+				{ID: "f", Points: []model.Point{{X: 132, Y: 8}, {X: 132, Y: 184}},
+					Label: "ok", LabelPos: okPos, LabelWidth: okW, LabelHeight: cellH},
+			},
+			Width: 20 * cellW, Height: 12 * cellH,
+		}
+		r := mustRender(t, pg)
+		require.Empty(t, r.DroppedLabels)
+		assert.Equal(t, "ok", textAt(t, r, 8, 4, 2), "f's label at its box:\n%s", r.Art)
+		at := findOnce(t, r, "1..*")
+		assert.Equal(t, artCells{1, 4, 4, 1}, at, "the cardinality left of e's wire:\n%s", r.Art)
+		assert.True(t, readWires(pg, "e", []artCells{at}).beside("e"), "%s", r.Art)
+	})
+	t.Run("a label of two lines", func(t *testing.T) {
+		// e's wire runs down column 8 and f's along row 6 from column 10.
+		// At the seed, columns 10..13 of rows 4 and 5, the label's first
+		// line lies nearer e's wire, but its second, on row 5, right above
+		// f's wire, lies nearer f's: every line counts, so the ladder
+		// moves on to the first spot both lines read as e's, mirrored to
+		// the other side of e's wire. The control: a label of one line at
+		// the same seed, on row 4, is drawn there.
+		scene := func(label string, rows int) (*model.PositionedGraph, Result) {
+			pos, w, h := blockAt(10, 4, 4, rows)
+			pg := &model.PositionedGraph{
+				Edges: []model.PositionedEdge{
+					{ID: "e", Points: []model.Point{{X: 68, Y: 8}, {X: 68, Y: 184}},
+						Label: label, LabelPos: pos, LabelWidth: w, LabelHeight: h, LabelUnresolved: true},
+					{ID: "f", Points: []model.Point{{X: 84, Y: 104}, {X: 204, Y: 104}}},
+				},
+				Width: 28 * cellW, Height: 12 * cellH,
+			}
+			return pg, mustRender(t, pg)
+		}
+		pg, r := scene("long", 1)
+		require.Empty(t, r.DroppedLabels)
+		assert.Equal(t, "long", textAt(t, r, 10, 4, 4), "one line at the seed:\n%s", r.Art)
+		assert.True(t, readWires(pg, "e", []artCells{{10, 4, 4, 1}}).beside("e"))
+
+		pg, r = scene("ab\nlong", 2)
+		require.Empty(t, r.DroppedLabels)
+		assert.Equal(t, [2]artCells{{4, 4, 2, 1}, {3, 5, 4, 1}}, [2]artCells{findOnce(t, r, "ab"), findOnce(t, r, "long")},
+			"both lines left of e's wire:\n%s", r.Art)
+		assert.True(t, readWires(pg, "e", []artCells{{4, 4, 2, 1}, {3, 5, 4, 1}}).beside("e"))
+	})
+}
+
+// TestRender_ReadsTheNearestWireAsTheLabelsStageDoes pins the renderer's
+// reading of a block (readBlock) to S10's text measure, each on the cells
+// it draws: where S10 leaves a label unresolved, label_unresolved records
+// how much nearer than its own wire another edge's lies to the box it
+// falls back to (nearer), and the renderer, reading the block at that
+// box, the seed of its ladder, finds the same. In
+// testdata/three-labels-between-two-nodes.json forward's "advance" falls
+// back under every direction: under DOWN and UP back's wire lies a column
+// nearer; under RIGHT and LEFT, where every spot of its own wire covers a
+// node or another label, it takes the least overlap below the nodes, two
+// blank rows from its own wire and one from retry's, 2 nearer, a row
+// counting twice a column. In
+// testdata/five-labels-among-three-nodes.json e2's "publish" falls back
+// under DOWN and UP 2 nearer e3's wire than its own: under DOWN e3's wire
+// lies a blank column from it and its own three; under UP e3's a blank
+// row and its own four blank columns, a row counting twice a column (as
+// wide as one, it would lie 3 nearer).
+func TestRender_ReadsTheNearestWireAsTheLabelsStageDoes(t *testing.T) {
+	for _, tc := range []struct {
+		spec, edge string
+		dir        model.Direction
+		nearer     float64
+	}{
+		{"three-labels-between-two-nodes.json", "forward", model.Down, 1},
+		{"three-labels-between-two-nodes.json", "forward", model.Up, 1},
+		{"three-labels-between-two-nodes.json", "forward", model.Right, 2},
+		{"three-labels-between-two-nodes.json", "forward", model.Left, 2},
+		{"five-labels-among-three-nodes.json", "e2", model.Down, 2},
+		{"five-labels-among-three-nodes.json", "e2", model.Up, 2},
+	} {
+		t.Run(tc.spec+"/"+tc.dir.String(), func(t *testing.T) {
+			ctx, log := layoutdbgtest.Capture()
+			pg, _ := flowText(t, ctx, tc.spec, tc.dir)
+			recs := slices.DeleteFunc(layoutdbgtest.Records(t, log), func(r map[string]any) bool {
+				return r["decision"] != "label_unresolved" || r["edge"] != tc.edge
+			})
+			require.Len(t, recs, 1, "S10 leaves %s's label unresolved", tc.edge)
+			require.InDelta(t, tc.nearer, recs[0]["nearer"], 1e-9, "S10's measure at its box")
+
+			nodes := make(map[string]model.PositionedNode, len(pg.Nodes))
+			for _, n := range pg.Nodes {
+				nodes[n.ID] = n
+			}
+			edges := make([]cellEdge, len(pg.Edges))
+			for i, e := range pg.Edges {
+				ce, err := toCellEdge(e, nodes)
+				require.NoError(t, err)
+				edges[i] = ce
+			}
+			i := slices.IndexFunc(edges, func(ce cellEdge) bool { return ce.id == tc.edge })
+			r := readBlock(edges, i, *edges[i].labelAt, edges[i].label)
+			assert.InDelta(t, tc.nearer, max(math.Sqrt(float64(r.own))-math.Sqrt(float64(r.other)), 0), 1e-9, "the renderer's at its seed: %+v", r)
+		})
 	}
 }
 

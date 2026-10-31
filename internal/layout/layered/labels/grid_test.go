@@ -96,9 +96,9 @@ func crowd(seed int64, n, m int, text bool) (nodes []Rect, groups []Rect, edges 
 	}
 	size := func(w, h float64) Size {
 		if text {
-			return Size{math.Round(w / unit), 1}
+			return Size{W: math.Round(w / unit), H: 1}
 		}
-		return Size{w, h}
+		return Size{W: w, H: h}
 	}
 	for i := range n {
 		x := float64(i/2) * 3 * gap

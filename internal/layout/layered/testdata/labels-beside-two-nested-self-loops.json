@@ -1,0 +1,15 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "connecting", "label": "Connecting"},
+    {"id": "downloading", "label": "Downloading"},
+    {"id": "verifying", "label": "Verifying"}
+  ],
+  "edges": [
+    {"from": "connecting", "to": "downloading", "label": "connected"},
+    {"from": "downloading", "to": "downloading", "label": "chunk"},
+    {"from": "downloading", "to": "downloading", "label": "retry"},
+    {"from": "downloading", "to": "verifying", "label": "complete"}
+  ]
+}

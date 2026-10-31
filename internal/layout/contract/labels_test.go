@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -94,6 +95,27 @@ func TestC13_C14_2_TheToleranceIsADepth(t *testing.T) {
 	}
 	assert.False(t, has(label(83+1e-9), "C14.2", "a->b#0"))
 	assert.True(t, has(label(83.6), "C14.2", "a->b#0"))
+}
+
+// TestCheck_ASegmentOnALabelBoxSideIsNoStrike: the labels stage put a
+// label's box with its left side at x and a wire of another edge on that
+// side; the box rebuilt from its center lands a rounding step left of x
+// (x + w/2 - w/2 is x - 1.14e-13), so the wire runs a rounding step inside
+// it. Within float noise of a side it runs along, a segment lies on the
+// side and strikes nothing, as the labels stage reads it (C14.2, S10);
+// 1e-3 inside, it strikes the box.
+func TestCheck_ASegmentOnALabelBoxSideIsNoStrike(t *testing.T) {
+	const x, w = 996.238541667, 89.5390625
+	struck := func(at float64) []Violation {
+		e := wire("a", "b", 960, 0, 960, 300) // 36 px left of the box
+		e.Label, e.LabelPos, e.LabelWidth, e.LabelHeight = "publish write sync state", &model.Point{X: x + w/2, Y: 150}, w, 16
+		return filter(check(layout(1200, 300, nil, e, wire("c", "d", at, 100, at, 200))), "C14.2")
+	}
+	assert.Empty(t, struck(x), "on the side the labels stage put")
+	assert.Empty(t, struck(x+1e-13), "a rounding step inside it")
+	assert.Empty(t, struck(math.Nextafter(x+w, 0)), "a rounding step inside the right side")
+	assert.NotEmpty(t, struck(x+1e-3), "1e-3 inside the left side")
+	assert.NotEmpty(t, struck(x+w-1e-3), "1e-3 inside the right side")
 }
 
 // besideInText is a text layout: p->q's wire runs down column 25, and its

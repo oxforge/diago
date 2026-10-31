@@ -1,6 +1,7 @@
 package text
 
 import (
+	"math"
 	"strings"
 
 	"github.com/oxforge/diago/internal/cells"
@@ -87,19 +88,22 @@ func rowFits(g *charGrid, x, y, n int) bool {
 }
 
 // placeText writes a block of lines the labels stage left unresolved
-// (C14.4) at the first candidate box, its widest line's display width by
-// one row per line, whose every row fits (rowFits: empty, with one cell
-// of slack each side), sweeping outward from seed, the box's top-left
+// (C14.4) for edges[e] at the first candidate box, its widest line's
+// display width by one row per line, whose every row fits (rowFits:
+// empty, with one cell of slack each side) and that a reader takes for
+// that edge's (readBlock), sweeping outward from seed, the box's top-left
 // cell. Beside a vertical wire: at the seed's row and then a row up and
 // down at a time, at the seed's column, nudged along the row, then on the
 // wire's other side. Along a horizontal wire, the rows counted from the
 // wire's, whatever the block's height: above it, the block's last row
 // next to the wire, then below it, its first row next to the wire, then
 // one row farther out on each side, each row sliding along the wire.
-// pts is the edge's polyline, used to decide whether the wire runs
-// vertical or horizontal near seed. Returns false when no candidate fits
-// (the caller then reports the text as dropped, never drawn over ink).
-func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
+// The edge's polyline decides whether the wire runs vertical or
+// horizontal near seed. Returns false when no candidate fits and reads as
+// the edge's (the caller then reports the text as dropped, never drawn
+// over ink nor beside another edge's wire, S10 Text cells).
+func placeText(g *charGrid, edges []cellEdge, e int, seed cellPoint, text string) bool {
+	pts := edges[e].pts
 	n, rows := cells.Block(text)
 	fits := func(x, y int) bool {
 		for dy := range rows {
@@ -138,8 +142,8 @@ func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
 	}
 	for _, y := range tops {
 		for _, dx := range dxs {
-			if x := seed.x + dx; fits(x, y) {
-				writeBlock(g, cellPoint{x, y}, text)
+			if at := (cellPoint{seed.x + dx, y}); fits(at.x, at.y) && readBlock(edges, e, at, text).beside() {
+				writeBlock(g, at, text)
 				return true
 			}
 		}
@@ -147,23 +151,105 @@ func placeText(g *charGrid, pts []cellPoint, seed cellPoint, text string) bool {
 	return false
 }
 
-// placeLabel draws the edge-name label: at its box when the labels stage
-// resolved it, else on the ladder from its box.
-func placeLabel(g *charGrid, ce cellEdge) bool {
+// cellRect is a block of cells: columns x to x+w-1 of rows y to y+h-1.
+type cellRect struct{ x, y, w, h int }
+
+// lineCells is the cells the lines of text written from at take
+// (writeBlock): each line's on its own row, as wide as its display width
+// and centered in the block's width with half the slack, rounded down, on
+// its left; a blank line has none. With no line of any width, the whole
+// block.
+func lineCells(at cellPoint, text string) []cellRect {
+	w, rows := cells.Block(text)
+	var out []cellRect
+	for dy, l := range strings.Split(text, "\n") {
+		if n := cells.Width(l); n > 0 {
+			out = append(out, cellRect{at.x + (w-n)/2, at.y + dy, n, 1})
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, cellRect{at.x, at.y, w, rows})
+	}
+	return out
+}
+
+// runCells is the cells a wire's run from a to b is drawn in
+// (drawEdgeRuns), the one cell a when b is a.
+func runCells(a, b cellPoint) cellRect {
+	x, y := min(a.x, b.x), min(a.y, b.y)
+	return cellRect{x, y, max(a.x, b.x) - x + 1, max(a.y, b.y) - y + 1}
+}
+
+// blanks is how many blank columns and rows lie between the cells a and
+// b, 0 where they touch or overlap.
+func blanks(a, b cellRect) (dc, dr int) {
+	return max(a.x-(b.x+b.w), b.x-(a.x+a.w), 0), max(a.y-(b.y+b.h), b.y-(a.y+a.h), 0)
+}
+
+// reading is how a reader takes a block of text for an edge's (S10 Text
+// cells): own and other are the squares of the text distance,
+// hypot(dc, 2·dr) with dc and dr the blank columns and rows between them
+// (a row is twice as tall as a column is wide), from the cells of the
+// block's lines to the edge's wire and to the nearest other edge's,
+// math.MaxInt when there is none; near is whether a cell of a line lies
+// within two cells of the edge's wire, a blank column and a blank row
+// between them at most.
+type reading struct {
+	own, other int
+	near       bool
+}
+
+// beside reports whether the block reads as its edge's: its own wire
+// within two cells of it, and no other edge's wire strictly nearer to it
+// (text has no own-wire slack: a tie reads as its own).
+func (r reading) beside() bool { return r.near && r.own <= r.other }
+
+// readBlock reads the block of text written from at for edges[e] against
+// the cells every edge's wire is drawn in: each run of its polyline, or
+// the one cell of a wire collapsed to it (drawGapCell).
+func readBlock(edges []cellEdge, e int, at cellPoint, text string) reading {
+	ls := lineCells(at, text)
+	r := reading{own: math.MaxInt, other: math.MaxInt}
+	for j, ce := range edges {
+		first := 1 // the end of the first run
+		if len(ce.pts) == 1 {
+			first = 0
+		}
+		for k := first; k < len(ce.pts); k++ {
+			run := runCells(ce.pts[max(k-1, 0)], ce.pts[k])
+			for _, l := range ls {
+				dc, dr := blanks(l, run)
+				d := dc*dc + 4*dr*dr
+				if j != e {
+					r.other = min(r.other, d)
+					continue
+				}
+				r.own = min(r.own, d)
+				r.near = r.near || dc <= 1 && dr <= 1
+			}
+		}
+	}
+	return r
+}
+
+// placeLabel draws the edge-name label of edges[e]: at its box when the
+// labels stage resolved it, else on the ladder from its box.
+func placeLabel(g *charGrid, edges []cellEdge, e int) bool {
+	ce := edges[e]
 	if ce.labelAt == nil || len(ce.pts) < 2 {
 		return false
 	}
 	if !ce.unresolved {
 		return drawAt(g, *ce.labelAt, ce.label)
 	}
-	return placeText(g, ce.pts, *ce.labelAt, ce.label)
+	return placeText(g, edges, e, *ce.labelAt, ce.label)
 }
 
-// placeCard draws a cardinality: at its box when the labels stage resolved
-// it, else on the ladder from its box.
-func placeCard(g *charGrid, ce cellEdge, c *cellCard) bool {
+// placeCard draws a cardinality of edges[e]: at its box when the labels
+// stage resolved it, else on the ladder from its box.
+func placeCard(g *charGrid, edges []cellEdge, e int, c *cellCard) bool {
 	if !c.unresolved {
 		return drawAt(g, c.at, c.text)
 	}
-	return placeText(g, ce.pts, c.at, c.text)
+	return placeText(g, edges, e, c.at, c.text)
 }

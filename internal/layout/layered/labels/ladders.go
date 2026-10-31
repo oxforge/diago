@@ -222,7 +222,7 @@ func (p *placer) cardSpots(route []model.Point, s Size) []spot {
 	step := p.o.CardStep
 	for ring := 1; ring <= 4; ring++ {
 		for k := 1; k <= 3; k++ {
-			spots = append(spots, p.cardBeside(route[0], route[1], float64(k)*step, ring, s)...)
+			spots = append(spots, p.cardBeside(route[0], route[1], float64(k)*step, ring, ring, s)...)
 		}
 	}
 	half := 0.0
@@ -239,7 +239,7 @@ func (p *placer) cardSpots(route []model.Point, s Size) []spot {
 					t -= n
 					continue
 				}
-				spots = append(spots, p.cardBeside(a, b, t, slideRing+ring, s)...)
+				spots = append(spots, p.cardBeside(a, b, t, ring, slideRing+ring, s)...)
 				break
 			}
 		}
@@ -248,14 +248,13 @@ func (p *placer) cardSpots(route []model.Point, s Size) []spot {
 }
 
 // cardBeside is the pair of spots for a cardinality of size s centered o
-// along the wire from a toward b and in ring ring across it, ring steps
-// out (in the text profile across a wire along its row, the rows from the
-// wire's: out): right of a vertical wire before left, above a horizontal
+// along the wire from a toward b and n steps out across it (in the text
+// profile across a wire along its row, n rows from the wire's: out), both
+// in ring ring: right of a vertical wire before left, above a horizontal
 // one before below. In the text profile each rounds away from the wire
-// across it and toward a along it. A ring past slideRing counts its steps
-// from slideRing.
-func (p *placer) cardBeside(a, b model.Point, o float64, ring int, s Size) []spot {
-	step, n := p.o.CardStep, ring%slideRing
+// across it and toward a along it.
+func (p *placer) cardBeside(a, b model.Point, o float64, n, ring int, s Size) []spot {
+	step := p.o.CardStep
 	if a.X == b.X {
 		y, toward, rows := a.Y+sgn(b.Y-a.Y)*o, b.Y < a.Y, p.sideways()
 		return []spot{{Rect{p.out(a.X, n, step, s.W, true, rows), y - s.H/2, s.W, s.H}, true, toward, ring},

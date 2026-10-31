@@ -250,9 +250,16 @@ func (c *checker) checkLabelWires(l placedLabel) {
 	}
 }
 
+// sideTol is how near a side of a label box a segment that runs along it
+// lies on that side and strikes nothing (C14.2), as the labels stage reads
+// it (S10): float noise only, the rounding step by which rebuilding the box
+// from its center can move a side.
+const sideTol = 1e-6
+
 // checkLabelStrike verifies C14.2 for label l against segment i of another
-// edge, o: the segment runs through the box no deeper than penetrationTol;
-// in the text profile, it is drawn in none of the box's cells.
+// edge, o: the segment runs through the box, deeper than sideTol from its
+// sides, for no more than penetrationTol; in the text profile, it is drawn
+// in none of the box's cells.
 func (c *checker) checkLabelStrike(l placedLabel, o model.PositionedEdge, i int) {
 	id, p, q := c.pg.Edges[l.edge].ID, o.Points[i], o.Points[i+1]
 	if c.text() {
@@ -261,7 +268,7 @@ func (c *checker) checkLabelStrike(l placedLabel, o model.PositionedEdge, i int)
 		}
 		return
 	}
-	if pen := penetration(p, q, l.box.inflate(-boxOverlapTol)); pen > penetrationTol {
+	if pen := penetration(p, q, l.box.inflate(-sideTol)); pen > penetrationTol {
 		c.add("C14.2", id, "%s is struck by segment %d of edge %s", l.what, i, o.ID)
 	}
 }

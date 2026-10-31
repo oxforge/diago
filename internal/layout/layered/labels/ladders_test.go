@@ -40,7 +40,7 @@ func mouths(t *testing.T, nodes []Rect, pinned []bool, o Options, edges ...Edge)
 
 // loop is a labelled self-loop of node 0 along pts, its label w by h.
 func loop(id string, w, h float64, pts ...model.Point) Edge {
-	return Edge{ID: id, Points: pts, Label: Size{w, h}, Source: 0, Loop: true}
+	return Edge{ID: id, Points: pts, Label: Size{W: w, H: h}, Source: 0, Loop: true}
 }
 
 // noTwoOverlap fails when two of the boxes share any area.
@@ -202,7 +202,8 @@ func TestLabelSpots_AMouthWiderThanItsStretchIsNeverClear(t *testing.T) {
 			if e.Label.W <= 0 {
 				continue
 			}
-			costs = append(costs, p.spotCost(spot{Rect: got[k], ring: mouthRing}, i, []int{i}, func(e Edge) Size { return e.Label }, math.Inf(1)))
+			c, _ := p.spotCost(spot{Rect: got[k], ring: mouthRing}, i, []int{i}, func(e Edge) Size { return e.Label }, math.Inf(1), true)
+			costs = append(costs, c)
 			k++
 		}
 		return got, costs, p

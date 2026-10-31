@@ -68,6 +68,16 @@ func TestLabel_MeasuresLines(t *testing.T) {
 	assert.InDelta(t, 2*font.LineHeight(12), h, 1e-9, "two line heights")
 }
 
+// In cells, each line of an edge label or a cardinality is as wide as
+// its display width, a blank line none, top to bottom (S10 Text cells);
+// on screen there are no lines, S10 measuring the box.
+func TestLabelLines_AreEachLinesDisplayWidth(t *testing.T) {
+	assert.Equal(t, []float64{5, 9}, LabelLines("write\norder row", inCells))
+	assert.Equal(t, []float64{0, 7, 2}, LabelLines("\n数据库x\n库", inCells), "a blank first line, a wide rune two cells")
+	assert.Equal(t, []float64{4}, LabelLines("1..*", inCells))
+	assert.Nil(t, LabelLines("write\norder row", screen))
+}
+
 // A blank line, between two or at the end, is a line of the block.
 func TestLabel_KeepsBlankLines(t *testing.T) {
 	for _, tc := range []struct {

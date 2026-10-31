@@ -23,8 +23,11 @@ const (
 func px2col(x float64) int { return int(math.Floor(x / cellW)) }
 func px2row(y float64) int { return int(math.Floor(y / cellH)) }
 
-// DroppedLabel is an edge label the renderer could not place without
-// overwriting ink (reported, never drawn). ID is the positioned edge's id.
+// DroppedLabel is an edge label or a cardinality the renderer could not
+// place (reported, never drawn): one the labels stage resolved, whose box
+// holds ink, or one it left unresolved, for which no spot of the
+// renderer's ladder is clear and reads as its edge's (S10 Text cells). ID
+// is the positioned edge's id.
 type DroppedLabel struct {
 	ID, From, To, Label string
 	End                 string // "", "from" or "to": set for a cardinality
@@ -126,13 +129,13 @@ func RenderWithOptions(pg *model.PositionedGraph, opts *Options) (Result, error)
 	// 6. Cardinalities, then edge labels, each in edge order, a
 	// cardinality's from end before its to end (S10's order): first every
 	// one the labels stage resolved, at its box, then every one it left
-	// unresolved, on the ladder, so that none of those can take a
-	// resolved one's cells (S10 Text cells). placeCard and placeLabel draw
-	// each text all or nothing: every cell of it, or none, never a partial
-	// one left behind.
+	// unresolved, on the ladder, beside its own wire, so that none of
+	// those can take a resolved one's cells (S10 Text cells). placeCard
+	// and placeLabel draw each text all or nothing: every cell of it, or
+	// none, never a partial one left behind.
 	var dropped []DroppedLabel
 	for _, unresolved := range [2]bool{false, true} {
-		for _, ce := range edges {
+		for i, ce := range edges {
 			for _, c := range []struct {
 				card *cellCard
 				end  string
@@ -140,16 +143,16 @@ func RenderWithOptions(pg *model.PositionedGraph, opts *Options) (Result, error)
 				if c.card == nil || c.card.unresolved != unresolved {
 					continue
 				}
-				if !placeCard(g, ce, c.card) {
+				if !placeCard(g, edges, i, c.card) {
 					dropped = append(dropped, DroppedLabel{ID: ce.id, From: ce.from, To: ce.to, Label: c.card.text, End: c.end})
 				}
 			}
 		}
-		for _, ce := range edges {
+		for i, ce := range edges {
 			if ce.label == "" || ce.unresolved != unresolved {
 				continue
 			}
-			if !placeLabel(g, ce) {
+			if !placeLabel(g, edges, i) {
 				dropped = append(dropped, DroppedLabel{ID: ce.id, From: ce.from, To: ce.to, Label: ce.label})
 			}
 		}
