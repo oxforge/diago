@@ -260,7 +260,9 @@ func TestCongruences_ACopyMismatchDegradesTheSet(t *testing.T) {
 // TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn pins S12's guard on
 // Rule A's copy where the level is copied: a level that cannot copy its
 // counterpart, a's edge without one in b, is laid out on its own and
-// degrades its set (copy_mismatch), never failing the layout.
+// degrades its set (copy_mismatch), never failing the layout; the set
+// joins the degraded sets, whose fans a stand-in keeps on the source's
+// ports (Rule C).
 func TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn(t *testing.T) {
 	n := nestingOf(t, context.Background(), twoDCs(t), screen())
 	require.Len(t, n.cgs, 1)
@@ -271,6 +273,8 @@ func TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
 	require.NoError(t, n.arrange(ctx, b))
 	assert.Empty(t, n.cgs, "the set is not applied")
+	require.Len(t, n.degraded, 1, "the set degrades")
+	assert.Equal(t, b, n.degraded[0].members[0])
 	assert.NotContains(t, n.copies, b, "b copies nothing")
 	assert.Equal(t, []string{"congruence_degraded copy_mismatch"}, decisions(t, buf, "congruence"), "b's level is not copied")
 	assert.Equal(t, []string{"level_arranged"}, decisions(t, buf, "nest"))

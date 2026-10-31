@@ -167,7 +167,12 @@ func counterpart(m, at map[int]int, x int) (int, bool) {
 // uncopy lays container c's level out on its own after copyLevel could
 // not copy the level cp names (S12, Rule A): c copies nothing more, and
 // the set that made it copy degrades (copy_mismatch), neither reported
-// nor fanned (applied, fans). Levels copied already keep their copies.
+// nor fanned (applied, fans), and joins n.degraded, whose fans a stand-in
+// still keeps on the source's ports (sourceFans). Levels copied already
+// keep their copies, and so do other containers that copy along the
+// set's map; a level arranged later reads n.cgs without the set
+// (standIn). No layout reaches this: copyMembers maps every level a set
+// copies before the set is kept, so copyLevel finds every counterpart.
 func (n *nesting) uncopy(ctx context.Context, c int, cp copying, err error) {
 	delete(n.copies, c)
 	for i, cg := range n.cgs {
@@ -175,6 +180,7 @@ func (n *nesting) uncopy(ctx context.Context, c int, cp copying, err error) {
 			if &cg.maps[j] == cp.m {
 				n.degrade(ctx, cg.source, cg.rep, cg.members[j], "copy_mismatch", err)
 				n.cgs = slices.Delete(n.cgs, i, i+1)
+				n.degraded = append(n.degraded, congruence{source: cg.source, parent: cg.parent, rep: cg.rep, members: cg.members})
 				return
 			}
 		}
