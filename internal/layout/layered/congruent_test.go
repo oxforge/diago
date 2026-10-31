@@ -3,7 +3,10 @@ package layered
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"maps"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/size"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // datacenters is the flow-datacenter-align example pared down: a load balancer feeds two data centers, each of a PCI and a
@@ -343,6 +347,154 @@ func TestCongruences_ACopyingLevelTakesItsOriginsReversals(t *testing.T) {
 	prev.Reversed = []string{"a2->x2#0", "x1->a1#0", "y1->b1#0", "y2->b2#0"}
 	again, _ := anchored(t, cyclesInside(t, false), screen(), &prev)
 	assert.Equal(t, layoutJSON(t, fresh), layoutJSON(t, again), "anchored")
+}
+
+// threeLevels is testdata/three-levels-of-congruent-groups.json: lb feeds
+// two congruent groups, o1 and o2, each a node p feeding two congruent
+// groups, a and b, each a node s feeding two congruent groups of one
+// node, ca and cb, beside a cycle (S12). o1b and o2b declare s's edges
+// into ca and x the other way round, so their own searches (S2) reverse
+// a->x where o1a's and o2a's reverse x->a; asA declares them as o1a is,
+// and every search agrees.
+func threeLevels(t *testing.T, asA bool) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/three-levels-of-congruent-groups.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	if asA {
+		at := func(from, to string) int {
+			i := slices.IndexFunc(g.Edges, func(e model.Edge) bool { return e.From == from && e.To == to })
+			require.GreaterOrEqual(t, i, 0, "%s->%s", from, to)
+			return i
+		}
+		for _, o := range []string{"o1b", "o2b"} {
+			i, j := at("s_"+o, "x_"+o), at("s_"+o, "a_"+o)
+			g.Edges[i], g.Edges[j] = g.Edges[j], g.Edges[i]
+		}
+	}
+	return *g
+}
+
+// TestCongruences_AChainedCopyTakesTheReversalsItCopies pins S12's Rule A
+// along a chain of copies, three levels deep (threeLevels): o2 copies o1
+// when the outer set is found, o2b with it o1b, reversals included; the
+// set inside o1 then makes o1b copy o1a, whose reversals o1b takes, and
+// o2b, which copies o1b, takes them too before the next set is sought.
+// So every copy reverses an edge exactly when the level it copies
+// reverses its counterpart, whatever its own search made of it. The outer
+// set, found before o1b's reversals changed, is not sought again: it
+// keeps the map it was found with, which its levels as built give.
+func TestCongruences_AChainedCopyTakesTheReversalsItCopies(t *testing.T) {
+	ctx := context.Background()
+	n := nestingOf(t, ctx, threeLevels(t, false), screen())
+	require.Len(t, n.cgs, 7)
+	named := map[string]int{}
+	for c := 1; c < len(n.tree.Containers); c++ {
+		named[n.name(c)] = c
+	}
+	// reversed lists the graph edges at home on container c's level that
+	// the level reverses.
+	reversed := func(c int) []string {
+		l := n.levels[c]
+		var out []string
+		for le, r := range l.reversed {
+			if e := l.carries[le]; r && n.tree.Home[e] == c {
+				out = append(out, n.g.Edges[e].ID)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, o := range []string{"o1a", "o1b", "o2a", "o2b"} {
+		assert.Equal(t, []string{"x_" + o + "->a_" + o + "#0", "y_" + o + "->b_" + o + "#0"}, reversed(named[o]), o)
+	}
+	for c, cp := range n.copies {
+		_, edgeOf, err := n.copyMap(cp.from, c, cp.m)
+		require.NoError(t, err)
+		for le, me := range edgeOf {
+			assert.Equal(t, n.levels[cp.from].reversed[le], n.levels[c].reversed[me],
+				"%s copies %s: %s", n.name(c), n.name(cp.from), n.levels[c].lv.Edges[me].ID)
+		}
+	}
+
+	outer := n.cgs[0]
+	require.Equal(t, [2]string{"o1", "o2"}, [2]string{n.name(outer.rep), n.name(outer.members[0])})
+	assert.Same(t, &outer.maps[0], n.copies[named["o2b"]].m, "o2b copies o1b under the outer set's map")
+	for _, c := range n.tree.Preorder(0) {
+		n.build(ctx, c) // the levels as built, before any set is found
+	}
+	m, why := n.correspond(outer.rep, outer.members[0])
+	require.Empty(t, why)
+	assert.Equal(t, m, outer.maps[0], "the outer set keeps its map")
+}
+
+// TestCopyMembers_AChainThatCannotTakeTheReversalsChangesNothing pins
+// S12's guard on Rule A along a chain of copies: when a container that
+// copies one the set makes copy cannot be mapped onto it, copyMembers
+// returns the member that starts the chain, having made nothing copy and
+// changed no reversal, for congruences to degrade the set (copy_mismatch).
+// correspond pairs every edge, so the map o2b copies o1b under loses one
+// by hand, on threeLevels' levels as built.
+func TestCopyMembers_AChainThatCannotTakeTheReversalsChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	n := nestingOf(t, ctx, threeLevels(t, false), screen())
+	outer, inner := n.cgs[0], n.cgs[1]
+	require.Equal(t, [2]string{"o1a", "o1b"}, [2]string{n.name(inner.rep), n.name(inner.members[0])})
+	o1b := inner.members[0]
+	o2b := outer.maps[0].containers[o1b]
+	for _, c := range n.tree.Preorder(0) {
+		n.build(ctx, c) // the levels as built, before any set is found
+	}
+	broken := outer.maps[0]
+	broken.edges = maps.Clone(broken.edges)
+	ax := slices.IndexFunc(n.g.Edges, func(e model.Edge) bool { return e.ID == "a_o1b->x_o1b#0" })
+	require.Contains(t, broken.edges, ax)
+	delete(broken.edges, ax)
+	n.copies = map[int]copying{o2b: {from: o1b, m: &broken}}
+	before := [2][]bool{slices.Clone(n.levels[o1b].reversed), slices.Clone(n.levels[o2b].reversed)}
+
+	k, err := n.copyMembers(&inner)
+	require.Error(t, err)
+	assert.Equal(t, "o1b", n.name(k))
+	assert.Equal(t, map[int]copying{o2b: {from: o1b, m: &broken}}, n.copies, "nothing more copies")
+	assert.Equal(t, before, [2][]bool{n.levels[o1b].reversed, n.levels[o2b].reversed}, "no reversal changes")
+}
+
+// TestLayout_AChainedCopyReadsTheReversalsItDraws pins S12's Rule A on the
+// layout of threeLevels: o2b copies o1b, which copies o1a, so the set
+// inside o2b reads its terminals' rows off the reversals its copy draws,
+// o1a's, and applies as the sets inside o1a, o1b and o2a do: seven sets,
+// none degraded and none breaking C17, in every direction and both
+// profiles, as when o1b and o2b are declared as o1a is.
+func TestLayout_AChainedCopyReadsTheReversalsItDraws(t *testing.T) {
+	for _, asA := range []bool{false, true} {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				name := fmt.Sprintf("%s/text=%v/as_a=%v", dir, text, asA)
+				t.Run(name, func(t *testing.T) {
+					g := threeLevels(t, asA)
+					g.Direction = dir
+					cfg, lim := screen(), contract.ScreenLimits()
+					if text {
+						cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+					}
+					ctx, buf := layoutdbgtest.Capture()
+					pg, err := Layout(ctx, g, cfg, nil)
+					require.NoError(t, err)
+					assert.Len(t, pg.AppliedCongruences, 7)
+					for _, d := range decisions(t, buf, "congruence") {
+						assert.False(t, strings.HasPrefix(d, "congruence_degraded"), d)
+					}
+					for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}) {
+						if strings.HasPrefix(v.Rule, "C17") {
+							t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+						}
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestCongruences_ParallelEdgesPairInDeclarationOrder(t *testing.T) {

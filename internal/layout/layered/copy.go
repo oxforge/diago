@@ -13,11 +13,15 @@ import (
 
 // copyMembers makes every container of cg's members' subtrees copy its
 // counterpart in the representative's (S12, Rule A), reversals included,
-// unless a set found earlier already makes it copy. It first maps each
-// level it would copy onto its copy (copyMap), and when one cannot be,
-// returns the member whose subtree holds it, with the error, having made
-// nothing copy.
+// unless a set found earlier already makes it copy; every container that
+// already copies one of those, directly or along a chain of copies, then
+// takes the reversals of the one it copies again (chained), so that every
+// set sought later reads the reversals its copy draws. It first maps each
+// of those levels onto its copy (copyMap), and when one cannot be,
+// returns the member whose subtree holds it or starts its chain, with the
+// error, having made nothing copy and changed no reversal.
 func (n *nesting) copyMembers(cg *congruence) (int, error) {
+	var takes []taking
 	reps := n.tree.Preorder(cg.rep)
 	for j, k := range cg.members {
 		m := &cg.maps[j]
@@ -29,35 +33,65 @@ func (n *nesting) copyMembers(cg *congruence) (int, error) {
 			if _, copied := n.copies[to]; copied {
 				continue
 			}
-			if _, _, err := n.copyMap(from, to, m); err != nil {
-				return k, err
-			}
+			takes = append(takes, taking{c: to, k: k, cp: copying{from: from, m: m}})
+		}
+	}
+	takes = n.chained(takes)
+	for _, tk := range takes {
+		if _, _, err := n.copyMap(tk.cp.from, tk.c, tk.cp.m); err != nil {
+			return tk.k, err
 		}
 	}
 	// Every level maps now, so no copyReversals below fails.
-	for j, k := range cg.members {
-		m := &cg.maps[j]
-		for _, from := range reps {
-			to := m.containers[from]
-			if _, copied := n.copies[to]; copied {
-				continue
-			}
-			n.copies[to] = copying{from: from, m: m}
-			if err := n.copyReversals(from, to, m); err != nil {
-				return k, err
-			}
+	for _, tk := range takes {
+		n.copies[tk.c] = tk.cp
+		if err := n.copyReversals(tk.cp.from, tk.c, tk.cp.m); err != nil {
+			return tk.k, err
 		}
 	}
 	return -1, nil
 }
 
+// taking is a container that takes the reversals of the level it copies
+// (S12, Rule A; copyMembers): the container, the member of the set just
+// found whose subtree holds it or starts its chain of copies, and what it
+// copies.
+type taking struct {
+	c, k int
+	cp   copying
+}
+
+// chained is takes, the containers a set makes copy, followed by every
+// container that already copies one of them, directly or along a chain of
+// copies, in preorder (S12, Rule A): the reversals of the one it copies
+// change, so it takes them again. A container copies one before it in
+// preorder (origin), so one pass in preorder reaches the whole chain,
+// each container after the one it copies.
+func (n *nesting) chained(takes []taking) []taking {
+	member := map[int]int{}
+	for _, tk := range takes {
+		member[tk.c] = tk.k
+	}
+	for _, c := range n.tree.Preorder(0) {
+		cp, ok := n.copies[c]
+		if !ok {
+			continue
+		}
+		if k, ok := member[cp.from]; ok {
+			takes = append(takes, taking{c: c, k: k, cp: cp})
+			member[c] = k
+		}
+	}
+	return takes
+}
+
 // copyReversals gives container to's level the reversals of from's, the
-// level it copies (S12, Rule A): each edge reversed exactly when its
-// counterpart is, whatever to's own search or a carrier's flips made of it
-// (S2, S13). Every later reader, the rows of a set found among to's
-// groups and the carrier, then reads the reversals the copy draws. An
-// error when from's level cannot be mapped onto to's (copyMap), with no
-// reversal changed.
+// level it copies, as they stand (S12, Rule A): each edge reversed exactly
+// when its counterpart is, whatever to's own search or a carrier's flips
+// made of it (S2, S13). Every later reader, the rows of a set found among
+// to's groups and the carrier, then reads the reversals the copy draws.
+// An error when from's level cannot be mapped onto to's (copyMap), with
+// no reversal changed.
 func (n *nesting) copyReversals(from, to int, m *correspondence) error {
 	_, edgeOf, err := n.copyMap(from, to, m)
 	if err != nil {
