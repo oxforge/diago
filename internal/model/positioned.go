@@ -42,22 +42,27 @@ type PositionedGraph struct {
 
 // AppliedCongruence is one congruence (C17) whose Rule A copies the layout
 // applied (S12). Edge indices are positional into PositionedGraph's
-// edge slice (identical to the input g.Edges order).
+// edge slice (identical to the input g.Edges order). RepGroup and each
+// member's Group name the congruence's groups, the ones the fan-out's runs
+// enter (C17.2).
 type AppliedCongruence struct {
+	RepGroup string                    `json:"rep_group"`
 	RepEdges []int                     `json:"rep_edges"`
 	Members  []AppliedCongruenceMember `json:"members"`
 	FanOut   []int                     `json:"fan_out,omitempty"`
 }
 
-// AppliedCongruenceMember is one accepted non-representative member: its internal
-// edge indices (aligned index-for-index with RepEdges under the congruence node
-// bijection) and its rigid translation from the representative's frame.
+// AppliedCongruenceMember is one accepted non-representative member: its group,
+// its internal edge indices (aligned index-for-index with RepEdges under the
+// congruence node bijection) and its rigid translation from the
+// representative's frame.
 // Dx and Dy are in the engine's frame, before the direction transform (S11)
 // that produces PositionedGraph geometry, and in px in the text profile
 // (S12). Geometric consumers must derive the final-frame translation from
 // corresponding route points, as the labels stage (S10) and the contract
 // checker (C17.1) do, rather than applying Dx/Dy directly.
 type AppliedCongruenceMember struct {
+	Group string  `json:"group"`
 	Edges []int   `json:"edges"`
 	Dx    float64 `json:"dx"`
 	Dy    float64 `json:"dy"`

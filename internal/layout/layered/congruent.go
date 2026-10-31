@@ -332,19 +332,19 @@ func (n *nesting) keyOf(c, e int, nodes func(int) int) (edgeKey, bool) {
 }
 
 // applied is every congruence as the layout reports it (C17, S12), in the
-// engine's frame: the representative's internal edges in edge order, each
-// member's counterparts and its translation from the representative, and
-// the fan-out (reportedFan).
+// engine's frame: the representative's group and internal edges in edge
+// order, each member's group, counterparts and translation from the
+// representative, and the fan-out (reportedFan).
 func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []model.AppliedCongruence {
 	var out []model.AppliedCongruence
 	for _, cg := range n.cgs {
-		ac := model.AppliedCongruence{}
+		rb := pg.Groups[n.tree.Containers[cg.rep].Group]
+		ac := model.AppliedCongruence{RepGroup: rb.ID}
 		for e, ed := range n.g.Edges {
 			if n.tree.Within(n.index[ed.From], cg.rep) && n.tree.Within(n.index[ed.To], cg.rep) {
 				ac.RepEdges = append(ac.RepEdges, e)
 			}
 		}
-		rb := pg.Groups[n.tree.Containers[cg.rep].Group]
 		for i, k := range cg.members {
 			m := cg.maps[i]
 			edges := make([]int, len(ac.RepEdges))
@@ -352,7 +352,7 @@ func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []mode
 				edges[j] = m.edges[e]
 			}
 			mb := pg.Groups[n.tree.Containers[k].Group]
-			ac.Members = append(ac.Members, model.AppliedCongruenceMember{Edges: edges, Dx: mb.X - rb.X, Dy: mb.Y - rb.Y})
+			ac.Members = append(ac.Members, model.AppliedCongruenceMember{Group: mb.ID, Edges: edges, Dx: mb.X - rb.X, Dy: mb.Y - rb.Y})
 		}
 		ac.FanOut = n.reportedFan(ctx, pg, cg)
 		out = append(out, ac)

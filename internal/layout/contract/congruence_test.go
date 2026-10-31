@@ -12,8 +12,8 @@ import (
 
 // siblings is a congruence of two members: s fans out to m1 and m2 (edges 0
 // and 1, Z templates with spread runs at y=100), and each member has one
-// internal edge, m1->n1 (edge 2, the representative) and m2->n2 (edge 3),
-// 140 px apart.
+// internal edge, m1->n1 (edge 2, the representative's, in group g1) and
+// m2->n2 (edge 3, the member's, in group g2), 140 px apart.
 func siblings() *model.PositionedGraph {
 	pg := layout(400, 400,
 		[]model.PositionedNode{rect("s", 200, 40), rect("m1", 100, 180), rect("m2", 240, 180), rect("n1", 100, 300), rect("n2", 240, 300)},
@@ -24,9 +24,14 @@ func siblings() *model.PositionedGraph {
 	)
 	pg.Edges[2].LabelPos = &model.Point{X: 118, Y: 240}
 	pg.Edges[3].LabelPos = &model.Point{X: 258, Y: 240}
+	pg.Groups = []model.PositionedGroup{
+		{ID: "g1", X: 50, Y: 150, Width: 100, Height: 180, Contains: []string{"m1", "n1"}, Depth: 1},
+		{ID: "g2", X: 190, Y: 150, Width: 100, Height: 180, Contains: []string{"m2", "n2"}, Depth: 1},
+	}
 	pg.AppliedCongruences = []model.AppliedCongruence{{
+		RepGroup: "g1",
 		RepEdges: []int{2},
-		Members:  []model.AppliedCongruenceMember{{Edges: []int{3}}},
+		Members:  []model.AppliedCongruenceMember{{Group: "g2", Edges: []int{3}}},
 		FanOut:   []int{0, 1},
 	}}
 	return pg
@@ -131,6 +136,40 @@ func TestC17_2_RunsPerMember(t *testing.T) {
 	assert.Equal(t, []string{"C17.2"}, c17(off), "the second run's second edge 2 px off")
 }
 
+// TestC17_2_EachRunEntersItsOwnGroup pins C17.2's check of each run against
+// the group it enters: of the groups the congruence names, the one that
+// holds a run's first head holds the whole run, and no other run enters
+// it. Each broken case keeps every slot at one offset, so a check by
+// count alone passes it.
+func TestC17_2_EachRunEntersItsOwnGroup(t *testing.T) {
+	swapped := siblings()
+	ac := &swapped.AppliedCongruences[0]
+	ac.RepGroup, ac.Members[0].Group = "g2", "g1"
+	assert.Empty(t, c17(swapped), "control: the representative's run need not come first in row order")
+
+	// [0 1] and [5 4]: m1 at 20 px left of its center, then m2 at 20 px
+	// right of its center, and the same offsets the other way round
+	mixed := twoPerMember()
+	mixed.AppliedCongruences[0].FanOut = []int{0, 1, 5, 4}
+	assert.Equal(t, []Violation{
+		{Rule: "C17.2", Subject: "s->m2#0", Detail: "congruence 0 run 0: enters m2, outside group g1, which its first edge enters"},
+		{Rule: "C17.2", Subject: "s->m1#0", Detail: "congruence 0 run 1: enters m1, outside group g2, which its first edge enters"},
+	}, filter(check(mixed), "C17.2"), "two runs that each enter both groups")
+
+	twice := siblings()
+	twice.AppliedCongruences[0].Members[0].Group = "g1"
+	assert.Equal(t, []Violation{
+		{Rule: "C17.2", Subject: "s->m2#0", Detail: "congruence 0 run 1: enters m2, in no group the congruence names"},
+	}, filter(check(twice), "C17.2"), "a member named after the representative's group")
+
+	again := siblings()
+	again.Groups[1].Contains = []string{"n2"}
+	again.Groups[0].Contains = []string{"m1", "n1", "m2"}
+	assert.Equal(t, []Violation{
+		{Rule: "C17.2", Subject: "s->m2#0", Detail: "congruence 0 run 1: enters group g1, as run 0 does"},
+	}, filter(check(again), "C17.2"), "two runs into one group")
+}
+
 func TestC17_3_FanOut(t *testing.T) {
 	levels := siblings()
 	levels.Edges[1].Points[1].Y, levels.Edges[1].Points[2].Y = 108, 108
@@ -170,13 +209,13 @@ func TestC17_3_AStandInsSpreadRunsLieBeyondItsGroup(t *testing.T) {
 		pg := siblings()
 		pg.Edges[0] = wire("s", "m1", 190, 60, 190, 70, 180, 70, 180, 100, 100, 100, 100, 160)
 		pg.Edges[1] = wire("s", "m2", 210, 60, 210, 74, 220, 74, 220, spread, 240, spread, 240, 160)
-		pg.Groups = []model.PositionedGroup{{ID: "g", X: 150, Y: 10, Width: 100, Height: 70, Contains: []string{"s"}}}
+		pg.Groups = append(pg.Groups, model.PositionedGroup{ID: "g", X: 150, Y: 10, Width: 100, Height: 70, Contains: []string{"s"}})
 		return pg
 	}
 	assert.Empty(t, c17(grouped(100)), "the spread runs beyond g pair on 100")
 	assert.Equal(t, []string{"C17.3"}, c17(grouped(108)), "control: beyond g on 100 and 108")
 	inside := grouped(100)
-	inside.Groups[0].Contains = []string{"s", "m1", "m2"}
+	inside.Groups[2].Contains = []string{"s", "m1", "m2"}
 	assert.Equal(t, []string{"C17.3"}, c17(inside), "control: a group that holds the fan's ends too spreads nothing, so the runs beyond s, 70 and 74, part")
 }
 

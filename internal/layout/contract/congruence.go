@@ -2,6 +2,7 @@ package contract
 
 import (
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -21,7 +22,8 @@ func (c *checker) edgeAt(i int) (model.PositionedEdge, bool) {
 
 // checkCongruence verifies C17 for every congruence the layout reports:
 // member routes and labels are translations of the representative's (C17.1),
-// fan-out edges enter their members at one slot (C17.2), and paired fan-out
+// the fan-out falls into one run per group, each entering its own group,
+// with the k-th edge of every run at one offset (C17.2), and paired fan-out
 // edges share a spread track without crossing each other (C17.3). A check
 // without a direction, which knows no spread run, checks only the
 // crossings, and reports the pairing skipped, once, when the layout has a
@@ -87,13 +89,21 @@ func (c *checker) checkTranslations(ci int, ac model.AppliedCongruence) {
 	}
 }
 
+// checkSlots verifies C17.2 for congruence ci: the fan-out falls into one
+// run per group the congruence names, each run as long as the others and
+// entering its group (checkRuns), and the k-th edge of every run enters
+// its node at one offset from the node's top-left corner.
 func (c *checker) checkSlots(ci int, ac model.AppliedCongruence) {
-	members := len(ac.Members) + 1
-	if len(ac.FanOut)%members != 0 {
-		c.add("C17.2", "", "congruence %d: %d fan-out edges for %d members", ci, len(ac.FanOut), members)
+	groups := []string{ac.RepGroup}
+	for _, m := range ac.Members {
+		groups = append(groups, m.Group)
+	}
+	if len(ac.FanOut)%len(groups) != 0 {
+		c.add("C17.2", "", "congruence %d: %d fan-out edges for %d members", ci, len(ac.FanOut), len(groups))
 		return
 	}
-	per := len(ac.FanOut) / members
+	per := len(ac.FanOut) / len(groups)
+	c.checkRuns(ci, ac.FanOut, per, groups)
 	type slot struct {
 		at   model.Point
 		edge string
@@ -117,6 +127,40 @@ func (c *checker) checkSlots(ci int, ac model.AppliedCongruence) {
 		}
 		if math.Abs(at.X-ref[j].at.X) > congruenceTol || math.Abs(at.Y-ref[j].at.Y) > congruenceTol {
 			c.add("C17.2", e.ID, "congruence %d: enters %s at offset (%.2f,%.2f), edge %s at (%.2f,%.2f)", ci, e.To, at.X, at.Y, ref[j].edge, ref[j].at.X, ref[j].at.Y)
+		}
+	}
+}
+
+// checkRuns verifies that each run of per edges of fan, congruence ci's
+// fan-out, enters its own group (C17.2): of groups, the ones the
+// congruence names, the one holding the run's first head holds every head
+// of the run, and no other run enters it.
+func (c *checker) checkRuns(ci int, fan []int, per int, groups []string) {
+	taken := map[string]int{} // per group, the run that enters it
+	for r := 0; r*per < len(fan); r++ {
+		g := "" // the run's group, once its first edge finds it
+		for _, fi := range fan[r*per : (r+1)*per] {
+			if fi < 0 || fi >= len(c.pg.Edges) {
+				continue
+			}
+			e := c.pg.Edges[fi]
+			if g != "" {
+				if !c.members[g][e.To] {
+					c.add("C17.2", e.ID, "congruence %d run %d: enters %s, outside group %s, which its first edge enters", ci, r, e.To, g)
+				}
+				continue
+			}
+			i := slices.IndexFunc(groups, func(id string) bool { return c.members[id][e.To] })
+			if i < 0 {
+				c.add("C17.2", e.ID, "congruence %d run %d: enters %s, in no group the congruence names", ci, r, e.To)
+				break
+			}
+			g = groups[i]
+			if prev, ok := taken[g]; ok {
+				c.add("C17.2", e.ID, "congruence %d run %d: enters group %s, as run %d does", ci, r, g, prev)
+				break
+			}
+			taken[g] = r
 		}
 	}
 }

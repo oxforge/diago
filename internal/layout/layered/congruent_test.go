@@ -688,6 +688,30 @@ func TestLayout_AFansRanksShareTheirLanes(t *testing.T) {
 	}
 }
 
+// TestLayout_ACongruenceNamesItsGroups pins S12's Out: each applied
+// congruence names its representative's group and each member's, the
+// groups its fan-out's runs enter (C17.2), in both profiles: the outer
+// set of data centers, then the set of clusters inside each.
+func TestLayout_ACongruenceNamesItsGroups(t *testing.T) {
+	for _, text := range []bool{false, true} {
+		cfg := screen()
+		if text {
+			cfg = TextConfig(model.Down)
+		}
+		pg, err := Layout(context.Background(), datacenters(t), cfg, nil)
+		require.NoError(t, err)
+		var got [][]string
+		for _, ac := range pg.AppliedCongruences {
+			names := []string{ac.RepGroup}
+			for _, m := range ac.Members {
+				names = append(names, m.Group)
+			}
+			got = append(got, names)
+		}
+		assert.Equal(t, [][]string{{"d1", "d2"}, {"d1p", "d1q"}, {"d2p", "d2q"}}, got, "text=%v", text)
+	}
+}
+
 // fourDCs is a load balancer feeding four congruent data centers, a fan
 // of two ranks (S12, Rule C): a and d, then b and c.
 func fourDCs(t *testing.T) model.Graph {
