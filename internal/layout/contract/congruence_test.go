@@ -159,6 +159,27 @@ func TestC17_3_FanOut(t *testing.T) {
 	assert.False(t, has(crossedNoDir, "C17.3", "s->m2#0"), "but no track compared: %v", crossedNoDir)
 }
 
+// TestC17_3_AStandInsSpreadRunsLieBeyondItsGroup pins C17.3's spread run
+// for a source in a group g that holds no other end of its fan, the group
+// that stands in for it where the fan spreads (S12): each route's first
+// run across the flow beyond g's box, not the source's. Inside g the two
+// wires jog on two tracks, 70 and 74, and both spread on 100 below it,
+// which pairs; the control moves m2's spread run to 108, which does not.
+func TestC17_3_AStandInsSpreadRunsLieBeyondItsGroup(t *testing.T) {
+	grouped := func(spread float64) *model.PositionedGraph {
+		pg := siblings()
+		pg.Edges[0] = wire("s", "m1", 190, 60, 190, 70, 180, 70, 180, 100, 100, 100, 100, 160)
+		pg.Edges[1] = wire("s", "m2", 210, 60, 210, 74, 220, 74, 220, spread, 240, spread, 240, 160)
+		pg.Groups = []model.PositionedGroup{{ID: "g", X: 150, Y: 10, Width: 100, Height: 70, Contains: []string{"s"}}}
+		return pg
+	}
+	assert.Empty(t, c17(grouped(100)), "the spread runs beyond g pair on 100")
+	assert.Equal(t, []string{"C17.3"}, c17(grouped(108)), "control: beyond g on 100 and 108")
+	inside := grouped(100)
+	inside.Groups[0].Contains = []string{"s", "m1", "m2"}
+	assert.Equal(t, []string{"C17.3"}, c17(inside), "control: a group that holds the fan's ends too spreads nothing, so the runs beyond s, 70 and 74, part")
+}
+
 // transposed is pg mirrored across its diagonal, every x a y and every
 // width a height: a DOWN layout turned into a RIGHT one.
 func transposed(pg *model.PositionedGraph) *model.PositionedGraph {

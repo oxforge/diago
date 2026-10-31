@@ -52,7 +52,7 @@ func Arrange(ctx context.Context, g model.Graph, cfg Config) (*Arrangement, erro
 		return nil, err
 	}
 	reversed := cycle.Break(ctx, lv, nil)
-	ll, err := arrangeLevel(ctx, lv, reversed, cfg, dir, nil, nil, nil)
+	ll, err := arrangeLevel(ctx, lv, reversed, cfg, dir, nil, nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}

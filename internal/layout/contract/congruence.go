@@ -174,18 +174,14 @@ func (c *checker) checkFanOut(ci int, ac model.AppliedCongruence) bool {
 }
 
 // spreadRun is the track of edge e's spread run (C17.3): its first segment
-// across the flow axis that lies beyond its source's box on the flow
-// axis; false for a route without one.
+// across the flow axis that lies beyond, on the flow axis, the box it
+// spreads from (spreadFrom); false for a route without one.
 func (c *checker) spreadRun(e model.PositionedEdge) (float64, bool) {
-	src, ok := c.nodes[e.From]
+	lo, hi, ok := c.spreadFrom(e)
 	if !ok {
 		return 0, false
 	}
 	across := c.dir == model.Right || c.dir == model.Left
-	lo, hi := src.Y-src.Height/2, src.Y+src.Height/2
-	if across {
-		lo, hi = src.X-src.Width/2, src.X+src.Width/2
-	}
 	for i := 0; i+1 < len(e.Points); i++ {
 		p, q := e.Points[i], e.Points[i+1]
 		track, runs := p.Y, horizontal(p, q) && !vertical(p, q)
@@ -197,4 +193,35 @@ func (c *checker) spreadRun(e model.PositionedEdge) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// spreadFrom is the extent on the flow axis of the box edge e's spread run
+// lies beyond (C17.3): its source's box, or, when its source lies in a
+// group that does not hold its other end, the outermost such group's box,
+// which stands in for the source where the fan spreads (S12); false when
+// the source is unknown.
+func (c *checker) spreadFrom(e model.PositionedEdge) (lo, hi float64, ok bool) {
+	src, ok := c.nodes[e.From]
+	if !ok {
+		return 0, 0, false
+	}
+	across := c.dir == model.Right || c.dir == model.Left
+	lo, hi = src.Y-src.Height/2, src.Y+src.Height/2
+	if across {
+		lo, hi = src.X-src.Width/2, src.X+src.Width/2
+	}
+	// the groups that hold the source are nested, so the outermost of them
+	// is the one that reaches farthest on the flow axis
+	for _, g := range c.pg.Groups {
+		m := c.members[g.ID]
+		if !m[e.From] || m[e.To] {
+			continue
+		}
+		glo, ghi := g.Y, g.Y+g.Height
+		if across {
+			glo, ghi = g.X, g.X+g.Width
+		}
+		lo, hi = min(lo, glo), max(hi, ghi)
+	}
+	return lo, hi, true
 }

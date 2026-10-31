@@ -766,11 +766,6 @@ func TestLayout_TheFanOutIsSkippedWhenItIsNotOneFan(t *testing.T) {
 		name, reason string
 		g            func(t *testing.T) model.Graph
 	}{
-		{"the source in a group of its own", "source_outside", func(t *testing.T) model.Graph {
-			g := twoDCs(t)
-			g.Groups = append(g.Groups, model.Group{ID: "edge", Contains: []string{"lb"}})
-			return g
-		}},
 		{"a member a layer lower", "layers", func(t *testing.T) model.Graph {
 			g := twoDCs(t)
 			more := graph(t, nil, "z->a_in", "y1->y2", "y2->b_in")
@@ -808,6 +803,126 @@ func TestLayout_TheFanOutIsSkippedWhenItIsNotOneFan(t *testing.T) {
 			assert.Empty(t, pg.AppliedCongruences[0].FanOut)
 			assert.Contains(t, decisions(t, buf, "congruence"), "congruence_fanout_skipped "+tc.reason)
 		})
+	}
+}
+
+// TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource pins S12's
+// stand-in (Rule C): a source's group stands in for it only when it is a
+// child of the members' parent that holds no set's group and copies no
+// level. Each of these fans keeps its fan-out unreported, with
+// source_outside: lb in a group inside a group of its own, a level too
+// deep; lb in a group of its own beside a region that holds the members,
+// outside their parent; and two balancers, each in a group of its own,
+// whose groups are themselves a set fed by t, the representative e1 and
+// its member e2.
+func TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource(t *testing.T) {
+	cases := []struct {
+		name, source string
+		g            func(t *testing.T) model.Graph
+	}{
+		{"a source a level deeper", "lb", func(t *testing.T) model.Graph {
+			g := twoDCs(t)
+			return grouped(g, append(g.Groups,
+				model.Group{ID: "inner", Contains: []string{"lb"}},
+				model.Group{ID: "edge", Children: []string{"inner"}})...)
+		}},
+		{"a source outside the members' parent", "lb", func(t *testing.T) model.Graph {
+			g := twoDCs(t)
+			return grouped(g, append(g.Groups,
+				model.Group{ID: "edge", Contains: []string{"lb"}},
+				model.Group{ID: "region", Children: []string{"a", "b"}})...)
+		}},
+		{"a source whose group is a set's representative", "lb1", setsOfBalancers},
+		{"a source whose group is a set's member", "lb2", setsOfBalancers},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, tc.g(t), screen(), nil)
+			require.NoError(t, err)
+			skipped := false
+			for _, rec := range layoutdbgtest.Decode[struct{ Decision, Source, Reason string }](t, buf) {
+				if rec.Decision == "congruence_fanout_skipped" && rec.Source == tc.source {
+					assert.Equal(t, "source_outside", rec.Reason)
+					skipped = true
+				}
+			}
+			assert.True(t, skipped, "%s's fan-out skipped", tc.source)
+			for _, ac := range pg.AppliedCongruences {
+				for _, e := range ac.FanOut {
+					assert.NotEqual(t, tc.source, pg.Edges[e].From, "%s's fan-out reported", tc.source)
+				}
+			}
+		})
+	}
+}
+
+// setsOfBalancers is t feeding two balancers, lb1 in group e1 and lb2 in
+// group e2, which are congruent (S12); lb1 feeds the congruent a and b,
+// lb2 the congruent c and d, each an ingress over an app server.
+func setsOfBalancers(t *testing.T) model.Graph {
+	t.Helper()
+	specs := []string{"t->lb1", "t->lb2"}
+	var groups []model.Group
+	for _, dc := range []string{"a", "b", "c", "d"} {
+		lb := "lb1"
+		if dc == "c" || dc == "d" {
+			lb = "lb2"
+		}
+		specs = append(specs, lb+"->"+dc+"_in", dc+"_in->"+dc+"_app")
+		groups = append(groups, model.Group{ID: dc, Label: strings.ToUpper(dc), Contains: []string{dc + "_in", dc + "_app"}})
+	}
+	g := graph(t, nil, specs...)
+	return grouped(g, append(groups, model.Group{ID: "e1", Contains: []string{"lb1"}}, model.Group{ID: "e2", Contains: []string{"lb2"}})...)
+}
+
+// TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup pins S12's stand-in
+// (Rule C) and S7's fan terminals (Separation) on
+// testdata/a-fan-from-a-grouped-source.json: a load balancer in a group
+// of its own, Edge, a child of the root, fans out to four congruent
+// members, A to D. In every direction and both profiles each wire of the
+// fan bends as often as with Edge removed, and under RIGHT and LEFT on
+// screen lb->a_in and lb->d_in twice each, where the terminal gap set
+// Edge's terminals wider than lb's face and both jogged inside Edge, four
+// bends each. The fan-out is reported, with no congruence_fanout_skipped
+// record, and the layout meets the output contract.
+func TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup(t *testing.T) {
+	raw, err := os.ReadFile("testdata/a-fan-from-a-grouped-source.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	require.Equal(t, "edge", g.Groups[0].ID)
+	bare := *g
+	bare.Groups = g.Groups[1:]
+	fan := []string{"lb->a_in#0", "lb->b_in#0", "lb->c_in#0", "lb->d_in#0"}
+	for _, dir := range textDirs {
+		for _, text := range []bool{false, true} {
+			name := fmt.Sprintf("%s text=%v", dir, text)
+			cfg, lim := screen(), contract.ScreenLimits()
+			if text {
+				cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+			}
+			g.Direction, bare.Direction = dir, dir
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, *g, cfg, nil)
+			require.NoError(t, err, name)
+			pb, err := Layout(context.Background(), bare, cfg, nil)
+			require.NoError(t, err, name)
+			for _, id := range fan {
+				assert.Len(t, edge(t, pg, id).Points, len(edge(t, pb, id).Points), "%s: %s bends as without Edge", name, id)
+			}
+			if !text && (dir == model.Right || dir == model.Left) {
+				for _, id := range []string{"lb->a_in#0", "lb->d_in#0"} {
+					assert.Len(t, edge(t, pg, id).Points, 4, "%s: %s bends twice", name, id)
+				}
+			}
+			require.Len(t, pg.AppliedCongruences, 1, name)
+			assert.Len(t, pg.AppliedCongruences[0].FanOut, 4, "%s: the fan-out is reported", name)
+			for _, d := range decisions(t, buf, "congruence") {
+				assert.NotContains(t, d, "congruence_fanout_skipped", name)
+			}
+			assert.Empty(t, contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(*g), Text: text}), name)
+		}
 	}
 }
 
@@ -857,28 +972,28 @@ func TestFanShape(t *testing.T) {
 			{From: "s", To: "m2", Points: []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}},
 		},
 	}
-	index := map[string]int{"s": 0, "m1": 1, "m2": 2}
-	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "a pair on one lane")
+	box := [2]float64{0, 40} // s's top and bottom
+	assert.Empty(t, fanShape(pg, []int{0, 1}, box), "a pair on one lane")
 
 	pg.Edges[1].Points[1].Y, pg.Edges[1].Points[2].Y = 108, 108
-	assert.Equal(t, "lanes", fanShape(pg, index, []int{0, 1}), "a pair on two lanes")
+	assert.Equal(t, "lanes", fanShape(pg, []int{0, 1}, box), "a pair on two lanes")
 
 	// Side exits: the first run across the flow axis lies inside the
 	// source's box, the spread run below it.
 	pg.Edges[0].Points = []model.Point{{X: 160, Y: 20}, {X: 140, Y: 20}, {X: 140, Y: 100}, {X: 100, Y: 100}, {X: 100, Y: 180}}
 	pg.Edges[1].Points = []model.Point{{X: 240, Y: 20}, {X: 260, Y: 20}, {X: 260, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
-	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "side exits spreading on one lane")
+	assert.Empty(t, fanShape(pg, []int{0, 1}, box), "side exits spreading on one lane")
 
 	// A run across the flow axis less than congruentTol beyond the
 	// source's box is no spread run, as C17.3 finds it: m1's spreads at
 	// 100, on m2's lane.
 	pg.Edges[0].Points = []model.Point{{X: 190, Y: 40}, {X: 190, Y: 40.005}, {X: 180, Y: 40.005}, {X: 180, Y: 100}, {X: 100, Y: 100}, {X: 100, Y: 180}}
 	pg.Edges[1].Points = []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
-	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "a run within congruentTol of the box")
+	assert.Empty(t, fanShape(pg, []int{0, 1}, box), "a run within congruentTol of the box")
 
 	pg.Edges[0].Points = []model.Point{{X: 190, Y: 40}, {X: 190, Y: 100}, {X: 320, Y: 100}, {X: 320, Y: 150}, {X: 100, Y: 150}, {X: 100, Y: 180}}
 	pg.Edges[1].Points = []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
-	assert.Equal(t, "crossing", fanShape(pg, index, []int{0, 1}), "a fan that crosses itself")
+	assert.Equal(t, "crossing", fanShape(pg, []int{0, 1}, box), "a fan that crosses itself")
 }
 
 // TestCopyGraph turns a representative's layered graph onto a member's

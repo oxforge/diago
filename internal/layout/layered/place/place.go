@@ -23,6 +23,7 @@ type Options struct {
 	Dir         model.Direction   // the resolved output direction, for the face spans
 	Text        bool              // the text profile, where no shape is pinned
 	Side        [][2]ports.Vertex // per edge and chain end, the side the router attached it at (S8), a side face or a pinned node's side vertex, ports.Bottom for none; nil for none
+	Fans        [][]int           // per fan whose source's group stands in for it (S12, Rule C): its edges from the source to their terminals, whose terminals side by side keep only their ports' distance (Separation); nil for none
 }
 
 // Act 1's schedule and weights (S7).
@@ -227,7 +228,7 @@ func newPlacer(g *lgraph.Graph, o Options) *placer {
 		}
 	}
 	p.exempt()
-	p.space = spacing{gap: o.Gap, terminal: o.TerminalGap, clearance: o.Clearance, inLane: o.InLaneGap, text: o.Text, out: p.reaches()}
+	p.space = spacing{gap: o.Gap, terminal: o.TerminalGap, clearance: o.Clearance, inLane: o.InLaneGap, text: o.Text, out: p.reaches(), fan: p.fanEnds()}
 	p.weight = make([]float64, len(g.Vertices))
 	for v := range g.Vertices {
 		p.weight[v] = dummyWeight

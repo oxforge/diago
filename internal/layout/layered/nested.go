@@ -362,7 +362,7 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 				ed.Anchor[end] = lgraph.Anchor{On: true, At: k.at[l.carries[le]] - k.lo.X + k.in.X - k.w/2, Slide: k.slide[l.carries[le]]}
 			}
 		}
-		out, err := arrangeLevel(ctx, l.lv, l.reversed, n.cfg, n.dir, n.keys(c), n.fans(c), n.scopePrevious(c))
+		out, err := arrangeLevel(ctx, l.lv, l.reversed, n.cfg, n.dir, n.keys(c), n.fans(c), n.sourceFans(c), n.scopePrevious(c))
 		if err != nil {
 			return err
 		}
