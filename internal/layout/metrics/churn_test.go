@@ -105,3 +105,54 @@ func TestNewlyRanked(t *testing.T) {
 		assert.Equal(t, tc.want, NewlyRanked(prev, tc.before, tc.after), tc.name)
 	}
 }
+
+func TestBound(t *testing.T) {
+	carrier := func(layers map[string]int, ranked ...string) *model.LayoutHints {
+		h := model.NewLayoutHints()
+		h.Scopes[""] = model.ScopeHints{Layers: layers, Order: map[string]int{}}
+		h.Ranked = ranked
+		return h
+	}
+	prev := model.Graph{Edges: []model.Edge{
+		{ID: "a->b#0", From: "a", To: "b", Flat: true},
+		{ID: "x->y#0", From: "x", To: "y"},
+	}}
+	before := carrier(map[string]int{"a": 0, "b": 0})
+	kept := carrier(map[string]int{"a": 0, "b": 0})
+	after := carrier(map[string]int{"a": 0, "b": 1}, "a->b#0")
+	ordinary := carrier(map[string]int{"a": 0, "b": 0}, "x->y#0")
+	cases := []struct {
+		name  string
+		after *model.PositionedGraph
+		want  *model.LayoutHints
+	}{
+		{"a flat edge newly falls back: the layout with it kept flat", &model.PositionedGraph{LayoutHints: after, KeptFlat: kept}, kept},
+		{"none fell back: the layout itself", &model.PositionedGraph{LayoutHints: before}, before},
+		// x->y was ordinary in before's graph: ranking it moves nothing
+		// against before, so the layout itself is bound
+		{"an edge that was not flat fell back", &model.PositionedGraph{LayoutHints: ordinary, KeptFlat: kept}, ordinary},
+		{"no layout with it kept flat: the layout itself", &model.PositionedGraph{LayoutHints: after}, after},
+	}
+	for _, tc := range cases {
+		assert.Same(t, tc.want, Bound(prev, before, tc.after), tc.name)
+	}
+}
+
+func TestFallbackMoved(t *testing.T) {
+	carrier := func(scopes map[string]map[string]int) *model.LayoutHints {
+		h := model.NewLayoutHints()
+		for scope, layers := range scopes {
+			h.Scopes[scope] = model.ScopeHints{Layers: layers, Order: map[string]int{}}
+		}
+		return h
+	}
+	before := carrier(map[string]map[string]int{"": {"a": 0, "b": 0, "c": 1, "gone": 1}, "g": {"x": 0, "y": 1}})
+	kept := carrier(map[string]map[string]int{"": {"a": 0, "b": 0, "c": 1, "leaf": 2}, "g": {"x": 0, "y": 1}})
+	after := carrier(map[string]map[string]int{"": {"a": 0, "b": 1, "c": 2, "leaf": 3}, "g": {"x": 0, "y": 1}})
+	// b and c moved with the fallback; a and g's survivors did not; gone
+	// is no survivor, and the leaf is none either
+	assert.Equal(t, []string{"/b", "/c"}, FallbackMoved(before, &model.PositionedGraph{LayoutHints: after, KeptFlat: kept}))
+	assert.Nil(t, FallbackMoved(before, &model.PositionedGraph{LayoutHints: after}), "none fell back")
+	assert.Nil(t, FallbackMoved(before, &model.PositionedGraph{LayoutHints: kept, KeptFlat: kept}), "it moved nothing")
+	assert.Nil(t, FallbackMoved(nil, &model.PositionedGraph{LayoutHints: after, KeptFlat: kept}), "no previous carrier")
+}

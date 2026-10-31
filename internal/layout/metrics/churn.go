@@ -115,8 +115,9 @@ func Relayered(before, after *model.LayoutHints) []string {
 // ranked) and before's layout routed flat: the flat edges of prev,
 // before's graph, that after's carrier ranks and before's does not. A
 // carrier alone cannot tell a flat edge routed flat from an ordinary one,
-// since neither is ranked, hence prev. C18.3 and C18.4 do not bind a
-// layout for which it is not empty. Sorted; nil for none.
+// since neither is ranked, hence prev. Where it is not empty, C18.3 and
+// C18.4 bind the layout with those edges kept flat (Bound). Sorted; nil
+// for none.
 func NewlyRanked(prev model.Graph, before, after *model.LayoutHints) []string {
 	if after == nil {
 		return nil
@@ -133,4 +134,43 @@ func NewlyRanked(prev model.Graph, before, after *model.LayoutHints) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// Bound is the carrier that C18.3 and C18.4 bind for after, a layout
+// anchored on before, the carrier of prev's layout (C18): after's own, or,
+// where a flat edge newly falls back (NewlyRanked), after.KeptFlat, the
+// same layout with the edges that fell back kept flat, so that only what
+// the fallback moved goes unchecked (FallbackMoved; C18, A flat edge that
+// newly falls back). An after without KeptFlat, which a layout anchored
+// on before never is where a flat edge newly falls back, is bound itself.
+func Bound(prev model.Graph, before *model.LayoutHints, after *model.PositionedGraph) *model.LayoutHints {
+	if after.KeptFlat != nil && NewlyRanked(prev, before, after.LayoutHints) != nil {
+		return after.KeptFlat
+	}
+	return after.LayoutHints
+}
+
+// FallbackMoved lists the survivors of before's carrier that the flat
+// edges which fell back while laying out after, a layout anchored on it
+// (C18), moved: those whose layer differs between after's carrier and
+// after.KeptFlat, the same layout with those edges kept flat (C18, A flat
+// edge that newly falls back). Each is "<scope>/<id>", sorted; nil for
+// none, and for an after without KeptFlat.
+func FallbackMoved(before *model.LayoutHints, after *model.PositionedGraph) []string {
+	if before == nil || after.KeptFlat == nil || after.LayoutHints == nil {
+		return nil
+	}
+	var out []string
+	for scope, b := range before.Scopes {
+		k, a := after.KeptFlat.Scopes[scope], after.LayoutHints.Scopes[scope]
+		for id := range b.Layers {
+			kl, kok := k.Layers[id]
+			al, aok := a.Layers[id]
+			if kok && aok && kl != al {
+				out = append(out, scope+"/"+id)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }

@@ -29,6 +29,16 @@ type PositionedGraph struct {
 	// renderer embeds it as metadata.
 	LayoutHints *LayoutHints `json:"layout_hints,omitempty"`
 
+	// KeptFlat is the carrier of the same layout with the flat edges that
+	// fell back while laying it out kept flat (S9, Fallback): the layout
+	// S9 made before it ranked the first of them, the previous carrier's
+	// fallbacks ranked (S13); nil when none fell back. Where a flat edge
+	// newly falls back, C18.3 and C18.4 bind it in place of LayoutHints,
+	// so that only what the fallback moved goes unchecked (C18, A flat
+	// edge that newly falls back). In-process only: it reaches no JSON,
+	// so no output carries it, and anchoring never reads it.
+	KeptFlat *LayoutHints `json:"-"`
+
 	// AppliedCongruences records the congruences (C17) the layout applied
 	// (S12): each set's Rule A copies and, when present, its Rule C
 	// fan-out. It is layout metadata the labels stage (S10) and the

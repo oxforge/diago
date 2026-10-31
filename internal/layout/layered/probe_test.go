@@ -622,13 +622,17 @@ func TestProbe_Dump(t *testing.T) {
 // screen, which 4 does not bound (Q6, metrics.MeasureChurn), each for the
 // leaf under and the leaf above, and the contract violations of the grown
 // and the smaller anchored layouts beyond those of the same graphs laid
-// out fresh, by rule. A leaf layout whose carrier ranks a flat edge the
-// fresh layout routed flat is exempt from 3 and 4 (C18,
-// metrics.NewlyRanked): its failures of them are counted apart, as exempt.
-// Under -probe.flatedges it counts apart the violations on a flat edge's
-// kept route, what became of the flat edges in the fresh and in the
-// anchored layouts, and the failures of 3, 4 and 5 where the two layouts
-// compared fell back on different flat edges (S9, Flat edges).
+// out fresh, by rule. Where a leaf layout's carrier ranks a flat edge the
+// fresh layout routed flat (metrics.NewlyRanked), 3 and 4 bind the same
+// layout with the edges that fell back kept flat (C18, metrics.Bound):
+// the leaf layout's failures of them that this one does not share, what
+// the fallback moved, are counted apart, as exempt. Under
+// -probe.flatedges it counts apart the violations on a flat edge's kept
+// route, what became of the flat edges in the fresh and in the anchored
+// layouts, the survivors the fallbacks moved (metrics.FallbackMoved)
+// among those of the leaf layouts where a flat edge newly falls back, and
+// the failures of 3, 4 and 5 where the two layouts compared fell back on
+// different flat edges (S9, Flat edges).
 func TestProbe_Anchor(t *testing.T) {
 	if !*probe {
 		t.Skip("the random-graph probe runs with -probe")
@@ -659,6 +663,7 @@ func TestProbe_Anchor(t *testing.T) {
 	}
 	differ := map[string]int{}
 	var newlyLeaves, exemptLeaves int // leaf layouts where a flat edge newly falls back, and those of them that fail 3 or 4
+	var survivors, fallbackMoved int  // in those leaf layouts: the survivors, and those the fallbacks moved
 	fallbacks := func(guarantee string, a, b *model.PositionedGraph, n int) string {
 		if fa, fb := fellBack(a), fellBack(b); !slices.Equal(fa, fb) {
 			differ[guarantee] += n
@@ -710,13 +715,24 @@ func TestProbe_Anchor(t *testing.T) {
 					after := lay(grown, fresh.LayoutHints)
 					all = append(all, anchoredLayout{grown, after})
 					newly := metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints)
+					bound := metrics.Bound(g, fresh.LayoutHints, after)
+					var by []string // what the fallback moved
 					if newly != nil {
 						newlyLeaves++
+						by = metrics.FallbackMoved(fresh.LayoutHints, after)
+						fallbackMoved += len(by)
+						for scope, b := range fresh.LayoutHints.Scopes {
+							for id := range b.Layers {
+								if _, ok := after.LayoutHints.Scopes[scope].Layers[id]; ok {
+									survivors++
+								}
+							}
+						}
 					}
 					exempt := false
 					for _, id := range fresh.LayoutHints.Reversed {
 						if !slices.Contains(after.LayoutHints.Reversed, id) {
-							if newly != nil {
+							if slices.Contains(bound.Reversed, id) {
 								exemptSticks++
 								exempt = true
 								t.Logf("C18.3 exempt %s leaf %s: %s, newly ranked %v", where, name, id, newly)
@@ -727,18 +743,25 @@ func TestProbe_Anchor(t *testing.T) {
 						}
 					}
 					c := metrics.MeasureChurn(fresh, after, dir)
-					moved := metrics.Relayered(fresh.LayoutHints, after.LayoutHints)
+					relayered := metrics.Relayered
 					if name == "under" {
-						moved = relayeredAtAll(fresh.LayoutHints, after.LayoutHints)
+						relayered = relayeredAtAll
 					}
-					switch n := len(moved); {
-					case n > 0 && newly != nil:
+					failed := relayered(fresh.LayoutHints, bound)
+					var excused []string
+					for _, id := range relayered(fresh.LayoutHints, after.LayoutHints) {
+						if !slices.Contains(failed, id) {
+							excused = append(excused, id)
+						}
+					}
+					if n := len(excused); n > 0 {
 						exemptLayers[side] += n
 						exempt = true
-						t.Logf("C18.4 exempt %s leaf %s: %d survivors on another layer %v, newly ranked %v", where, name, n, moved, newly)
-					case n > 0:
+						t.Logf("C18.4 exempt %s leaf %s: %d survivors on another layer %v, newly ranked %v, which moved %v", where, name, n, excused, newly, by)
+					}
+					if n := len(failed); n > 0 {
 						layers[side] += n
-						t.Logf("C18.4 %s leaf %s: %d survivors on another layer %v%s", where, name, n, moved, fallbacks("C18.4", fresh, after, n))
+						t.Logf("C18.4 %s leaf %s: %d survivors on another layer %v%s", where, name, n, failed, fallbacks("C18.4", fresh, after, n))
 					}
 					if exempt {
 						exemptLeaves++
@@ -794,7 +817,7 @@ func TestProbe_Anchor(t *testing.T) {
 		t.Logf("anchored: %s", anchoredRoutes)
 		t.Logf("of the C18 failures, between layouts that fell back on different flat edges: C18.5 %d, C18.3 %d, C18.4 layers %d",
 			differ["C18.5"], differ["C18.3"], differ["C18.4"])
-		t.Logf("leaf layouts where a flat edge newly falls back: %d, of which %d exempt from a failure of C18.3 or C18.4", newlyLeaves, exemptLeaves)
+		t.Logf("leaf layouts where a flat edge newly falls back: %d, of which %d exempt from a failure of C18.3 or C18.4; the fallbacks moved %d of their %d survivors", newlyLeaves, exemptLeaves, fallbackMoved, survivors)
 	}
 	for side, name := range sides {
 		slices.Sort(across[side])

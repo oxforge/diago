@@ -962,7 +962,9 @@ func TestLayout_DeterministicCongruences(t *testing.T) {
 
 // TestLayout_DeterministicAnchored is C1 for S13: 50 in-process runs of
 // each changed graph anchored on its predecessor's carrier give
-// byte-identical positioned graphs, carrier included. The cases aim at
+// byte-identical positioned graphs, carrier included, and the same
+// carrier of the layout with the flat edges that fell back kept flat
+// (KeptFlat), which C18's exemption binds. The cases aim at
 // its maps and tie-breaks: adopted and rejected layers, a pushed new node,
 // order seeds among unseeded vertices, stale entries, a moved node, a
 // group that loses its first terminal row, a copying level, a flat edge's
@@ -1016,7 +1018,7 @@ func TestLayout_DeterministicAnchored(t *testing.T) {
 			run := func() string {
 				pg, err := Layout(context.Background(), after, cfg, prev.LayoutHints)
 				require.NoError(t, err)
-				out, err := json.Marshal(pg)
+				out, err := json.Marshal([]any{pg, pg.KeptFlat})
 				require.NoError(t, err)
 				return string(out)
 			}
