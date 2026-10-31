@@ -732,16 +732,15 @@ const (
 
 // denseLabelled builds a random flow graph from seed: n nodes, m edges
 // of the kind edges between random pairs, parallel ones included, every
-// edge labelled, laid out RIGHT, where a label's length lies along the
-// flow. It is S10's hardest case: most labels find no clear spot and score
-// their whole ladder. A cyclic graph has edges that S2 reverses, so S6's
-// loop transposition runs. pinned makes every fourth node a diamond and
-// every seventh a circle (a diamond first), so S7 forces side exits and,
-// on a forward graph, whose diamonds' exits spread over the layers below,
-// the recheck forces more after the rerun.
+// edge labelled with one of labelWords, laid out RIGHT, where a label's
+// length lies along the flow. It is S10's hardest case: most labels find
+// no clear spot and score their whole ladder. A cyclic graph has edges
+// that S2 reverses, so S6's loop transposition runs. pinned makes every
+// fourth node a diamond and every seventh a circle (a diamond first), so
+// S7 forces side exits and, on a forward graph, whose diamonds' exits
+// spread over the layers below, the recheck forces more after the rerun.
 func denseLabelled(seed int64, n, m, edges int, pinned bool) model.Graph {
 	rng := rand.New(rand.NewSource(seed))
-	words := []string{"read", "write", "query", "HTTPS", "result", "publish", "subscribe", "sync state", "ack", "retry later"}
 	g := model.Graph{Direction: model.Right}
 	for i := range n {
 		id, shape := fmt.Sprintf("n%d", i), model.ShapeRect
@@ -770,7 +769,7 @@ func denseLabelled(seed int64, n, m, edges int, pinned bool) model.Graph {
 		}
 		a, b := fmt.Sprintf("n%d", from), fmt.Sprintf("n%d", to)
 		key := a + "->" + b
-		g.Edges = append(g.Edges, model.Edge{ID: fmt.Sprintf("%s#%d", key, count[key]), From: a, To: b, Label: words[rng.Intn(len(words))]})
+		g.Edges = append(g.Edges, model.Edge{ID: fmt.Sprintf("%s#%d", key, count[key]), From: a, To: b, Label: labelWords[rng.Intn(len(labelWords))]})
 		count[key]++
 	}
 	return g

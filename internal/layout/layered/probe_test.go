@@ -32,7 +32,12 @@ import (
 // circles or diamonds, which S7 pins on screen only: in the text profile
 // every shape is a box, so there the mode only reshapes the boxes.
 // -probe.decisions lays out flowcharts of its own, which -probe.pinned
-// leaves as they are.
+// leaves as they are. -probe.labels gives every edge without a label one
+// to three of ten words, in every other mode, so that S10 lays labels out
+// on random graphs; whatever the mode, TestProbe_Contract counts in each
+// profile the labels left unresolved, those a reader would take for
+// another edge's, resolved and unresolved apart, and in text those the
+// renderer drops (probe_labels_test.go).
 //
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -v
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.flat -probe.rule C9.1 -v
@@ -44,6 +49,9 @@ import (
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.pinned -v
 //	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.pinned -probe.seed 66 -probe.dir RIGHT -v
 //	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.congruent -probe.seed 348 -probe.dir RIGHT -probe.spec /tmp/x.json
+//	go test ./internal/layout/layered/ -run 'TestProbe_Contract|TestProbe_Anchor' -probe -probe.labels -v
+//	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.labels -probe.congruent -probe.rule C14.2 -v
+//	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.labels -probe.seed 27 -probe.dir DOWN -probe.text -v
 var (
 	probe          = flag.Bool("probe", false, "run the random-graph probe")
 	probeSeeds     = flag.Int("probe.seeds", 400, "how many random graphs")
@@ -52,6 +60,7 @@ var (
 	probeFlatEdges = flag.Bool("probe.flatedges", false, "mark a random tenth of the edges flat (S9, Flat edges)")
 	probeDecisions = flag.Bool("probe.decisions", false, "lay out random flowcharts of decisions instead (S7, Side-exit forcing)")
 	probePinned    = flag.Bool("probe.pinned", false, "make at least half the nodes circles or diamonds, the nodes S7 pins on screen (in text every shape is a box; ignored with -probe.decisions)")
+	probeLabels    = flag.Bool("probe.labels", false, "give every edge without a label one to three of ten words (S10), in every other mode")
 	probeRule      = flag.String("probe.rule", "", "print every violation of this rule")
 	probeSeed      = flag.Int64("probe.seed", -1, "TestProbe_Dump: the graph to dump")
 	probeDir       = flag.String("probe.dir", "DOWN", "TestProbe_Dump: the direction")
@@ -290,25 +299,29 @@ func pinnedGraph(g model.Graph, seed int64) model.Graph {
 // its nodes pinned under -probe.pinned, without its groups under
 // -probe.flat, with a group copied beside itself under -probe.congruent,
 // and a tenth of its edges flat under -probe.flatedges; under
-// -probe.decisions it is a random flowchart of decisions instead.
+// -probe.decisions it is a random flowchart of decisions instead. Under
+// -probe.labels every edge without a label is then labelled.
 func probeGraph(seed int64, dir model.Direction) model.Graph {
+	var g model.Graph
 	if *probeDecisions {
-		g := decisionGraph(seed)
-		g.Direction = dir
-		return g
+		g = decisionGraph(seed)
+	} else {
+		g = randomGraph(seed)
+		if *probePinned {
+			g = pinnedGraph(g, seed)
+		}
+		if *probeFlat {
+			g.Groups = nil
+		}
+		if *probeCong {
+			g = congruentGraph(g, seed)
+		}
+		if *probeFlatEdges {
+			g = flatEdgesGraph(g, seed)
+		}
 	}
-	g := randomGraph(seed)
-	if *probePinned {
-		g = pinnedGraph(g, seed)
-	}
-	if *probeFlat {
-		g.Groups = nil
-	}
-	if *probeCong {
-		g = congruentGraph(g, seed)
-	}
-	if *probeFlatEdges {
-		g = flatEdgesGraph(g, seed)
+	if *probeLabels {
+		g = labelledGraph(g, seed)
 	}
 	g.Direction = dir
 	return g
@@ -426,7 +439,11 @@ func ordinary(g model.Graph) model.Graph {
 // graph with every edge ordinary. Under -probe.decisions it lays out
 // random flowcharts of decisions and counts how their diamonds' exits
 // route on screen, with S7's records, and so it does under -probe.pinned
-// for the random graphs it pins.
+// for the random graphs it pins. In each profile it counts the labels and
+// cardinalities, those S10 left unresolved, those a reader would take for
+// another edge's (misread when resolved, misread_u when not), and in text
+// those the renderer drops, each with the smallest graph that shows it
+// (labelTally).
 func TestProbe_Contract(t *testing.T) {
 	if !*probe {
 		t.Skip("the random-graph probe runs with -probe")
@@ -437,6 +454,8 @@ func TestProbe_Contract(t *testing.T) {
 		line string
 	}
 	smallest := map[string]example{}
+	labelled := map[bool]*labelTally{false: {}, true: {}}
+	labelSmallest := map[string]example{}
 	applied := 0
 	var routes flatRoutes
 	var withFlat, without time.Duration
@@ -486,6 +505,14 @@ func TestProbe_Contract(t *testing.T) {
 				if len(pg.AppliedCongruences) > 0 {
 					applied++
 				}
+				lt := tallyLabels(pg, text)
+				labelled[text].add(lt)
+				for _, name := range lt.counted() {
+					key, size := fmt.Sprintf("text=%v %s", text, name), 10*len(g.Nodes)+len(g.Edges)
+					if cur, ok := labelSmallest[key]; !ok || size < cur.size {
+						labelSmallest[key] = example{size, fmt.Sprintf("%s nodes=%d edges=%d groups=%d", where, len(g.Nodes), len(g.Edges), len(g.Groups))}
+					}
+				}
 				for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}) {
 					key := ruleKey(g, pg, v, text)
 					counts[key]++
@@ -505,6 +532,12 @@ func TestProbe_Contract(t *testing.T) {
 		t.Logf("%5d  %s  (smallest: %s)", counts[key], key, smallest[key].line)
 	}
 	t.Logf("%d layouts report a congruence", applied)
+	for _, text := range []bool{false, true} {
+		t.Logf("text=%v labels: %s", text, labelled[text].columns(text))
+		for _, name := range labelled[text].counted() {
+			t.Logf("  smallest text=%v %s: %s", text, name, labelSmallest[fmt.Sprintf("text=%v %s", text, name)].line)
+		}
+	}
 	if *probeDecisions || *probePinned {
 		t.Logf("%s", &decisions)
 	}
@@ -517,8 +550,9 @@ func TestProbe_Contract(t *testing.T) {
 }
 
 // TestProbe_Dump prints one random layout: its graph, node boxes, edge
-// points (a flat edge marked flat, or ranked when it fell back) and the
-// place, route and flat decision records.
+// points (a flat edge marked flat, or ranked when it fell back) with each
+// label's box, marked unresolved when S10 left it so, and the place,
+// route and flat decision records.
 func TestProbe_Dump(t *testing.T) {
 	if !*probe || *probeSeed < 0 {
 		t.Skip("dumps a layout with -probe -probe.seed N")
@@ -558,7 +592,14 @@ func TestProbe_Dump(t *testing.T) {
 		case g.Edges[i].Flat:
 			mark = " (flat)"
 		}
-		t.Logf("  %s%s %v", e.ID, mark, e.Points)
+		label := ""
+		if e.LabelPos != nil {
+			label = fmt.Sprintf(" label %q at (%v, %v) %v x %v", e.Label, e.LabelPos.X, e.LabelPos.Y, e.LabelWidth, e.LabelHeight)
+			if e.LabelUnresolved {
+				label += " unresolved"
+			}
+		}
+		t.Logf("  %s%s %v%s", e.ID, mark, e.Points, label)
 	}
 	for _, line := range strings.Split(buf.String(), "\n") {
 		if strings.Contains(line, `"phase":"route"`) || strings.Contains(line, `"phase":"place"`) || strings.Contains(line, `"phase":"cycle"`) || strings.Contains(line, `"phase":"flat"`) {
@@ -753,11 +794,13 @@ func TestProbe_Anchor(t *testing.T) {
 func TestFlowSpec_ReadsBackAsTheProbeGraph(t *testing.T) {
 	for seed := range int64(40) {
 		for name, g := range map[string]model.Graph{
-			"plain":      randomGraph(seed),
-			"congruent":  congruentGraph(randomGraph(seed), seed),
-			"flat edges": flatEdgesGraph(randomGraph(seed), seed),
-			"decisions":  decisionGraph(seed),
-			"pinned":     pinnedGraph(randomGraph(seed), seed),
+			"plain":              randomGraph(seed),
+			"congruent":          congruentGraph(randomGraph(seed), seed),
+			"flat edges":         flatEdgesGraph(randomGraph(seed), seed),
+			"decisions":          decisionGraph(seed),
+			"pinned":             pinnedGraph(randomGraph(seed), seed),
+			"labelled":           labelledGraph(randomGraph(seed), seed),
+			"labelled decisions": labelledGraph(decisionGraph(seed), seed),
 		} {
 			at := fmt.Sprintf("seed %d, %s", seed, name)
 			g.Direction = model.Right
