@@ -1,0 +1,18 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "p", "label": "Planner"},
+    {"id": "a", "label": "Worker A"},
+    {"id": "b", "label": "Worker B"},
+    {"id": "q", "label": "Sink"}
+  ],
+  "edges": [
+    {"from": "p", "to": "a"},
+    {"from": "p", "to": "b"},
+    {"from": "a", "to": "q"},
+    {"from": "b", "to": "q"},
+    {"from": "p", "to": "q"},
+    {"from": "a", "to": "b", "flat": true}
+  ]
+}

@@ -17,9 +17,10 @@ type candidate struct {
 }
 
 // The candidates below each call try with their positions in order,
-// until try keeps one (returns true), and return why the candidate does
-// not apply when they have no position (S9, Flat edges); the Z refuses
-// the positions its terminal runs do not reach with refuse instead.
+// until try ends the walk (returns true: S9, Flat edges, Choice), and
+// return why the candidate does not apply when they have no position (S9,
+// Flat edges); the Z refuses the positions its terminal runs do not reach
+// with refuse instead.
 
 // facing returns A's and B's facing side faces when their boxes are
 // disjoint on x: the right face of the one on the left, the left face of

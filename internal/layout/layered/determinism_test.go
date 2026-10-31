@@ -1015,6 +1015,59 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicFewestCrossings is C1 for S9's choice (Flat
+// edges, Choice): of the first candidate with a clean position, the one
+// whose route crosses the fewest wires, the earliest on a tie. In
+// testdata/a-flat-wire-beside-its-nodes-loop.json the router passes the
+// straight run's middle, which crosses Worker A's loop, for a position
+// beside the loop that crosses nothing (on screen, under DOWN); in
+// testdata/a-flat-wire-across-a-long-edge.json every straight position
+// crosses the long edge Planner -> Sink once, a tie that the first
+// position, the middle, wins. It confirms both under DOWN on screen
+// (flat_edge_routed: positions passed and no crossing; none passed and
+// one crossing), then that each layout repeats byte-identically, 50
+// times, in every direction, in both profiles.
+func TestLayout_DeterministicFewestCrossings(t *testing.T) {
+	for _, tt := range []struct {
+		file             string
+		passed, crossing bool
+	}{
+		{"testdata/a-flat-wire-beside-its-nodes-loop.json", true, false},
+		{"testdata/a-flat-wire-across-a-long-edge.json", false, true},
+	} {
+		raw, err := os.ReadFile(tt.file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		ctx, buf := layoutdbgtest.Capture()
+		_, err = Layout(ctx, *g, screen(), nil)
+		require.NoError(t, err)
+		var rec map[string]any
+		for _, r := range layoutdbgtest.Records(t, buf) {
+			if r["decision"] == "flat_edge_routed" && r["edge"] == "a->b#0" {
+				rec = r
+			}
+		}
+		require.NotNil(t, rec, "%s: the flat edge must be routed", tt.file)
+		require.Equal(t, "straight", rec["kind"], tt.file)
+		require.Equal(t, tt.passed, rec["refused"].(float64) > 0, "%s: positions passed", tt.file)
+		require.Equal(t, tt.crossing, rec["crossings"].(float64) > 0, "%s: a crossing kept", tt.file)
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				g.Direction = dir
+				cfg := screen()
+				if text {
+					cfg = TextConfig(dir)
+				}
+				first := runLayout(t, *g, cfg)
+				for range 49 {
+					require.Equal(t, first, runLayout(t, *g, cfg), "%s %s text=%v", tt.file, dir, text)
+				}
+			}
+		}
+	}
+}
+
 // TestLayout_DeterministicTextFaces is C1 for S8's room for a text face's
 // ports: the corners a node grows at, in place or before placement, in
 // node order and low corner first, before placement once at each corner;

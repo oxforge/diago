@@ -254,6 +254,41 @@ func (s *scene) spacing(f, w model.PositionedEdge) string {
 	return ""
 }
 
+// crossings counts the points where a segment of the route pts crosses a
+// segment of a wire drawn so far, one across the flow and the other along
+// it, strictly inside both by more than float noise, as Q1 counts a
+// crossing (S9, Flat edges, Choice).
+func (s *scene) crossings(pts []model.Point) int {
+	n := 0
+	for _, j := range s.wires {
+		w := s.pg.Edges[j].Points
+		for i := 0; i+1 < len(pts); i++ {
+			for k := 0; k+1 < len(w); k++ {
+				if crosses(pts[i], pts[i+1], w[k], w[k+1]) {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// crosses reports whether the segments p1-p2 and q1-q2, one horizontal
+// and the other vertical, cross strictly inside both.
+func crosses(p1, p2, q1, q2 model.Point) bool {
+	if !horizontal(p1, p2) {
+		p1, p2, q1, q2 = q1, q2, p1, p2
+	}
+	if !horizontal(p1, p2) || !vertical(q1, q2) {
+		return false
+	}
+	return strictly(q1.X, p1.X, p2.X) && strictly(p1.Y, q1.Y, q2.Y)
+}
+
+// strictly reports whether v lies between a and b, in either order, by
+// more than float noise.
+func strictly(v, a, b float64) bool { return v > min(a, b)+noise && v < max(a, b)-noise }
+
 // terminal reports whether segment i of e is its terminal segment at node
 // id: the first at its From node, the last at its To node.
 func terminal(e model.PositionedEdge, i int, id string) bool {

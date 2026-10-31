@@ -635,9 +635,10 @@ func TestRoute_Text(t *testing.T) {
 // port one column from another wire's terminal at the same node is
 // refused (C9.2), three columns away it is kept.
 func TestRoute_TextPortGap(t *testing.T) {
-	// w leaves a's right face on column 4.5 and runs on to c, beside b.
-	s := composed(nodes(box("a", rect, 0, 0, 3, 10), box("b", rect, 8, 0, 11, 10), box("c", rect, 8, 14, 11, 24)), nil,
-		wire("w", "a", "c", pt(3, 4.5), pt(5.5, 4.5), pt(5.5, 19.5), pt(8, 19.5)))
+	// w leaves a's right face on column 4.5 and runs back to c, beside b
+	// upstream, crossing no position beyond its port.
+	s := composed(nodes(box("a", rect, 0, 0, 3, 10), box("b", rect, 8, 0, 11, 10), box("c", rect, 8, -14, 11, -4)), nil,
+		wire("w", "a", "c", pt(3, 4.5), pt(5.5, 4.5), pt(5.5, -9.5), pt(8, -9.5)))
 	res := route(t, s, "a", "b", textRight)
 	assert.Equal(t, Straight, res.Kind)
 	assert.Equal(t, []model.Point{pt(3, 7.5), pt(8, 7.5)}, res.Points, "past 5.5 and 3.5, a column either side of w's port")
@@ -913,6 +914,60 @@ func TestRoute_ACirclesMergedFanOut(t *testing.T) {
 	})
 }
 
+// TestRoute_AFlatWireTakesItsCleanPositionWithFewestCrossings pins S9's
+// choice (Flat edges, Choice): of the first candidate with a position
+// that meets the checks, the router keeps the one whose route crosses the
+// wires drawn so far the fewest times (Q1), the earliest on a tie. a's
+// self-loop leaves and enters the face toward b a quarter and three
+// quarters down it (S8, Self-loops), out to x 100.
+//   - On screen the straight run's middle, 48, and the ys a track gap or
+//     two from it lie between the loop's ports and cross its run, the
+//     ports' own ys share its runs (C9.1), and the next, 16, above the
+//     loop, crosses nothing: kept, the eighth position.
+//   - In text, on a face of three rows, the loop's two ports and the
+//     middle, the middle is the only straight position: kept, with its
+//     crossing.
+//   - With a wire through the gap too, every position crosses it: the
+//     middle crosses twice, 16 once, and so do 80, 8 and 88 after it, the
+//     earlier, 16, kept.
+//   - The controls: the loop on b's far face, every position crosses
+//     nothing and the first, the middle, is kept, as with no count; a wire
+//     through the gap alone crosses every position once, and the first is
+//     kept.
+func TestRoute_AFlatWireTakesItsCleanPositionWithFewestCrossings(t *testing.T) {
+	a, b := box("a", rect, 0, 0, 80, 96), box("b", rect, 200, 0, 280, 96)
+	loop := wire("loop", "a", "a", pt(80, 24), pt(100, 24), pt(100, 72), pt(80, 72))
+	through := []model.PositionedEdge{wire("w", "c", "d", pt(140, -60), pt(140, 160))}
+	ends := nodes(a, b, box("c", rect, 100, -100, 180, -60), box("d", rect, 100, 160, 180, 200))
+	for _, tt := range []struct {
+		name      string
+		s         func(from, to string) (*model.PositionedGraph, int)
+		o         Options
+		want      []model.Point
+		crossings int
+		skipped   int
+	}{
+		{"screen: above a's loop", composed(nodes(a, b), nil, loop), screen, []model.Point{pt(80, 16), pt(200, 16)}, 0, 7},
+		{"text: the hop stays", composed(nodes(box("a", rect, 0, 0, 10, 5), box("b", rect, 20, 0, 30, 5)), nil,
+			wire("loop", "a", "a", pt(10, 1.5), pt(13.5, 1.5), pt(13.5, 3.5), pt(10, 3.5))), textDown,
+			[]model.Point{pt(10, 2.5), pt(20, 2.5)}, 1, 0},
+		{"a tie: the earlier of the positions crossing once", composed(ends, nil, append(through, loop)...), screen,
+			[]model.Point{pt(80, 16), pt(200, 16)}, 1, 7},
+		{"control: the loop on b's far face", composed(nodes(a, b), nil, wire("loop", "b", "b", pt(280, 24), pt(300, 24), pt(300, 72), pt(280, 72))), screen,
+			[]model.Point{pt(80, 48), pt(200, 48)}, 0, 0},
+		{"control: a wire through the gap", composed(ends, nil, through...), screen, []model.Point{pt(80, 48), pt(200, 48)}, 1, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res := route(t, tt.s, "a", "b", tt.o)
+			assert.Equal(t, Straight, res.Kind, "refused: %v", res.Refused)
+			assert.Equal(t, tt.want, res.Points)
+			assert.Equal(t, tt.crossings, res.Crossings)
+			assert.Equal(t, tt.skipped, res.Skipped)
+			assert.Empty(t, res.Refused)
+		})
+	}
+}
+
 // TestRoute_NoneForAnEdgeItCannotRead pins the report of an edge the
 // router has no nodes for: every candidate is refused with the reason.
 func TestRoute_NoneForAnEdgeItCannotRead(t *testing.T) {
@@ -928,9 +983,9 @@ func TestRoute_NoneForAnEdgeItCannotRead(t *testing.T) {
 }
 
 // TestRoute_LogsItsDecisions pins the router's debug records: phase flat,
-// spec_ref S9, a flat_edge_routed with the candidate kept and the
-// positions refused before it, and a flat_edge_unrouted with each
-// candidate's reason and positions tried.
+// spec_ref S9, a flat_edge_routed with the candidate kept, the positions
+// refused before it and its route's crossings, and a flat_edge_unrouted
+// with each candidate's reason and positions tried.
 func TestRoute_LogsItsDecisions(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
 	pg, e := composed(nodes(box("a", rect, 0, 0, 80, 40), box("b", rect, 160, 38, 240, 78)), nil)("a", "b")
@@ -949,6 +1004,7 @@ func TestRoute_LogsItsDecisions(t *testing.T) {
 	assert.Equal(t, "flat", recs[0]["edge"])
 	assert.Equal(t, "z", recs[0]["kind"])
 	assert.InDelta(t, 0, recs[0]["refused"], 0)
+	assert.InDelta(t, 0, recs[0]["crossings"], 0)
 	assert.Equal(t, "flat_edge_unrouted", recs[1]["decision"])
 	assert.Equal(t, "C4 node c", recs[1]["straight"])
 	assert.InDelta(t, 5, recs[1]["straight_tried"], 0)
@@ -1100,8 +1156,9 @@ func randomZScene(rng *rand.Rand, text bool) (*model.PositionedGraph, int) {
 // TestZ_RefusesWhatCheckingEveryPositionRefuses holds the Z, whose
 // terminal runs are checked once per side port (reach), to the Z that
 // checks every position in full (zEvery), on random scenes on screen and
-// in text under DOWN and RIGHT: the same position kept, as many refused
-// before it, and the same rule named for the first; and its terminal runs
+// in text under DOWN and RIGHT: the same position kept, at the same index
+// and crossing as many wires (S9, Flat edges, Choice), as many positions
+// walked, and the same rule named for the first; and its terminal runs
 // refuse some positions with no check of their own, and some scenes keep
 // a Z.
 func TestZ_RefusesWhatCheckingEveryPositionRefuses(t *testing.T) {
@@ -1122,7 +1179,7 @@ func TestZ_RefusesWhatCheckingEveryPositionRefuses(t *testing.T) {
 				assert.Equal(t, want.kept.pts, got.kept.pts, where)
 				kept++
 			}
-			assert.Equal(t, want.tried, got.tried, where)
+			assert.Equal(t, [3]int{want.at, want.crosses, want.tried}, [3]int{got.at, got.crosses, got.tried}, where)
 			assert.Equal(t, want.first, got.first, where)
 		}
 	}

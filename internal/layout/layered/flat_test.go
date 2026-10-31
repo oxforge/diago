@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"testing"
 
@@ -12,8 +13,10 @@ import (
 
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layout/layered/flat"
+	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // flatten is g with the edges ids flat.
@@ -259,6 +262,74 @@ func TestLayout_FlatEdgesFallBackOneAtATime(t *testing.T) {
 		}
 		assert.Equal(t, []string{"a->b#0", "c->d#0"}, ranked, "text=%v", text)
 		assert.Len(t, edge(t, pg, "x->y#0").Points, 2, "text=%v: x -> y straight", text)
+	}
+}
+
+// readFlow reads the flow spec testdata/file, under direction dir.
+func readFlow(t *testing.T, file string, dir model.Direction) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/" + file)
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	g.Direction = dir
+	return *g
+}
+
+// crossings is how many times the routes of pg's edges a and b cross, as
+// Q1 counts them.
+func crossings(t *testing.T, pg *model.PositionedGraph, dir model.Direction, a, b string) int {
+	t.Helper()
+	two := &model.PositionedGraph{Edges: []model.PositionedEdge{edge(t, pg, a), edge(t, pg, b)}}
+	return metrics.Measure(two, metrics.ScreenOptions(dir, nil)).Crossings
+}
+
+// routed is the flat_edge_routed record of edge id among recs.
+func routed(t *testing.T, recs []map[string]any, id string) map[string]any {
+	t.Helper()
+	for _, rec := range recs {
+		if rec["decision"] == "flat_edge_routed" && rec["edge"] == id {
+			return rec
+		}
+	}
+	require.Failf(t, "no flat_edge_routed record", "%s", id)
+	return nil
+}
+
+// TestLayout_AFlatWireLeavesBesideItsNodesLoop pins S9's choice (Flat
+// edges, Choice) on testdata/a-flat-wire-beside-its-nodes-loop.json:
+// Worker A's self-loop retry leaves and enters the side face toward
+// Worker B, on its row, a quarter and three quarters along it (S8,
+// Self-loops), and the flat handoff to Worker B, straight, first meets
+// the checks at the face's middle, between the loop's ports, where it
+// crosses the loop's run. On screen, in every direction, it leaves the
+// face beside the loop instead and crosses it nowhere. In the text
+// profile no position beside the loop meets the checks (under DOWN and UP
+// the loop's ports take the face's first and last rows, and under RIGHT
+// and LEFT the cells beside them lie within the port gap of them), so the
+// middle is kept and the crossing stays. The control: the loop on Worker
+// B's far face, handoff keeps its first position, the middle (no position
+// refused), crossing nothing.
+func TestLayout_AFlatWireLeavesBesideItsNodesLoop(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, text := range []bool{false, true} {
+			pg, recs := layLogged(t, readFlow(t, "a-flat-wire-beside-its-nodes-loop.json", dir), dir, text)
+			handoff := edge(t, pg, "a->b#0")
+			require.False(t, handoff.FlatRanked, "%s text=%v: handoff routed flat", dir, text)
+			assert.Equal(t, "straight", routed(t, recs, "a->b#0")["kind"], "%s text=%v", dir, text)
+			want := 0
+			if text {
+				want = 1
+			}
+			assert.Equal(t, want, crossings(t, pg, dir, "a->b#0", "a->a#0"), "%s text=%v: handoff across retry", dir, text)
+
+			g := readFlow(t, "a-flat-wire-beside-its-nodes-loop.json", dir)
+			g.Edges[2].From, g.Edges[2].To, g.Edges[2].ID = "b", "b", "b->b#0"
+			pg, recs = layLogged(t, g, dir, text)
+			rec := routed(t, recs, "a->b#0")
+			assert.Equal(t, []any{"straight", 0.0, 0.0}, []any{rec["kind"], rec["refused"], rec["crossings"]}, "%s text=%v: the loop on b", dir, text)
+			assert.Zero(t, crossings(t, pg, dir, "a->b#0", "b->b#0"), "%s text=%v: the loop on b", dir, text)
+		}
 	}
 }
 
