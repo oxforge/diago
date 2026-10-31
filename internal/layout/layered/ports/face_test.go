@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -226,4 +227,35 @@ func TestSpan_AtKeepsItsPortsOffAHeldGap(t *testing.T) {
 	assert.InDelta(t, 25.0, Rank{At: 2, Of: 3, Past: true}.Offset(s), 1e-9)
 	assert.InDelta(t, -5.0, Rank{At: 1, Of: 3}.Offset(s), 1e-9)
 	assert.InDelta(t, 0.0, Rank{At: 0, Of: 1}.Offset(Span{Lo: -40, Hi: 40}), 1e-9, "control: no gap, the middle")
+}
+
+// TestFacesOf_KeepsAFansGapsApartFromALabelsRoom pins FacesOf's two kinds
+// of room the ports do not spread over (S8, Shape ports and Label room):
+// a text node that grew for a labelled fan's gaps (lgraph.Node.Gaps) has
+// faces whose Gaps hold that growth and whose Held holds none, its ports
+// spreading over the face less the gaps, and Rank.Offset adds no Held to
+// a port marked Past there; a screen node that grew for a label's room
+// has faces whose Held holds it and whose Gaps hold nothing. The
+// control: no growth, the spread over the whole face.
+func TestFacesOf_KeepsAFansGapsApartFromALabelsRoom(t *testing.T) {
+	for _, tc := range []struct {
+		dir     model.Direction
+		w, gaps float64
+	}{{model.Down, 12, 4}, {model.Right, 9, 3}, {model.Down, 8, 0}} {
+		nd := lgraph.Node{Shape: model.ShapeRect, W: tc.w, H: 3, Gaps: tc.gaps}
+		in, out := FacesOf(nd, tc.dir, true)
+		for _, s := range []Span{in, out} {
+			assert.Equal(t, 0.0, s.Held, "%v: no label room", tc)
+			assert.Equal(t, tc.gaps, s.Gaps, "%v: the fan's gaps", tc)
+			bare := Span{Lo: s.Lo, Hi: s.Hi - tc.gaps, Cells: true}
+			for k := range 3 {
+				assert.Equal(t, bare.At(k, 3), s.At(k, 3), "%v: spread over the face less the gaps", tc)
+			}
+			assert.Equal(t, s.At(1, 3), Rank{At: 1, Of: 3, Past: true}.Offset(s), "%v: no label room to move past", tc)
+		}
+	}
+	nd := lgraph.Node{Shape: model.ShapeRect, W: 90, H: 40, Held: [2]float64{10, 0}}
+	_, out := FacesOf(nd, model.Down, false)
+	assert.Equal(t, 10.0, out.Held, "screen: the label's room")
+	assert.Equal(t, 0.0, out.Gaps, "screen: no fan gaps")
 }

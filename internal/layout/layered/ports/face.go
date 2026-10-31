@@ -39,6 +39,7 @@ type Span struct {
 	Cells  bool
 	Pad    [2]float64 // room at the low and the high end that the ports do not spread over (S8, Room): a text face grown for a corner end keeps its ports where they were
 	Held   float64    // room the ports do not spread over, the gap right of one end's port that a label's room widens (S8, Label room): the ports past that end move right by it (Rank.Past)
+	Gaps   float64    // in the text profile, room the ports do not spread over either, what the node grew by for a labelled fan's gaps (lgraph.Node.Gaps, S8 Shape ports): Rank.Shift hands it out
 }
 
 // At is the position of port k (from 0) of n spread evenly over the span:
@@ -49,11 +50,14 @@ type Span struct {
 // one farther from the middle, so the ports stay symmetric about it, and
 // one on the middle itself the cell after it. A span that holds a gap for
 // a label's room (Held) spreads its ports over itself less that gap (S8,
-// Label room), Rank.Offset moving those past it. The zero Span puts every
-// port on the center.
+// Label room), Rank.Offset moving those past it, and one that holds a
+// labelled fan's gaps (Gaps) over itself less them (S8, Shape ports),
+// Rank.Shift handing them out: At alone, as the router's aim at a lone
+// port's cell reads it (Side attachments), is the spread before the
+// gaps are handed out. The zero Span puts every port on the center.
 func (s Span) At(k, n int) float64 {
-	if s.Held != 0 {
-		return Span{Lo: s.Lo, Hi: s.Hi - s.Held, Cells: s.Cells, Pad: s.Pad}.At(k, n)
+	if s.Held != 0 || s.Gaps != 0 {
+		return Span{Lo: s.Lo, Hi: s.Hi - s.Held - s.Gaps, Cells: s.Cells, Pad: s.Pad}.At(k, n)
 	}
 	if s.Pad != [2]float64{} {
 		return Span{Lo: s.Lo + s.Pad[0], Hi: s.Hi - s.Pad[1], Cells: s.Cells}.At(k, n)
@@ -146,13 +150,14 @@ func CornerRoom(dir model.Direction) float64 {
 
 // FacesOf is Faces for level node nd, whose in- and out-face keep the
 // room it grew by (lgraph.Node.Room) out of their ports' spread (Span.Pad),
-// and each the gap it grew by for a label's room (lgraph.Node.Held,
+// each the gap it grew by for a label's room (lgraph.Node.Held,
 // Span.Held) and, in the text profile, what it grew by for a labelled
-// fan's gaps (lgraph.Node.Gaps), which Rank.Shift hands out.
+// fan's gaps (lgraph.Node.Gaps, Span.Gaps), which Rank.Shift hands out.
 func FacesOf(nd lgraph.Node, dir model.Direction, text bool) (in, out Span) {
 	in, out = Faces(nd.Shape, nd.W, nd.H, dir, text)
 	in.Pad, out.Pad = nd.Room, nd.Room
-	in.Held, out.Held = nd.Held[Tail]+nd.Gaps, nd.Held[Head]+nd.Gaps
+	in.Held, out.Held = nd.Held[Tail], nd.Held[Head]
+	in.Gaps, out.Gaps = nd.Gaps, nd.Gaps
 	return in, out
 }
 

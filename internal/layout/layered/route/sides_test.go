@@ -634,3 +634,34 @@ func TestRoute_AOneHopBackEdgesEndsTakeASideBothMayTake(t *testing.T) {
 	res, _ = twice(t, graph(t, nil, "a->b", "b->a"), screen, xs)
 	assert.Equal(t, [2]ports.Vertex{ports.Right, ports.Right}, res.Side[1], "without the loop, both on the right")
 }
+
+// TestRoute_ATextSideColumnAimsAtTheSpreadOfAGrownNode pins S8's side
+// attachments on a text node that grew for a labelled fan's gaps
+// (lgraph.Node.Gaps, Shape ports): the back edge a->m's end on m aims at
+// the cell a lone port takes in a's spread before Rank.Shift hands the
+// gaps out, half of them left of where a's lone port sits (ports.Span.At
+// on a face whose Gaps it leaves out). On m's axis, a grown by 4 cells,
+// that cell lies 2 cells left of m's center, so the end takes m's left
+// side. The control: a never grew, its lone port's cell right of the
+// center, and the end takes m's right side.
+func TestRoute_ATextSideColumnAimsAtTheSpreadOfAGrownNode(t *testing.T) {
+	for _, gaps := range []float64{4, 0} {
+		g := graph(t, map[string]float64{"m": 8, "a": 8 + gaps}, "m->a", "a->m")
+		for i := range g.Level.Nodes {
+			g.Level.Nodes[i].H = 3
+			if g.Level.Nodes[i].ID == "a" {
+				g.Level.Nodes[i].Gaps = gaps
+			}
+		}
+		_, route := twice(t, g, text, map[string]float64{"m": 20, "a": 20})
+		back := route("a->m#0")
+		require.GreaterOrEqual(t, len(back), 4, "gaps %v: side to side: %v", gaps, back)
+		end, column := back[len(back)-1], back[len(back)-2]
+		side, out := 24.0, 3.5 // m's right side, Reach and half a cell out
+		if gaps > 0 {
+			side, out = 16, -3.5 // its left
+		}
+		assert.Equal(t, side, end.X, "gaps %v: m's side: %v", gaps, back)
+		assert.Equal(t, out, column.X-end.X, "gaps %v: Reach and half a cell out: %v", gaps, back)
+	}
+}

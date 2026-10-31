@@ -267,7 +267,10 @@ func (r *router) columnAim(e, which int) float64 {
 		// in the text profile, the cell a lone port takes there (S8, Shape
 		// ports and Side attachments), off the cell line an even face's
 		// center lies on, where the column, and a port that meets it,
-		// would draw in the next cell
+		// would draw in the next cell; on a node grown for a labelled
+		// fan's gaps (Span.Gaps), the cell of the spread before
+		// Rank.Shift hands them out, half the growth left of where a lone
+		// port sits: aiming at that port's own cell cost bends
 		in, _ := r.faces(adj)
 		return r.x[adj] + in.At(0, 1)
 	}
