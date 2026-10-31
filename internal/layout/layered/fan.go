@@ -52,16 +52,26 @@ func (n *nesting) fanOut(cg congruence) string {
 		if l.out.Layers[l.groupAt[k]] != layer {
 			return "layers"
 		}
-		if len(n.fanEdges(cg, k)) != len(own) {
+		if !n.sameFan(cg, i, own) {
 			return "fan_edges"
-		}
-		for _, e := range own {
-			if n.index[n.g.Edges[cg.maps[i].edges[e]].From] != cg.source {
-				return "fan_edges"
-			}
 		}
 	}
 	return ""
+}
+
+// sameFan reports whether member i of congruence cg holds as many edges
+// from the source as the representative, own, and they are own's
+// counterparts (S12); else fanOut rejects the fan as fan_edges.
+func (n *nesting) sameFan(cg congruence, i int, own []int) bool {
+	if len(n.fanEdges(cg, cg.members[i])) != len(own) {
+		return false
+	}
+	for _, e := range own {
+		if n.index[n.g.Edges[cg.maps[i].edges[e]].From] != cg.source {
+			return false
+		}
+	}
+	return true
 }
 
 // fanEdges lists the edges from cg's source into groups ks, in edge order.
@@ -80,22 +90,57 @@ func (n *nesting) fanEdges(cg congruence, ks ...int) []int {
 	return out
 }
 
-// fans lists, per congruence whose members are container c's children
-// and whose source is a node of c's level or has a stand-in there
-// (standIn), the level edges from the source, or from its stand-in, into
-// the members (S12, Rule C).
-func (n *nesting) fans(c int) [][]int {
+// levelFan is a congruence's fan at the members' level (S12, Rule C): the
+// level edges from the source, or from its stand-in, into the members,
+// and the level nodes of the congruence's groups.
+type levelFan struct {
+	edges, groups []int
+}
+
+// fans lists the fans of container c's level that may be one fan (S12,
+// Rule C): per congruence whose members are c's children, whose source is
+// a node of c's level or has a stand-in there (standIn), and whose every
+// member's edges from the source are the representative's counterparts
+// (sameFan), its fan at c's level. A fan that fanOut rejects as fan_edges
+// is left out here; one it rejects as layers is left out once the level's
+// layers are known (oneLayer).
+func (n *nesting) fans(c int) []levelFan {
 	l := n.levels[c]
-	var out [][]int
+	var out []levelFan
 	for _, cg := range n.cgs {
 		if cg.parent != c || (n.tree.In[cg.source] != c && n.standIn(cg) < 0) {
 			continue
 		}
-		var fan []int
+		own := n.fanEdges(cg, cg.rep)
+		one := true
+		for i := range cg.members {
+			one = one && n.sameFan(cg, i, own)
+		}
+		if !one {
+			continue
+		}
+		var fan levelFan
 		for _, e := range n.fanEdges(cg, cg.groups()...) {
-			fan = append(fan, l.edgeAt[e])
+			fan.edges = append(fan.edges, l.edgeAt[e])
+		}
+		for _, k := range cg.groups() {
+			fan.groups = append(fan.groups, l.groupAt[k])
 		}
 		out = append(out, fan)
+	}
+	return out
+}
+
+// oneLayer lists the edges of each of fans whose groups all sit in one
+// layer of layers (S3), the fans whose spread runs route pairs (S8; S12,
+// Rule C): a fan whose members sit in two or more is not one fan, and
+// fanOut rejects it as layers.
+func oneLayer(fans []levelFan, layers []int) [][]int {
+	var out [][]int
+	for _, f := range fans {
+		if !slices.ContainsFunc(f.groups, func(v int) bool { return layers[v] != layers[f.groups[0]] }) {
+			out = append(out, f.edges)
+		}
 	}
 	return out
 }

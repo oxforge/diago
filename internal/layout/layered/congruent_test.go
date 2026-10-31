@@ -830,6 +830,62 @@ func TestLayout_TheFanOutIsSkippedWhenItIsNotOneFan(t *testing.T) {
 	}
 }
 
+// notOneFan is testdata/a-fan-that-is-not-one-fan.json: three groups, A,
+// B and C, each an In over an Out; s feeds A's and C's In once and B's
+// twice, and t feeds A's and C's once. The groups correspond, A the
+// representative, but B holds more edges from s than A does, so the fan
+// is not one fan (S12, fan_edges).
+func notOneFan(t *testing.T) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/a-fan-that-is-not-one-fan.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	return *g
+}
+
+// TestNesting_AFanThatIsNotOneFanGetsNoLanes pins S12's Rule C: route
+// pairs the spread runs only of a fan whose fan-out can be reported, its
+// members in one layer and each member's edges from the source the
+// counterparts of the representative's. The root level of notOneFan hands
+// route no fan (fan_edges), nor does twoDCs with b a layer lower than a
+// (layers), once the root's layers are known. Controls: with t feeding
+// B's In in place of s's second edge, the root hands route s's three
+// edges; twoDCs as it is, lb's two.
+func TestNesting_AFanThatIsNotOneFanGetsNoLanes(t *testing.T) {
+	routed := func(t *testing.T, g model.Graph) [][]string {
+		n := nestingOf(t, context.Background(), g, screen())
+		l := n.levels[0]
+		var out [][]string
+		for _, fan := range oneLayer(n.fans(0), l.out.Layers) {
+			var ids []string
+			for _, le := range fan {
+				ids = append(ids, n.g.Edges[l.carries[le]].ID)
+			}
+			out = append(out, ids)
+		}
+		return out
+	}
+	g := notOneFan(t)
+	ctx, buf := layoutdbgtest.Capture()
+	_, err := Layout(ctx, g, screen(), nil)
+	require.NoError(t, err)
+	require.Contains(t, decisions(t, buf, "congruence"), "congruence_fanout_skipped fan_edges")
+	assert.Empty(t, routed(t, g), "fan_edges: s's fan gets no lanes")
+
+	one := notOneFan(t)
+	i := slices.IndexFunc(one.Edges, func(e model.Edge) bool { return e.ID == "s->b_in#1" })
+	one.Edges[i].From, one.Edges[i].ID = "t", "t->b_in#0"
+	assert.Equal(t, [][]string{{"s->a_in#0", "s->b_in#0", "s->c_in#0"}}, routed(t, one), "control: one fan, s's three edges")
+
+	lower := twoDCs(t)
+	more := graph(t, nil, "z->a_in", "y1->y2", "y2->b_in")
+	lower.Nodes = append(lower.Nodes, more.Nodes[0], more.Nodes[2], more.Nodes[3])
+	lower.Edges = append(lower.Edges, more.Edges...)
+	assert.Empty(t, routed(t, lower), "layers: lb's fan gets no lanes")
+	assert.Equal(t, [][]string{{"lb->a_in#0", "lb->b_in#0"}}, routed(t, twoDCs(t)), "control: lb's two edges")
+}
+
 // TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource pins S12's
 // stand-in (Rule C): a source's group stands in for it only when it is a
 // child of the members' parent that holds no set's group and copies no

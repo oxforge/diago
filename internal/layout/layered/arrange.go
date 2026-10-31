@@ -36,12 +36,13 @@ type levelLayout struct {
 // route a second time when the router attaches an end at a side. A
 // non-nil seed gives each level node's position in the whole-graph seed
 // (S9), which orders the layers before S6; fans are the level's
-// congruence fans, whose spread runs route pairs on one lane (S12);
+// congruence fans, of which those whose groups sit in one layer have
+// their spread runs paired on one lane by route (oneLayer; S12);
 // sourceFans are the fans of the sources whose group this level is and
 // stands in for them (S12), whose terminals keep the source's ports'
 // distance (S7); a non-nil pv is the level's slice of a previous layout
 // (S13).
-func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, fans, sourceFans [][]int, pv *prevScope) (*levelLayout, error) {
+func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, fans []levelFan, sourceFans [][]int, pv *prevScope) (*levelLayout, error) {
 	pl, err := planLevel(ctx, lv, reversed, cfg, dir, sd, pv)
 	if err != nil {
 		return nil, err
@@ -50,7 +51,7 @@ func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Co
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
 	}
-	pl.route.Fans = fans
+	pl.route.Fans = oneLayer(fans, pl.Layers)
 	if err := pass(ctx, pl); err != nil {
 		return nil, err
 	}
@@ -59,7 +60,7 @@ func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Co
 		// that its row keeps from it grows before placement, once at each
 		// corner, and the level is placed and routed again, up to
 		// roomPasses times.
-		sources := fanSources(pl.Level, fans)
+		sources := fanSources(pl.Level, pl.route.Fans)
 		blocked := roomCorners(ctx, &pl.levelLayout, cfg, sources)
 		before := make([][2]bool, len(pl.Level.Nodes))
 		for range roomPasses {

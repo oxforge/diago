@@ -1,0 +1,30 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "s", "label": "s"},
+    {"id": "t", "label": "t"},
+    {"id": "a_in", "label": "In"},
+    {"id": "a_out", "label": "Out"},
+    {"id": "b_in", "label": "In"},
+    {"id": "b_out", "label": "Out"},
+    {"id": "c_in", "label": "In"},
+    {"id": "c_out", "label": "Out"}
+  ],
+  "edges": [
+    {"from": "s", "to": "a_in"},
+    {"from": "s", "to": "b_in"},
+    {"from": "s", "to": "b_in"},
+    {"from": "s", "to": "c_in"},
+    {"from": "t", "to": "a_in"},
+    {"from": "t", "to": "c_in"},
+    {"from": "a_in", "to": "a_out"},
+    {"from": "b_in", "to": "b_out"},
+    {"from": "c_in", "to": "c_out"}
+  ],
+  "groups": [
+    {"id": "A", "label": "A", "contains": ["a_in", "a_out"]},
+    {"id": "B", "label": "B", "contains": ["b_in", "b_out"]},
+    {"id": "C", "label": "C", "contains": ["c_in", "c_out"]}
+  ]
+}
