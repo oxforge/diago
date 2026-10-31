@@ -1155,8 +1155,10 @@ func randomZScene(rng *rand.Rand, text bool) (*model.PositionedGraph, int) {
 
 // TestZ_RefusesWhatCheckingEveryPositionRefuses holds the Z, whose
 // terminal runs are checked once per side port (reach), to the Z that
-// checks every position in full (zEvery), on random scenes on screen and
-// in text under DOWN and RIGHT: the same position kept, at the same index
+// checks every position in full (zEvery), on random scenes on screen in
+// every direction and in text under DOWN and UP, with their cells, and
+// RIGHT and LEFT, with theirs (ports.Sides reads the direction): the same
+// position kept, at the same index
 // and crossing as many wires (S9, Flat edges, Choice), as many positions
 // walked, and the same rule named for the first; and its terminal runs
 // refuse some positions with no check of their own, and some scenes keep
@@ -1164,7 +1166,12 @@ func randomZScene(rng *rand.Rand, text bool) (*model.PositionedGraph, int) {
 func TestZ_RefusesWhatCheckingEveryPositionRefuses(t *testing.T) {
 	rng := rand.New(rand.NewSource(17))
 	unchecked, kept := 0, 0
-	for _, o := range []Options{screen, textDown, textRight} {
+	withDir := func(o Options, d model.Direction) Options { o.Dir = d; return o }
+	configs := []Options{
+		screen, withDir(screen, model.Up), withDir(screen, model.Right), withDir(screen, model.Left),
+		textDown, withDir(textDown, model.Up), textRight, withDir(textRight, model.Left),
+	}
+	for _, o := range configs {
 		for i := range 400 {
 			pg, e := randomZScene(rng, o.Text)
 			s, why := newScene(pg, e, o)

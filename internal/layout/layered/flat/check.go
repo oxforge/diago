@@ -259,8 +259,8 @@ func (s *scene) spacing(f, w model.PositionedEdge) string {
 
 // crossings counts the points where a segment of the route pts crosses a
 // segment of a wire drawn so far, one across the flow and the other along
-// it, strictly inside both by more than float noise, as Q1 counts a
-// crossing (S9, Flat edges, Choice).
+// it, strictly inside both by more than float noise (noise, 1e-6, where
+// Q1's measure allows 0.01; S9, Flat edges, Choice).
 func (s *scene) crossings(pts []model.Point) int {
 	n := 0
 	for _, j := range s.wires {

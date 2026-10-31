@@ -97,7 +97,7 @@ and `""` hides one.
 | `color` (nodes, edges, groups, actors, interactions, classes, relations, packages) | `red`, `green`, `blue`, `yellow`, `orange`, `purple`, `gray`, or `#rrggbb`; use 0–2 per diagram |
 | edge `style` | `solid`, `dashed`, `dotted`, `thick` |
 | edge `direction` | `forward` (default), `backward`, `both`, `none` |
-| edge `flat` | `true`: a link that implies no order, laid out side by side when it can, between nodes other edges already place (a node whose only edges are flat sits beside its first flat partner that other edges place in its group; with none, as in a flat pair, it is placed as an unconnected node: keep one of its links ordinary); not on a self-loop |
+| edge `flat` | `true`: a link that implies no order, laid out side by side when it can, between nodes other edges already place (a node whose only edges are flat sits beside its first flat partner that other edges place in its group, or at the top level outside every group; with none, as in a flat pair, it is placed as an unconnected node: keep one of its links ordinary); not on a self-loop |
 | interaction `style` | `solid`, `dashed`, `async` |
 | fragment `type` | `alt`, `opt`, `loop`, `par`, `break` |
 | relation `kind` | `association` (default), `inheritance`, `realization`, `dependency`, `aggregation`, `composition` |

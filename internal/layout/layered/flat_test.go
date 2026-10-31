@@ -721,7 +721,8 @@ func labelGaps(recs []map[string]any) []string {
 // slid into US East's frame, below Primary. The subtests: two groups an
 // ordinary edge stacks along the flow, the replication straight along it,
 // whose channel takes the label's extent along the flow plus two label
-// gaps; and the control, the replication unlabelled, which keeps the node
+// gaps where that is taller than BaseGap, under DOWN and UP too for a
+// label three lines tall; and the control, the replication unlabelled, which keeps the node
 // gap and logs no room.
 func TestLayout_AFlatLabelBetweenSiblingGroupsCrossesNoBorder(t *testing.T) {
 	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
@@ -761,12 +762,6 @@ func TestLayout_AFlatLabelBetweenSiblingGroupsCrossesNoBorder(t *testing.T) {
 		check(t, stackedFile, "straight_along")
 		for _, dir := range dirs {
 			for _, text := range []bool{false, true} {
-				pg, _ := layLogged(t, readFlow(t, stackedFile, dir), dir, text)
-				east, west := group(t, pg, "east"), group(t, pg, "west")
-				assert.Greater(t, along(model.Point{X: west.X, Y: west.Y}, dir), along(model.Point{X: east.X, Y: east.Y}, dir), "%s text=%v: US West downstream of US East", dir, text)
-				// the channel between the two layers: BaseGap, or the room
-				// where it is taller (under RIGHT and LEFT, where the label's
-				// width lies along the flow)
 				sideways := dir == model.Right || dir == model.Left
 				base := 40.0
 				if text {
@@ -775,8 +770,25 @@ func TestLayout_AFlatLabelBetweenSiblingGroupsCrossesNoBorder(t *testing.T) {
 						base = 4 * cellW
 					}
 				}
+				pg, _ := layLogged(t, readFlow(t, stackedFile, dir), dir, text)
+				east, west := group(t, pg, "east"), group(t, pg, "west")
+				assert.Greater(t, along(model.Point{X: west.X, Y: west.Y}, dir), along(model.Point{X: east.X, Y: east.Y}, dir), "%s text=%v: US West downstream of US East", dir, text)
+				// the channel between the two layers: BaseGap, or the room
+				// where it is taller (under RIGHT and LEFT, where the label's
+				// width lies along the flow)
 				room := labelRoom(edge(t, pg, id), sideways, text)
 				assert.InDelta(t, max(base, room), clearBetween(east, west, sideways), 1e-6, "%s text=%v: the channel", dir, text)
+				// with a label three lines tall the room is taller than
+				// BaseGap in every direction, its height under DOWN and UP:
+				// the channel takes it
+				g := readFlow(t, stackedFile, dir)
+				g.Edges = slices.Clone(g.Edges)
+				g.Edges[1].Label = "replication\nasync stream\nevery second"
+				pg, _ = layLogged(t, g, dir, text)
+				east, west = group(t, pg, "east"), group(t, pg, "west")
+				room = labelRoom(edge(t, pg, id), sideways, text)
+				assert.Greater(t, room, base, "%s text=%v: three lines: the room exceeds BaseGap", dir, text)
+				assert.InDelta(t, room, clearBetween(east, west, sideways), 1e-6, "%s text=%v: three lines: the channel", dir, text)
 			}
 		}
 	})
