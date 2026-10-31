@@ -1,11 +1,40 @@
 package layered
 
 import (
+	"cmp"
+	"context"
 	"math"
+	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/route"
+	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
+
+// reportedFan is congruence cg's fan-out as the layout reports it (C17,
+// S12), in the engine's frame: the source's edges into the members, in
+// cross-axis order of their last point, when fanOut finds one fan and it
+// takes Rule C's shape (fanShape); else nil, with a
+// congruence_fanout_skipped decision giving the reason.
+func (n *nesting) reportedFan(ctx context.Context, pg *model.PositionedGraph, cg congruence) []int {
+	why := n.fanOut(cg)
+	var fan []int
+	if why == "" {
+		fan = n.fanEdges(cg, cg.groups()...)
+		slices.SortStableFunc(fan, func(a, b int) int {
+			pa, pb := pg.Edges[a].Points, pg.Edges[b].Points
+			return cmp.Compare(pa[len(pa)-1].X, pb[len(pb)-1].X)
+		})
+		why = fanShape(pg, n.index, fan)
+	}
+	if why != "" {
+		layoutdbg.Decision(ctx, "congruence_fanout_skipped",
+			"phase", "congruence", "module", "diago", "spec_ref", "S12",
+			"source", n.g.Nodes[cg.source].ID, "representative", n.name(cg.rep), "reason", why)
+		return nil
+	}
+	return fan
+}
 
 // fanOut says why congruence cg reports no fan-out (S12), or "": its
 // source is a node of the members' level, they sit in one of its layers,

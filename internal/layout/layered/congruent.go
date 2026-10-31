@@ -1,10 +1,8 @@
 package layered
 
 import (
-	"cmp"
 	"context"
 	"math"
-	"slices"
 
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
@@ -344,10 +342,7 @@ func (n *nesting) keyOf(c, e int, nodes func(int) int) (edgeKey, bool) {
 // applied is every congruence as the layout reports it (C17, S12), in the
 // engine's frame: the representative's internal edges in edge order, each
 // member's counterparts and its translation from the representative, and
-// the fan-out: the source's edges into the members, in cross-axis order
-// of their last point, when the source is a node of the members' level,
-// they sit in one of its layers, and each member's edges from the source
-// are the counterparts of the representative's.
+// the fan-out (reportedFan).
 func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []model.AppliedCongruence {
 	var out []model.AppliedCongruence
 	for _, cg := range n.cgs {
@@ -367,23 +362,7 @@ func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []mode
 			mb := pg.Groups[n.tree.Containers[k].Group]
 			ac.Members = append(ac.Members, model.AppliedCongruenceMember{Edges: edges, Dx: mb.X - rb.X, Dy: mb.Y - rb.Y})
 		}
-		if why := n.fanOut(cg); why != "" {
-			layoutdbg.Decision(ctx, "congruence_fanout_skipped",
-				"phase", "congruence", "module", "diago", "spec_ref", "S12",
-				"source", n.g.Nodes[cg.source].ID, "representative", n.name(cg.rep), "reason", why)
-		} else {
-			ac.FanOut = n.fanEdges(cg, cg.groups()...)
-			slices.SortStableFunc(ac.FanOut, func(a, b int) int {
-				pa, pb := pg.Edges[a].Points, pg.Edges[b].Points
-				return cmp.Compare(pa[len(pa)-1].X, pb[len(pb)-1].X)
-			})
-			if why := fanShape(pg, n.index, ac.FanOut); why != "" {
-				layoutdbg.Decision(ctx, "congruence_fanout_skipped",
-					"phase", "congruence", "module", "diago", "spec_ref", "S12",
-					"source", n.g.Nodes[cg.source].ID, "representative", n.name(cg.rep), "reason", why)
-				ac.FanOut = nil
-			}
-		}
+		ac.FanOut = n.reportedFan(ctx, pg, cg)
 		out = append(out, ac)
 	}
 	return out
