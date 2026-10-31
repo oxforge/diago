@@ -98,12 +98,10 @@ type levelFan struct {
 }
 
 // fans lists the fans of container c's level that may be one fan (S12,
-// Rule C): per congruence whose members are c's children, whose source is
-// a node of c's level or has a stand-in there (standIn), and whose every
-// member's edges from the source are the representative's counterparts
-// (sameFan), its fan at c's level. A fan that fanOut rejects as fan_edges
-// is left out here; one it rejects as layers is left out once the level's
-// layers are known (oneLayer).
+// Rule C): those of the congruences whose members are c's children and
+// whose source lies on c's level or has a stand-in there (standIn), but
+// for those fanOut rejects as fan_edges (sameFan). Those it rejects as
+// layers are left out once the level is ranked (oneLayer).
 func (n *nesting) fans(c int) []levelFan {
 	l := n.levels[c]
 	var out []levelFan
@@ -146,12 +144,19 @@ func oneLayer(fans []levelFan, layers []int) [][]int {
 }
 
 // fanShape says why a fan, its edges in row order, does not take Rule C's
-// shape (S12), or "": the shape contract C17.3 checks, the two edges of
-// every rank from both ends of the row spread on one track, and no two of
-// its edges cross. An edge's spread run is its first segment across the
-// flow axis that lies above or below box, its top and bottom in the
-// engine's frame (spreadBeyond), by more than C17's tolerance
-// (congruentTol), as C17.3 finds it.
+// shape (S12), or "": the shape C17.3 checks, the two edges of every rank
+// from both ends of the row spread on one track, and no two of its edges
+// cross. It shares C17.3's spread run, an edge's first segment across the
+// flow axis that lies above or below box by more than C17's tolerance
+// (congruentTol), and its box: the source's or its stand-in's
+// (spreadBeyond), which for every fan fanOut accepts is C17.3's outermost
+// group that holds the source and not the edge's other end. It differs
+// in being stricter: it works in the engine's frame, takes a segment as
+// across the flow only when it is level within float noise, where C17.3
+// allows its tolerance, and pairs two tracks only within that noise, so
+// it may skip as lanes a fan C17.3 would pass, never the other way round,
+// on routes whose segments are level or upright within noise, as the
+// router's are.
 func fanShape(pg *model.PositionedGraph, fan []int, box [2]float64) string {
 	spread := func(e int) (float64, bool) {
 		ed := pg.Edges[e]

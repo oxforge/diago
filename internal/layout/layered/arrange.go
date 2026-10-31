@@ -37,12 +37,12 @@ type levelLayout struct {
 // route a second time when the router attaches an end at a side. A
 // non-nil seed gives each level node's position in the whole-graph seed
 // (S9), which orders the layers before S6; fans are the level's
-// congruence fans, of which those whose groups sit in one layer have
-// their spread runs paired on one lane by route (oneLayer; S12);
-// sourceFans are the fans of the sources whose group this level is and
-// stands in for them (S12), whose terminals keep the source's ports'
-// distance (S7); a non-nil pv is the level's slice of a previous layout
-// (S13).
+// congruence fans, and route pairs the spread runs of those whose groups
+// sit in one layer (oneLayer; S12, Rule C), which the result keeps
+// (Fans); sourceFans are the fans of the sets whose source this level's
+// group stands in for (S12, Rule C), whose terminals keep the distance
+// between the source's ports (S7); a non-nil pv is the level's slice of
+// a previous layout (S13).
 func arrangeLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction, sd *seeding, fans []levelFan, sourceFans [][]int, pv *prevScope) (*levelLayout, error) {
 	pl, err := planLevel(ctx, lv, reversed, cfg, dir, sd, pv)
 	if err != nil {
