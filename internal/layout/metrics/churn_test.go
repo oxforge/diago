@@ -77,7 +77,12 @@ func TestNewlyRanked(t *testing.T) {
 		h.Ranked = ranked
 		return h
 	}
-	flat := []string{"a->b#0", "c->d#0", "e->f#0"}
+	prev := model.Graph{Edges: []model.Edge{
+		{ID: "a->b#0", From: "a", To: "b", Flat: true},
+		{ID: "c->d#0", From: "c", To: "d", Flat: true},
+		{ID: "e->f#0", From: "e", To: "f", Flat: true},
+		{ID: "x->y#0", From: "x", To: "y"},
+	}}
 	cases := []struct {
 		name          string
 		before, after *model.LayoutHints
@@ -90,11 +95,13 @@ func TestNewlyRanked(t *testing.T) {
 		// x->y was no flat edge of before's graph: before's layout ranked
 		// it as an ordinary edge, so ranking it now changes nothing
 		{"an edge that was not flat", carrier(), carrier("x->y#0"), nil},
+		// g->h was not in before's graph at all
+		{"a new edge", carrier(), carrier("g->h#0"), nil},
 		{"no carriers", nil, nil, nil},
 		// a fresh layout's fallbacks are all new against no previous one
 		{"no previous carrier", nil, carrier("c->d#0", "a->b#0"), []string{"a->b#0", "c->d#0"}},
 	}
 	for _, tc := range cases {
-		assert.Equal(t, tc.want, NewlyRanked(tc.before, tc.after, flat), tc.name)
+		assert.Equal(t, tc.want, NewlyRanked(prev, tc.before, tc.after), tc.name)
 	}
 }

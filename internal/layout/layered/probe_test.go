@@ -709,7 +709,7 @@ func TestProbe_Anchor(t *testing.T) {
 					grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf-edge", From: from, To: to})
 					after := lay(grown, fresh.LayoutHints)
 					all = append(all, anchoredLayout{grown, after})
-					newly := metrics.NewlyRanked(fresh.LayoutHints, after.LayoutHints, flatIDs(g))
+					newly := metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints)
 					if newly != nil {
 						newlyLeaves++
 					}

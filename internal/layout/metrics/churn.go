@@ -112,11 +112,12 @@ func Relayered(before, after *model.LayoutHints) []string {
 }
 
 // NewlyRanked lists the flat edges that after's carrier ranks (C18,
-// ranked) and before's layout routed flat: the ids among flat, the flat
-// edges of before's graph, that after's carrier ranks and before's does
-// not. C18.3 and C18.4 do not bind a layout for which it is not empty.
-// Sorted; nil for none.
-func NewlyRanked(before, after *model.LayoutHints, flat []string) []string {
+// ranked) and before's layout routed flat: the flat edges of prev,
+// before's graph, that after's carrier ranks and before's does not. A
+// carrier alone cannot tell a flat edge routed flat from an ordinary one,
+// since neither is ranked, hence prev. C18.3 and C18.4 do not bind a
+// layout for which it is not empty. Sorted; nil for none.
+func NewlyRanked(prev model.Graph, before, after *model.LayoutHints) []string {
 	if after == nil {
 		return nil
 	}
@@ -126,7 +127,7 @@ func NewlyRanked(before, after *model.LayoutHints, flat []string) []string {
 	}
 	var out []string
 	for _, id := range after.Ranked {
-		if slices.Contains(flat, id) && !slices.Contains(was, id) {
+		if slices.ContainsFunc(prev.Edges, func(e model.Edge) bool { return e.ID == id && e.Flat }) && !slices.Contains(was, id) {
 			out = append(out, id)
 		}
 	}

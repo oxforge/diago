@@ -739,17 +739,6 @@ func TestAnchoring_AFallbackAfterADeletionConverges(t *testing.T) {
 	}
 }
 
-// flatIDs lists g's flat edges.
-func flatIDs(g model.Graph) []string {
-	var out []string
-	for _, e := range g.Edges {
-		if e.Flat {
-			out = append(out, e.ID)
-		}
-	}
-	return out
-}
-
 func TestAnchoring_ALeafThatBlocksAFlatRoute(t *testing.T) {
 	// C18.4's exemption: a leaf above a2 lands between a1 and b1 on their
 	// row and blocks the straight run between them, so the anchored layout
@@ -772,7 +761,7 @@ func TestAnchoring_ALeafThatBlocksAFlatRoute(t *testing.T) {
 		assert.True(t, edge(t, after, "a1->b1#0").FlatRanked, "text=%v", text)
 		assert.Equal(t, []string{"a1->b1#0"}, after.LayoutHints.Ranked, "text=%v", text)
 		assert.NotEmpty(t, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "text=%v: survivors moved", text)
-		assert.Equal(t, []string{"a1->b1#0"}, metrics.NewlyRanked(fresh.LayoutHints, after.LayoutHints, flatIDs(g)), "text=%v: exempt", text)
+		assert.Equal(t, []string{"a1->b1#0"}, metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints), "text=%v: exempt", text)
 	}
 }
 
@@ -798,7 +787,7 @@ func TestAnchoring_AKeptFallbackStillBindsC18_4(t *testing.T) {
 			after, recs := flatRecords(t, grown, cfg, fresh.LayoutHints)
 			assert.Equal(t, []string{"previous_ranked [a->b#0] []"}, recs, "text=%v %s: kept, no route tried", text, leaf.ID)
 			assert.True(t, edge(t, after, "a->b#0").FlatRanked, "text=%v %s", text, leaf.ID)
-			assert.Nil(t, metrics.NewlyRanked(fresh.LayoutHints, after.LayoutHints, flatIDs(g)), "text=%v %s: not exempt", text, leaf.ID)
+			assert.Nil(t, metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints), "text=%v %s: not exempt", text, leaf.ID)
 			assert.Empty(t, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "text=%v %s: no survivor moved", text, leaf.ID)
 		}
 	}
