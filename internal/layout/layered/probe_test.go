@@ -748,10 +748,14 @@ func TestProbe_Anchor(t *testing.T) {
 				for _, anchored := range all {
 					anchoredRoutes.add(anchored.g, anchored.pg, dir)
 					o := contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(anchored.g), Text: text}
+					// Both counts are keyed on the anchored layout's
+					// fallbacks, so a violation of the fresh layout counts
+					// under "flat route" exactly when the same violation of
+					// the anchored one would.
 					was := map[string]int{}
 					own := lay(anchored.g, nil)
 					for _, v := range contract.Check(own, o) {
-						was[ruleKey(anchored.g, own, v, text)]++
+						was[ruleKey(anchored.g, anchored.pg, v, text)]++
 					}
 					for _, v := range contract.Check(anchored.pg, o) {
 						key := ruleKey(anchored.g, anchored.pg, v, text)
