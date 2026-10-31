@@ -219,7 +219,9 @@ func (r *router) rows(ctx context.Context) {
 
 // held is, per channel, the room the hops across it keep for their labels
 // (S8, Label room): the greatest lgraph.LabelRoom.Along of an edge that
-// joins two nodes of adjacent layers across it, zero for none.
+// joins two nodes of adjacent layers across it, and of the room two
+// sibling groups in the layers it lies between keep for a flat edge's
+// label (lgraph.Level.Apart; S9, Flat edges), zero for none.
 func (r *router) held() []float64 {
 	g := r.g
 	out := make([]float64, max(0, len(g.Layers)-1))
@@ -230,6 +232,13 @@ func (r *router) held() []float64 {
 		}
 		c := g.Vertices[chain[0]].Layer
 		out[c] = max(out[c], ed.Hold.Along)
+	}
+	for _, p := range g.Level.Apart {
+		la, lb := g.Vertices[p.A].Layer, g.Vertices[p.B].Layer
+		if la-lb == 1 || lb-la == 1 {
+			c := min(la, lb)
+			out[c] = max(out[c], p.Along)
+		}
 	}
 	return out
 }

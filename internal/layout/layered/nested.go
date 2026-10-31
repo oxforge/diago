@@ -31,6 +31,7 @@ type nesting struct {
 	prevR      map[string]bool    // the edges it reversed that the graph has
 	held       holds              // the edges that keep room for their labels (S8, Label room); nil for none
 	follow     []int              // per node: the flat partner it follows (S3 and S6, Flat partners; followers), -1 for none; nil for none
+	flats      []model.Edge       // the flat edges g leaves out, in edge order: on no level, but a labelled one keeps room for its label between two sibling groups (S9, Flat edges; apart)
 }
 
 // scope is one container's level: its nodes stand for its direct
@@ -87,7 +88,7 @@ func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Co
 		return nil, fmt.Errorf("layered: %w", err)
 	}
 	index := nodeIndex(g)
-	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: index, prev: prev, held: held, follow: followers(g, t, index, flats)}
+	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: index, prev: prev, held: held, follow: followers(g, t, index, flats), flats: flats}
 	n.prevR = n.readPrevious(ctx)
 	if len(g.Groups) > 0 {
 		if n.flat, err = n.seed(ctx); err != nil {
@@ -209,8 +210,47 @@ func (n *nesting) build(ctx context.Context, c int) {
 			}
 		}
 	}
+	l.lv.Apart = n.apart(ctx, c, l)
 	l.reversed = cycle.Break(ctx, l.lv, flips)
 	n.levels[c] = l
+}
+
+// apart returns the room each labelled flat edge whose two ends lie in two
+// sibling groups at container c's level, l, keeps for its label between
+// them (S9, Flat edges, Room for its label): the label's extent, S1's
+// label size in the engine's frame (swapped under RIGHT and LEFT, as S10
+// swaps it), across the flow and along it, each plus two label gaps. S7
+// keeps the room across between the two groups' boxes when they lie next
+// to each other in one layer, and S8 the room along in the channel
+// between their layers when they lie in adjacent ones. It records
+// flat_label_gap for each; nil for none.
+func (n *nesting) apart(ctx context.Context, c int, l *scope) []lgraph.Apart {
+	t := n.tree
+	var out []lgraph.Apart
+	for _, e := range n.flats {
+		if e.Label == "" {
+			continue
+		}
+		a, b := n.index[e.From], n.index[e.To]
+		if t.Common(t.In[a], t.In[b]) != c {
+			continue
+		}
+		ra, rb := t.Rep(c, a), t.Rep(c, b)
+		if ra.Container < 0 || rb.Container < 0 {
+			continue
+		}
+		across, along := size.Label(e.Label, n.cfg.Size)
+		if sideways(n.dir) {
+			across, along = along, across
+		}
+		p := lgraph.Apart{A: l.groupAt[ra.Container], B: l.groupAt[rb.Container], Across: across + 2*n.cfg.LabelGap, Along: along + 2*n.cfg.LabelGap}
+		layoutdbg.Decision(ctx, "flat_label_gap",
+			"phase", "nest", "module", "diago", "spec_ref", "S9",
+			"container", n.name(c), "edge", e.ID, "groups", []string{n.name(ra.Container), n.name(rb.Container)},
+			"across", p.Across, "along", p.Along)
+		out = append(out, p)
+	}
+	return out
 }
 
 // followers returns, per node of g, the node it follows (S3, Flat

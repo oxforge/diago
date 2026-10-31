@@ -58,16 +58,21 @@ type spacing struct {
 // column or a loop leg runs beside one of them: its distance out plus the
 // clearance, and when a's right side and b's left side both hold one,
 // both distances out plus the in-lane gap between them, in the text
-// profile each rounded up to whole cells (S7). Two terminals, mere wire
-// columns, keep only the terminal gap between their centers (S9, S14),
-// whatever their widths: every terminal is a dummy column, DummyWidth
-// wide (nested.go).
+// profile each rounded up to whole cells (S7). Two sibling groups a
+// labelled flat edge joins keep at least its label's room across between
+// their boxes (lgraph.Level.Apart; S9, Flat edges). Two terminals, mere
+// wire columns, keep only the terminal gap between their centers (S9,
+// S14), whatever their widths: every terminal is a dummy column,
+// DummyWidth wide (nested.go).
 func (s spacing) sep(g *lgraph.Graph, a, b int) float64 {
 	if g.IsTerminal(a) && g.IsTerminal(b) {
 		return s.terminal
 	}
 	half := (g.Vertices[a].W + g.Vertices[b].W) / 2
 	need := s.gap
+	if len(g.Level.Apart) > 0 && !g.Dummy(a) && !g.Dummy(b) {
+		need = max(need, s.cells(g.Level.ApartAcross(g.Vertices[a].Node, g.Vertices[b].Node)))
+	}
 	right, left := s.out[a][1], s.out[b][0]
 	if right > 0 {
 		need = max(need, s.cells(right+s.clearance))

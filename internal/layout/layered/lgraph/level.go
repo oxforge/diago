@@ -71,6 +71,32 @@ type Level struct {
 	// whose only edges are flat, the flat partner whose layer it takes and
 	// beside which it is ordered (S3, S6), -1 for none; nil for none.
 	Follow []int
+	// Apart lists the pairs of nodes, sibling groups a labelled flat edge
+	// joins, that keep room between them for its label (S9, Flat edges);
+	// nil for none.
+	Apart []Apart
+}
+
+// Apart is the room two nodes of a level keep between them for the label
+// of a flat edge that joins them (S9, Flat edges): Across, the least clear
+// space between their boxes when they lie next to each other in one layer
+// (S7), and Along, the least height of the channel between their layers
+// when they lie in adjacent layers (S8).
+type Apart struct {
+	A, B          int
+	Across, Along float64
+}
+
+// ApartAcross returns the room across the flow nodes a and b keep between
+// them (Apart), the largest of their pairs', in either order; 0 for none.
+func (lv *Level) ApartAcross(a, b int) float64 {
+	room := 0.0
+	for _, p := range lv.Apart {
+		if (p.A == a && p.B == b) || (p.A == b && p.B == a) {
+			room = max(room, p.Across)
+		}
+	}
+	return room
 }
 
 // Follows returns the node that node v follows (Follow), or -1 for none.

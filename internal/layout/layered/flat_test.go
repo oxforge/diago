@@ -451,6 +451,184 @@ func TestLayout_AFlatWireLeavesBesideItsNodesLoop(t *testing.T) {
 	}
 }
 
+// siblingsFile is the public remake of a labelled flat edge between two
+// sibling groups: US East and US West, each Web -> API -> a database, and
+// the flat replication between the two databases, labelled.
+const siblingsFile = "a-flat-label-between-sibling-groups.json"
+
+// stackedFile is two sibling groups that an ordinary edge between their
+// APIs stacks along the flow, and the labelled flat replication between
+// their databases, which runs straight along the flow between them.
+const stackedFile = "a-flat-label-between-stacked-groups.json"
+
+// clearBetween is the clear space between the boxes of groups a and b on
+// the output's horizontal axis (horizontal) or its vertical one.
+func clearBetween(a, b model.PositionedGroup, horizontal bool) float64 {
+	if horizontal {
+		return max(b.X-(a.X+a.Width), a.X-(b.X+b.Width))
+	}
+	return max(b.Y-(a.Y+a.Height), a.Y-(b.Y+b.Height))
+}
+
+// labelRoom is the room S9 keeps for edge e's label between two groups
+// (Flat edges, Room for its label), in the output's px: the label's
+// extent along its run, horizontal or vertical in the output, plus two
+// label gaps, 6 px on screen and in the text profile a cell along that
+// axis (a column across, a row down).
+func labelRoom(e model.PositionedEdge, horizontal, text bool) float64 {
+	extent, gap := e.LabelHeight, 6.0
+	if horizontal {
+		extent = e.LabelWidth
+	}
+	if text {
+		gap = cellH
+		if horizontal {
+			gap = cellW
+		}
+	}
+	return extent + 2*gap
+}
+
+// labelBox is edge e's label box: left, top, right, bottom.
+func labelBox(e model.PositionedEdge) [4]float64 {
+	return [4]float64{e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2, e.LabelPos.X + e.LabelWidth/2, e.LabelPos.Y + e.LabelHeight/2}
+}
+
+// overlap is how far the spans a0..a1 and b0..b1 overlap, negative when
+// they lie apart.
+func overlap(a0, a1, b0, b1 float64) float64 { return min(a1, b1) - max(a0, b0) }
+
+// crossesSide reports whether box l (left, top, right, bottom) crosses a
+// side of group gr's frame: on screen a side runs strictly through it; in
+// the text profile it shares a cell with a side's border cells, where the
+// art draws the frame.
+func crossesSide(l [4]float64, gr model.PositionedGroup, text bool) bool {
+	x0, y0, x1, y1 := gr.X, gr.Y, gr.X+gr.Width, gr.Y+gr.Height
+	if text {
+		for _, s := range [][4]float64{{x0, y0, x0 + cellW, y1}, {x1 - cellW, y0, x1, y1}, {x0, y0, x1, y0 + cellH}, {x0, y1 - cellH, x1, y1}} {
+			if overlap(l[0], l[2], s[0], s[2]) > 1e-6 && overlap(l[1], l[3], s[1], s[3]) > 1e-6 {
+				return true
+			}
+		}
+		return false
+	}
+	through := func(v, a0, a1 float64) bool { return v > a0+1e-6 && v < a1-1e-6 }
+	return (through(x0, l[0], l[2]) || through(x1, l[0], l[2])) && overlap(l[1], l[3], y0, y1) > 1e-6 ||
+		(through(y0, l[1], l[3]) || through(y1, l[1], l[3])) && overlap(l[0], l[2], x0, x1) > 1e-6
+}
+
+// insideGroup reports whether box l shares area with group gr's box.
+func insideGroup(l [4]float64, gr model.PositionedGroup) bool {
+	return overlap(l[0], l[2], gr.X, gr.X+gr.Width) > 1e-6 && overlap(l[1], l[3], gr.Y, gr.Y+gr.Height) > 1e-6
+}
+
+// labelGaps lists the flat_label_gap records among recs, each as its
+// container, its edge and its two groups.
+func labelGaps(recs []map[string]any) []string {
+	var out []string
+	for _, rec := range recs {
+		if rec["decision"] == "flat_label_gap" {
+			out = append(out, fmt.Sprint(rec["container"], " ", rec["edge"], " ", rec["groups"]))
+		}
+	}
+	return out
+}
+
+// TestLayout_AFlatLabelBetweenSiblingGroupsCrossesNoBorder pins S9's room
+// for a flat edge's label (Flat edges, Room for its label) on
+// testdata/a-flat-label-between-sibling-groups.json, in every direction
+// and both profiles: the replication, flat and labelled, joins two sibling
+// groups that lie side by side in the root's one layer and runs straight
+// across the flow between them; S7 keeps their boxes at least the label's
+// extent along that run plus two label gaps apart (flat_label_gap), so
+// S10 places the label between the two frames, crossing neither side and
+// lying inside neither group; anchored on its own carrier the layout
+// repeats (C18.1). Without the room the label was 59 px wide
+// over a 40 px gap on screen under DOWN and UP, across both facing sides,
+// and in the text art under DOWN and UP, 11 cells over a gap of 5, it
+// slid into US East's frame, below Primary. The subtests: two groups an
+// ordinary edge stacks along the flow, the replication straight along it,
+// whose channel takes the label's extent along the flow plus two label
+// gaps; and the control, the replication unlabelled, which keeps the node
+// gap and logs no room.
+func TestLayout_AFlatLabelBetweenSiblingGroupsCrossesNoBorder(t *testing.T) {
+	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
+	const id = "east_db->west_db#0"
+	check := func(t *testing.T, file, kind string) {
+		for _, dir := range dirs {
+			for _, text := range []bool{false, true} {
+				pg, recs := layLogged(t, readFlow(t, file, dir), dir, text)
+				rep := edge(t, pg, id)
+				require.False(t, rep.FlatRanked, "%s text=%v: the replication routed flat", dir, text)
+				assert.Equal(t, kind, routed(t, recs, id)["kind"], "%s text=%v", dir, text)
+				require.Len(t, rep.Points, 2, "%s text=%v: one run", dir, text)
+				horizontal := math.Abs(rep.Points[0].Y-rep.Points[1].Y) < 1e-6
+				east, west := group(t, pg, "east"), group(t, pg, "west")
+				room := labelRoom(rep, horizontal, text)
+				assert.GreaterOrEqual(t, clearBetween(east, west, horizontal), room-1e-6, "%s text=%v: the gap holds the label and two gaps", dir, text)
+				assert.Equal(t, []string{" " + id + " [east west]"}, labelGaps(recs), "%s text=%v", dir, text)
+				require.NotNil(t, rep.LabelPos, "%s text=%v", dir, text)
+				assert.False(t, rep.LabelUnresolved, "%s text=%v", dir, text)
+				l := labelBox(rep)
+				for _, gr := range []model.PositionedGroup{east, west} {
+					assert.False(t, crossesSide(l, gr, text), "%s text=%v: replication %v over a side of %s %v", dir, text, l, gr.ID, [4]float64{gr.X, gr.Y, gr.Width, gr.Height})
+					assert.False(t, insideGroup(l, gr), "%s text=%v: replication %v inside %s", dir, text, l, gr.ID)
+				}
+
+				cfg := screen()
+				if text {
+					cfg = TextConfig(dir)
+				}
+				again, _ := anchored(t, readFlow(t, file, dir), cfg, pg.LayoutHints)
+				assert.Equal(t, layoutJSON(t, pg), layoutJSON(t, again), "%s text=%v: anchored on its own carrier", dir, text)
+			}
+		}
+	}
+	check(t, siblingsFile, "straight")
+	t.Run("along the flow: two stacked groups", func(t *testing.T) {
+		check(t, stackedFile, "straight_along")
+		for _, dir := range dirs {
+			for _, text := range []bool{false, true} {
+				pg, _ := layLogged(t, readFlow(t, stackedFile, dir), dir, text)
+				east, west := group(t, pg, "east"), group(t, pg, "west")
+				assert.Greater(t, along(model.Point{X: west.X, Y: west.Y}, dir), along(model.Point{X: east.X, Y: east.Y}, dir), "%s text=%v: US West downstream of US East", dir, text)
+				// the channel between the two layers: BaseGap, or the room
+				// where it is taller (under RIGHT and LEFT, where the label's
+				// width lies along the flow)
+				sideways := dir == model.Right || dir == model.Left
+				base := 40.0
+				if text {
+					base = 3 * cellH
+					if sideways {
+						base = 4 * cellW
+					}
+				}
+				room := labelRoom(edge(t, pg, id), sideways, text)
+				assert.InDelta(t, max(base, room), clearBetween(east, west, sideways), 1e-6, "%s text=%v: the channel", dir, text)
+			}
+		}
+	})
+	t.Run("the control: an unlabelled flat edge keeps the node gap", func(t *testing.T) {
+		for _, dir := range dirs {
+			for _, text := range []bool{false, true} {
+				g := readFlow(t, siblingsFile, dir)
+				g.Edges[4].Label = ""
+				pg, recs := layLogged(t, g, dir, text)
+				sideways := dir == model.Right || dir == model.Left
+				gap := 40.0
+				if text {
+					gap = TextConfig(dir).NodeGap * cellW
+					if sideways {
+						gap = TextConfig(dir).NodeGap * cellH
+					}
+				}
+				assert.InDelta(t, gap, clearBetween(group(t, pg, "east"), group(t, pg, "west"), !sideways), 1e-6, "%s text=%v", dir, text)
+				assert.Empty(t, labelGaps(recs), "%s text=%v", dir, text)
+			}
+		}
+	})
+}
+
 func TestArrange_RejectsAFlatEdge(t *testing.T) {
 	_, err := Arrange(context.Background(), flatten(graph(t, nil, "a->b"), "a->b#0"), screen())
 	assert.ErrorContains(t, err, "a->b#0 is flat")

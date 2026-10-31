@@ -292,3 +292,40 @@ func TestRoute_AChannelKeepsALabelsRoom(t *testing.T) {
 		assert.Equal(t, []float64{0, 88, 176}, res.RowTop, "each channel as its lanes make it")
 	})
 }
+
+// TestRoute_AChannelKeepsAFlatLabelsRoomBetweenGroups pins S8 (Rows and
+// channels; S9, Flat edges, Room for its label): two nodes of a level,
+// sibling groups a labelled flat edge joins, that lie in adjacent layers
+// make the channel between them at least their room along, in either
+// order, the largest of two rooms between them, and log channel_held. The
+// controls: a room shorter than the channel, and a pair two layers apart
+// or in one layer, which keep each channel as its lanes make it.
+func TestRoute_AChannelKeepsAFlatLabelsRoomBetweenGroups(t *testing.T) {
+	apart := func(rooms ...lgraph.Apart) func(lv *lgraph.Level) {
+		return func(lv *lgraph.Level) { lv.Apart = rooms }
+	}
+	xs := map[string]float64{"a": 100, "b": 100, "c": 100, "d": 300}
+	t.Run("held", func(t *testing.T) {
+		for _, p := range []lgraph.Apart{{A: 0, B: 1, Along: 100}, {A: 1, B: 0, Along: 100}} {
+			g := shaped(t, apart(p), "a->b")
+			res, _ := routed(t, g, screen, xs)
+			assert.Equal(t, []float64{0, 140}, res.RowTop, "the channel holds the room: 100 tall")
+			assert.Equal(t, []map[string]any{rec("channel_held", map[string]any{"channel": float64(0), "from": float64(40), "to": float64(100)})},
+				logged(t, g, screen, xs, "channel_held"))
+		}
+	})
+	t.Run("the largest of two rooms", func(t *testing.T) {
+		res, _ := routed(t, shaped(t, apart(lgraph.Apart{A: 0, B: 1, Along: 60}, lgraph.Apart{A: 1, B: 0, Along: 90}), "a->b"), screen, xs)
+		assert.Equal(t, []float64{0, 130}, res.RowTop)
+	})
+	t.Run("control: a room shorter than the channel", func(t *testing.T) {
+		res, _ := routed(t, shaped(t, apart(lgraph.Apart{A: 0, B: 1, Along: 30}), "a->b"), screen, xs)
+		assert.Equal(t, []float64{0, 80}, res.RowTop)
+	})
+	t.Run("control: two layers apart, or one layer", func(t *testing.T) {
+		res, _ := routed(t, shaped(t, apart(lgraph.Apart{A: 0, B: 2, Along: 100}), "a->b", "b->c"), screen, xs)
+		assert.Equal(t, []float64{0, 80, 160}, res.RowTop, "a and c two layers apart")
+		res, _ = routed(t, shaped(t, apart(lgraph.Apart{A: 0, B: 2, Along: 100}), "a->b", "d"), screen, xs)
+		assert.Equal(t, []float64{0, 80}, res.RowTop, "a and d in one layer")
+	})
+}

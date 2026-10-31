@@ -1,0 +1,23 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "east_web", "label": "Web", "shape": "rounded"},
+    {"id": "east_api", "label": "API", "shape": "rect"},
+    {"id": "east_db", "label": "Primary", "shape": "cylinder", "color": "blue"},
+    {"id": "west_web", "label": "Web", "shape": "rounded"},
+    {"id": "west_api", "label": "API", "shape": "rect"},
+    {"id": "west_db", "label": "Replica", "shape": "cylinder", "color": "blue"}
+  ],
+  "edges": [
+    {"from": "east_web", "to": "east_api"},
+    {"from": "east_api", "to": "east_db"},
+    {"from": "west_web", "to": "west_api"},
+    {"from": "west_api", "to": "west_db"},
+    {"from": "east_db", "to": "west_db", "label": "replication", "style": "dashed", "flat": true}
+  ],
+  "groups": [
+    {"id": "east", "label": "US East", "contains": ["east_web", "east_api", "east_db"]},
+    {"id": "west", "label": "US West", "contains": ["west_web", "west_api", "west_db"]}
+  ]
+}

@@ -313,6 +313,34 @@ func TestPlace_TerminalsKeepTheTerminalGap(t *testing.T) {
 	assert.InDelta(t, x("n")+40.0/3, x("tb"), 1e-6, "on n's second in-port")
 }
 
+// TestPlace_TwoGroupsKeepAFlatLabelsRoomBetweenThem pins S7 (Separation;
+// S9, Flat edges, Room for its label): two neighbors of a layer, sibling
+// groups a labelled flat edge joins, keep at least its room across
+// between their boxes, whichever lies left, the largest of two rooms
+// between them, in the text profile rounded up to whole cells. The
+// controls: a room narrower than the node gap, and a room between two
+// that a third node of the layer parts, which keep the node gap.
+func TestPlace_TwoGroupsKeepAFlatLabelsRoomBetweenThem(t *testing.T) {
+	gapOf := func(o Options, rooms []lgraph.Apart, specs ...string) func(a, b string) float64 {
+		lv := lgraphtest.Level(t, specs...)
+		lv.Apart = rooms
+		g, x := laid(t, lv, o)
+		return func(a, b string) float64 {
+			return x(b) - x(a) - (g.Vertices[vertexOf(t, g, a)].W+g.Vertices[vertexOf(t, g, b)].W)/2
+		}
+	}
+	for _, p := range []lgraph.Apart{{A: 0, B: 1, Across: 100}, {A: 1, B: 0, Across: 100}} {
+		assert.InDelta(t, 100, gapOf(screen, []lgraph.Apart{p}, "a", "b")("a", "b"), 1e-6, "%+v", p)
+	}
+	assert.InDelta(t, 90, gapOf(screen, []lgraph.Apart{{A: 0, B: 1, Across: 60}, {A: 1, B: 0, Across: 90}}, "a", "b")("a", "b"), 1e-6, "the largest")
+	text := Options{Gap: 5, Span: 1, Reach: 3, Clearance: 2, InLaneGap: 2, Dir: model.Down, Text: true}
+	assert.InDelta(t, 14, gapOf(text, []lgraph.Apart{{A: 0, B: 1, Across: 13.5}}, "a", "b")("a", "b"), 1e-6, "text: whole cells")
+	assert.InDelta(t, 40, gapOf(screen, []lgraph.Apart{{A: 0, B: 1, Across: 30}}, "a", "b")("a", "b"), 1e-6, "control: narrower than the gap")
+	parted := gapOf(screen, []lgraph.Apart{{A: 0, B: 2, Across: 200}}, "a", "c", "b")
+	assert.InDelta(t, 40, parted("a", "c"), 1e-6, "control: c parts a and b")
+	assert.InDelta(t, 40, parted("c", "b"), 1e-6, "control: c parts a and b")
+}
+
 // TestPlace_TextTerminalsLineUpWithPortsOneCellApart pins S7 (S9, S14):
 // under RIGHT a text row's terminals keep only the terminal gap, one cell,
 // between their centers, so three of them sit on the three in-ports of a

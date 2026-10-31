@@ -1,0 +1,18 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "east_api", "label": "API", "shape": "rect"},
+    {"id": "east_db", "label": "Primary", "shape": "cylinder", "color": "blue"},
+    {"id": "west_api", "label": "API", "shape": "rect"},
+    {"id": "west_db", "label": "Replica", "shape": "cylinder", "color": "blue"}
+  ],
+  "edges": [
+    {"from": "east_api", "to": "west_api"},
+    {"from": "east_db", "to": "west_db", "label": "replication", "style": "dashed", "flat": true}
+  ],
+  "groups": [
+    {"id": "east", "label": "US East", "contains": ["east_api", "east_db"]},
+    {"id": "west", "label": "US West", "contains": ["west_api", "west_db"]}
+  ]
+}
