@@ -1,6 +1,7 @@
 package layered
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -209,6 +210,17 @@ func (n *nesting) build(ctx context.Context, c int) {
 				l.lv.Follow[v] = l.nodeAt[p]
 			}
 		}
+		node := func(v int) (int, bool) {
+			w, ok := l.nodeAt[v]
+			return w, ok
+		}
+		stand := func(v int) int {
+			if !n.within(v, c) {
+				return -1
+			}
+			return rep(v)
+		}
+		l.lv.FlatEnds = n.flatEnds(l.lv.Follow, node, stand, true)
 	}
 	l.lv.Apart = n.apart(ctx, c, l)
 	l.reversed = cycle.Break(ctx, l.lv, flips)
@@ -249,6 +261,42 @@ func (n *nesting) apart(ctx context.Context, c int, l *scope) []lgraph.Apart {
 			"container", n.name(c), "edge", e.ID, "groups", []string{n.name(ra.Container), n.name(rb.Container)},
 			"across", p.Across, "along", p.Along)
 		out = append(out, p)
+	}
+	return out
+}
+
+// flatEnds lists, in edge order of n.flats, the flat edges at the nodes of
+// a level that others follow (follow, per level node), by which S6 chooses
+// each follower's side (S6, Flat partners): node gives a graph node's level
+// node, false for one the level holds no node for, and stand the level node
+// that stands for a graph node, the node itself or the group holding it,
+// -1 for one outside the level. Each end's side comes from the
+// whole-graph seed (S9) when seeded and the graph has one; nil when no
+// node follows one.
+func (n *nesting) flatEnds(follow []int, node func(int) (int, bool), stand func(int) int, seeded bool) []lgraph.FlatEnd {
+	partner := map[int]bool{}
+	for _, p := range follow {
+		if p >= 0 {
+			partner[p] = true
+		}
+	}
+	if len(partner) == 0 {
+		return nil
+	}
+	var out []lgraph.FlatEnd
+	for _, e := range n.flats {
+		a, b := n.index[e.From], n.index[e.To]
+		for _, end := range [2][2]int{{a, b}, {b, a}} {
+			at, ok := node(end[0])
+			if !ok || !partner[at] {
+				continue
+			}
+			fe := lgraph.FlatEnd{At: at, Other: stand(end[1])}
+			if seeded && n.flat != nil {
+				fe.Side = cmp.Compare(n.flat[end[1]], n.flat[end[0]])
+			}
+			out = append(out, fe)
+		}
 	}
 	return out
 }

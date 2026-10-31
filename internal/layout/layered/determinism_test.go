@@ -1071,8 +1071,8 @@ func TestLayout_DeterministicFewestCrossings(t *testing.T) {
 // TestLayout_DeterministicFlatPartners is C1 for S3's and S6's flat
 // partners: the partner a flat-only node follows, the first in edge order
 // of those an edge of its level touches, and the side of it the node
-// takes, the one it lies on in the seed, several on one side in seed
-// order. The graph is testdata/a-flat-only-node-beside-its-partner.json
+// takes, here the one it lies on in the seed, nothing else standing in
+// its way (TestLayout_DeterministicFollowerSides has the rest). The graph is testdata/a-flat-only-node-beside-its-partner.json
 // with Standby's twin Replica declared before Primary, each flat-only
 // with flat edges from API and from Primary, Replica's to Primary first.
 // It confirms under DOWN on screen that Standby follows API and Replica
@@ -1110,6 +1110,53 @@ func TestLayout_DeterministicFlatPartners(t *testing.T) {
 			first := runLayout(t, *g, cfg)
 			for range 49 {
 				require.Equal(t, first, runLayout(t, *g, cfg), "%s text=%v", dir, text)
+			}
+		}
+	}
+}
+
+// TestLayout_DeterministicFollowerSides is C1 for S6's flat partners'
+// sides: each follower of a partner, in edge order, takes the side that
+// counts fewer of the followers put there before it, the partner's other
+// flat partners lying there and, on the right, its self-loops, a tie
+// going to its seed side. On the two standbys of one primary
+// (testdata/two-flat-only-nodes-beside-one-partner.json), the two sites
+// (testdata/flat-only-nodes-on-two-sites.json) and the standby beside a
+// self-loop (testdata/a-flat-only-node-beside-a-self-loop.json), it
+// confirms under DOWN on screen the sides the last follower_ordered
+// records give, then that each layout repeats byte-identically, 50 times,
+// in every direction, in both profiles.
+func TestLayout_DeterministicFollowerSides(t *testing.T) {
+	for file, want := range map[string]map[string]string{
+		"two-flat-only-nodes-beside-one-partner.json": {"s1": "primary right", "s2": "primary left"},
+		"flat-only-nodes-on-two-sites.json":           {"s1": "p1 left", "s2": "p2 right"},
+		"a-flat-only-node-beside-a-self-loop.json":    {"standby": "primary left"},
+	} {
+		raw, err := os.ReadFile("testdata/" + file)
+		require.NoError(t, err)
+		g, err := schema.ParseFlow(raw)
+		require.NoError(t, err)
+		ctx, buf := layoutdbgtest.Capture()
+		_, err = Layout(ctx, *g, screen(), nil)
+		require.NoError(t, err)
+		got := map[string]string{}
+		for _, r := range layoutdbgtest.Records(t, buf) {
+			if r["decision"] == "follower_ordered" {
+				got[r["node"].(string)] = fmt.Sprint(r["partner"], " ", r["side"])
+			}
+		}
+		require.Equal(t, want, got, file)
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				g.Direction = dir
+				cfg := screen()
+				if text {
+					cfg = TextConfig(dir)
+				}
+				first := runLayout(t, *g, cfg)
+				for range 49 {
+					require.Equal(t, first, runLayout(t, *g, cfg), "%s %s text=%v", file, dir, text)
+				}
 			}
 		}
 	}

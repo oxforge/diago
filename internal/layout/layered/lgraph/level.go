@@ -75,6 +75,21 @@ type Level struct {
 	// joins, that keep room between them for its label (S9, Flat edges);
 	// nil for none.
 	Apart []Apart
+	// FlatEnds lists, in edge order, the flat edges at the nodes others
+	// follow (Follow), by which S6 chooses each follower's side (S6, Flat
+	// partners); nil for none.
+	FlatEnds []FlatEnd
+}
+
+// FlatEnd is a flat edge at a node of the level that another node follows
+// (S6, Flat partners): At, that node; Other, the node of the level that
+// stands for its other end (the end itself, or the group holding it), -1
+// when that end lies outside the level; and Side, the side of At that end
+// lies on in the whole-graph seed (S9), -1 left, 1 right, 0 on neither or
+// without that seed.
+type FlatEnd struct {
+	At, Other int
+	Side      int
 }
 
 // Apart is the room two nodes of a level keep between them for the label

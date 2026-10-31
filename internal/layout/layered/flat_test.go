@@ -263,6 +263,94 @@ func TestLayout_AFlatOnlyNodeSitsBesideItsPartner(t *testing.T) {
 	})
 }
 
+// TestLayout_AFollowerTakesTheSideWhereLessStandsInItsWay pins S6's
+// flat partners' side, in every direction and both profiles, each layout
+// checked against the contract (layLogged) and anchored on its own
+// carrier byte-identically (C18.1): a follower takes the side of its
+// partner that counts fewer of the followers put there before it, the
+// partner's other flat partners lying there and, on the right, its
+// self-loops, so that every flat edge runs straight across the flow,
+// crossing nothing, its label resolved and, in text, drawn. Two standbys
+// of one primary, both declared after it, sit on its two sides
+// (testdata/two-flat-only-nodes-beside-one-partner.json); on two sites,
+// each a primary with a standby joined by a replication between the
+// primaries, labelled or not, each standby sits away from the other site
+// (testdata/flat-only-nodes-on-two-sites.json); and a standby leaves the
+// face its primary's self-loop takes
+// (testdata/a-flat-only-node-beside-a-self-loop.json). With the side
+// taken from the seed alone, the outer standby, the replication between
+// the sites and the standby's wire across the loop fell back or lost
+// their labels.
+func TestLayout_AFollowerTakesTheSideWhereLessStandsInItsWay(t *testing.T) {
+	side := func(t *testing.T, pg *model.PositionedGraph, scope, id, partner string) int {
+		t.Helper()
+		sc := pg.LayoutHints.Scopes[scope]
+		require.Equal(t, sc.Layers[partner], sc.Layers[id], "%s on %s's layer", id, partner)
+		return sc.Order[id] - sc.Order[partner]
+	}
+	cases := []struct {
+		name, file string
+		unlabel    bool
+		sides      func(t *testing.T, pg *model.PositionedGraph) bool
+	}{
+		{"two followers of one partner", "two-flat-only-nodes-beside-one-partner.json", false, func(t *testing.T, pg *model.PositionedGraph) bool {
+			return side(t, pg, "", "s1", "primary") == 1 && side(t, pg, "", "s2", "primary") == -1
+		}},
+		{"a follower on each site", "flat-only-nodes-on-two-sites.json", false, func(t *testing.T, pg *model.PositionedGraph) bool {
+			root := pg.LayoutHints.Scopes[""]
+			return root.Order["east"] < root.Order["west"] && side(t, pg, "east", "s1", "p1") == -1 && side(t, pg, "west", "s2", "p2") == 1
+		}},
+		{"a follower on each site, unlabelled", "flat-only-nodes-on-two-sites.json", true, func(t *testing.T, pg *model.PositionedGraph) bool {
+			root := pg.LayoutHints.Scopes[""]
+			return root.Order["east"] < root.Order["west"] && side(t, pg, "east", "s1", "p1") == -1 && side(t, pg, "west", "s2", "p2") == 1
+		}},
+		{"a follower beside a self-loop", "a-flat-only-node-beside-a-self-loop.json", false, func(t *testing.T, pg *model.PositionedGraph) bool {
+			return side(t, pg, "", "standby", "primary") == -1
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+				for _, text := range []bool{false, true} {
+					g := readFlow(t, tc.file, dir)
+					if tc.unlabel {
+						g.Edges = slices.Clone(g.Edges)
+						for i := range g.Edges {
+							g.Edges[i].Label = ""
+						}
+					}
+					pg, recs := layLogged(t, g, dir, text)
+					assert.True(t, tc.sides(t, pg), "%s text=%v: the followers' sides", dir, text)
+					for i, e := range pg.Edges {
+						if !g.Edges[i].Flat {
+							continue
+						}
+						require.False(t, e.FlatRanked, "%s text=%v: %s routed flat", dir, text, e.ID)
+						rec := routed(t, recs, e.ID)
+						assert.Equal(t, "straight", rec["kind"], "%s text=%v: %s", dir, text, e.ID)
+						assert.EqualValues(t, 0, rec["crossings"], "%s text=%v: %s", dir, text, e.ID)
+					}
+					for _, e := range pg.Edges {
+						if e.Label != "" {
+							require.NotNil(t, e.LabelPos, "%s text=%v: %s's label placed", dir, text, e.ID)
+							assert.False(t, e.LabelUnresolved, "%s text=%v: %s's label resolved", dir, text, e.ID)
+						}
+					}
+					if text {
+						assert.Zero(t, probeDropped(pg), "%s: no label dropped", dir)
+					}
+					cfg := screen()
+					if text {
+						cfg = TextConfig(dir)
+					}
+					again, _ := anchored(t, g, cfg, pg.LayoutHints)
+					assert.Equal(t, layoutJSON(t, pg), layoutJSON(t, again), "%s text=%v: anchored on its own carrier", dir, text)
+				}
+			}
+		})
+	}
+}
+
 // twoSites is twoDCs with a flat edge, a -> b's replication between the
 // two databases, declared among the others, so that every edge index
 // after it differs between the spec and the ranked graph.

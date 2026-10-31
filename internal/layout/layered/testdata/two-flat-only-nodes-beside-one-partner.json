@@ -1,0 +1,17 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "web", "label": "Web"},
+    {"id": "api", "label": "API"},
+    {"id": "primary", "label": "Primary", "shape": "cylinder"},
+    {"id": "s1", "label": "Standby 1", "shape": "cylinder"},
+    {"id": "s2", "label": "Standby 2", "shape": "cylinder"}
+  ],
+  "edges": [
+    {"from": "web", "to": "api"},
+    {"from": "api", "to": "primary"},
+    {"id": "r1", "from": "primary", "to": "s1", "flat": true},
+    {"id": "r2", "from": "primary", "to": "s2", "flat": true}
+  ]
+}

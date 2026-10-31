@@ -103,30 +103,48 @@ func followers(g *lgraph.Graph) []int {
 	return out
 }
 
-// beside puts every vertex that follows a partner (follow) next to it in
-// layers, the order of the others (S6, Flat partners): on the side of the
-// partner it lies on in g's order, the seed, just left of the partner or
-// just right of it, several on one side in their seed order. Each
-// follower_ordered record names the node, its partner and the side.
+// beside puts every vertex that follows a partner (follow) beside it in
+// layers, the order of the others (S6, Flat partners). A partner's
+// followers go in edge order (partnered), each on the side that counts
+// fewer of what would stand in its flat edge's way there or in whose way
+// it would stand (pulls): the followers put there before it, the
+// partner's other flat partners lying on that side and, on the right, the
+// partner's self-loops; a tie goes to the side it lies on in g's order,
+// the seed. Each goes just outside the followers on its side before it.
+// Each follower_ordered record names the node, its partner, the side and
+// what each side counted.
 func beside(ctx context.Context, g *lgraph.Graph, layers [][]int, follow []int) [][]int {
 	seed := g.Index()
-	left, right := map[int][]int{}, map[int][]int{}
+	pos := make([]int, len(g.Vertices))
+	for _, layer := range layers {
+		for i, v := range layer {
+			pos[v] = i
+		}
+	}
+	left, right := map[int][]int{}, map[int][]int{} // per partner, its followers on each side, outermost first on the left and last on the right
 	for _, layer := range g.Layers {
-		for _, v := range layer {
-			p := follow[v]
-			if p < 0 {
+		for _, p := range layer {
+			fs := partnered(g, follow, p)
+			if len(fs) == 0 {
 				continue
 			}
-			side := "right"
-			if seed[v] < seed[p] {
-				left[p] = append(left[p], v)
-				side = "left"
-			} else {
-				right[p] = append(right[p], v)
+			count := pulls(g, follow, pos, p)
+			for _, v := range fs {
+				side := "right"
+				if count[0] < count[1] || (count[0] == count[1] && seed[v] < seed[p]) {
+					side = "left"
+				}
+				layoutdbg.Decision(ctx, "follower_ordered",
+					"phase", "order", "module", "diago", "spec_ref", "S6",
+					"node", g.Vertices[v].ID, "partner", g.Vertices[p].ID, "side", side, "left", count[0], "right", count[1])
+				if side == "left" {
+					left[p] = append([]int{v}, left[p]...)
+					count[0]++
+				} else {
+					right[p] = append(right[p], v)
+					count[1]++
+				}
 			}
-			layoutdbg.Decision(ctx, "follower_ordered",
-				"phase", "order", "module", "diago", "spec_ref", "S6",
-				"node", g.Vertices[v].ID, "partner", g.Vertices[p].ID, "side", side)
 		}
 	}
 	out := make([][]int, len(layers))
@@ -139,6 +157,65 @@ func beside(ctx context.Context, g *lgraph.Graph, layers [][]int, follow []int) 
 		}
 	}
 	return out
+}
+
+// partnered lists the vertices that follow p (follow), in edge order of
+// the flat edges that make them follow it (lgraph.Level.FlatEnds), any the
+// level lists no such edge for after them in g's order.
+func partnered(g *lgraph.Graph, follow []int, p int) []int {
+	var out []int
+	for _, fe := range g.Level.FlatEnds {
+		if fe.At == p && fe.Other >= 0 && follow[fe.Other] == p && !slices.Contains(out, fe.Other) {
+			out = append(out, fe.Other)
+		}
+	}
+	for _, layer := range g.Layers {
+		for _, v := range layer {
+			if follow[v] == p && !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// pulls counts, per side of partner p, left then right, what stands in the
+// way of a follower's flat edge there (S6, Flat partners): each other flat
+// partner of p lying on that side, and on the right p's self-loops, one
+// count for them all, which S8 nests on its right face. An other flat
+// partner is the other end of a flat edge at p that does not follow p; it
+// lies on the side of p its level node, or the partner that node follows,
+// lies on in pos, the order of the others, when the two share p's layer,
+// and else on the side the whole-graph seed puts it (FlatEnd.Side).
+func pulls(g *lgraph.Graph, follow, pos []int, p int) [2]int {
+	var count [2]int
+	for _, fe := range g.Level.FlatEnds {
+		if fe.At != p || (fe.Other >= 0 && follow[fe.Other] == p) {
+			continue
+		}
+		side := fe.Side
+		if o := fe.Other; o >= 0 {
+			if follow[o] >= 0 {
+				o = follow[o]
+			}
+			if o != p && g.Vertices[o].Layer == g.Vertices[p].Layer {
+				side = cmp.Compare(pos[o], pos[p])
+			}
+		}
+		switch side {
+		case -1:
+			count[0]++
+		case 1:
+			count[1]++
+		}
+	}
+	for e := range g.Level.Edges {
+		if g.Level.SelfLoop(e) && g.Level.Edges[e].From == p {
+			count[1]++
+			break
+		}
+	}
+	return count
 }
 
 // settle is Minimize with at most most orderings replacing the best.
