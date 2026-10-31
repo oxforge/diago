@@ -251,6 +251,9 @@ func copyGraph(rg *lgraph.Graph, lv *lgraph.Level, nodeOf, edgeOf []int) *lgraph
 			at[v] = nodeOf[v]
 		}
 	}
+	// Bands stays nil: only S6 reads a level's bands (order.Seed and
+	// order.Minimize), and a copy is never ordered, since it takes the
+	// order of the level it copies.
 	g := &lgraph.Graph{Level: lv, Reversed: make([]bool, len(lv.Edges)), Vertices: make([]lgraph.Vertex, len(rg.Vertices)),
 		Layers: make([][]int, len(rg.Layers)), Chains: make([][]int, len(lv.Edges))}
 	for v, vx := range rg.Vertices {
