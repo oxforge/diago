@@ -803,7 +803,7 @@ func TestLayout_DeterministicTitleRoom(t *testing.T) {
 	for _, c := range titledGroupCases {
 		for _, dir := range c.grows {
 			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
-				g := hemmedGraph(t, c.path, schema.ParseFlow, "", "", dir)
+				g := titledGraph(t, c.path, c.title, dir)
 				first := runLayout(t, g, screen())
 				for range 49 {
 					require.Equal(t, first, runLayout(t, g, screen()))

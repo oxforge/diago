@@ -498,6 +498,28 @@ func acrossFrames(e model.PositionedEdge, groups []model.PositionedGroup) []stri
 	return out
 }
 
+// borderLabels is the set of edges whose label took a spot clear but for
+// the group frames it covers (label_on_border, S10) in the run whose
+// layout Layout returned: the second run's records (run: label_room)
+// where label_room_kept says it won, else the first run's.
+func borderLabels(t *testing.T, records []map[string]any) map[string]bool {
+	t.Helper()
+	run := ""
+	for _, r := range records {
+		if r["decision"] == "label_room_kept" && r["kept"] == true {
+			run = "label_room"
+		}
+	}
+	out := map[string]bool{}
+	for _, r := range records {
+		got, _ := r["run"].(string)
+		if r["decision"] == "label_on_border" && r["what"] == "label" && got == run {
+			out[r["edge"].(string)] = true
+		}
+	}
+	return out
+}
+
 // TestLayout_AScreenLabelKeepsOffFramesWhenItCan: on screen a spot clear
 // but for a group's frame wins only when no spot of its ring is clear, as
 // in the text profile, and every frame counts, those the label's own wire
@@ -508,49 +530,46 @@ func acrossFrames(e model.PositionedEdge, groups []model.PositionedGroup) []stri
 // rings hold clear spots, and no label crosses it. Under RIGHT and LEFT a
 // label's length lies along a run between two layers: where every spot
 // of its ring crosses the frame, the first of them wins, recorded as
-// label_on_border, rather than a spot farther out or the least overlap.
-// So in every direction no label is unresolved, and a label crosses a
-// frame only where label_on_border records it. The control: the text
-// profile under DOWN and UP, where no label crosses the frame.
+// label_on_border in the run whose layout is returned, rather than a spot
+// farther out or the least overlap. So in every direction no label is
+// unresolved, and a label crosses a frame only where label_on_border
+// records it. The controls: the text profile in every direction, which
+// follows the same rule, under DOWN and UP with no label across the
+// frame.
 func TestLayout_AScreenLabelKeepsOffFramesWhenItCan(t *testing.T) {
 	raw, err := os.ReadFile("testdata/labels-beside-a-group-frame.json")
 	require.NoError(t, err)
 	g, err := schema.ParseFlow(raw)
 	require.NoError(t, err)
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
-		t.Run(dir.String(), func(t *testing.T) {
-			g.Direction = dir
-			ctx, log := layoutdbgtest.Capture()
-			pg, err := Layout(ctx, *g, screen(), nil)
-			require.NoError(t, err)
-			for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(*g)}) {
-				t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+		for _, text := range []bool{false, true} {
+			name, cfg, lim := dir.String()+"_screen", screen(), contract.ScreenLimits()
+			if text {
+				name, cfg, lim = dir.String()+"_text", TextConfig(dir), contract.TextLimits(dir)
 			}
-			onBorder := map[string]bool{}
-			for _, r := range layoutdbgtest.Records(t, log) {
-				if r["decision"] == "label_on_border" && r["what"] == "label" {
-					onBorder[r["edge"].(string)] = true
+			t.Run(name, func(t *testing.T) {
+				g.Direction = dir
+				ctx, log := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, *g, cfg, nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(*g), Text: text}) {
+					t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
 				}
-			}
-			upright := dir == model.Down || dir == model.Up
-			for _, e := range pg.Edges {
-				require.NotNil(t, e.LabelPos, e.ID)
-				assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
-				across := acrossFrames(e, pg.Groups)
-				if upright {
-					assert.Empty(t, across, "%s crosses a frame", e.ID)
+				onBorder := borderLabels(t, layoutdbgtest.Records(t, log))
+				upright := dir == model.Down || dir == model.Up
+				for _, e := range pg.Edges {
+					require.NotNil(t, e.LabelPos, e.ID)
+					assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
+					across := acrossFrames(e, pg.Groups)
+					if upright {
+						assert.Empty(t, across, "%s crosses a frame", e.ID)
+					}
+					if len(across) > 0 {
+						assert.True(t, onBorder[e.ID], "%s crosses %v though its ring holds a clear spot", e.ID, across)
+					}
 				}
-				if len(across) > 0 {
-					assert.True(t, onBorder[e.ID], "%s crosses %v though its ring holds a clear spot", e.ID, across)
-				}
-			}
-			if upright {
-				tp := layText(t, *g)
-				for _, e := range tp.Edges {
-					assert.Empty(t, acrossFrames(e, tp.Groups), "text: %s crosses a frame", e.ID)
-				}
-			}
-		})
+			})
+		}
 	}
 }
 

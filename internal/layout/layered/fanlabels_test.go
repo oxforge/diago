@@ -1,8 +1,8 @@
 package layered
 
 import (
+	"cmp"
 	"context"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -178,7 +178,7 @@ func TestLayout_ABundlesTwoFacesSpreadAlike(t *testing.T) {
 				out, in = append(out, fanPort{at, e.Label}), append(in, fanPort{to, e.Label})
 			}
 			for _, face := range [][]fanPort{out, in} {
-				slices.SortFunc(face, func(x, y fanPort) int { return int(math.Copysign(1, x.at-y.at)) })
+				slices.SortFunc(face, func(x, y fanPort) int { return cmp.Compare(x.at, y.at) })
 			}
 			require.Equal(t, "x", out[0].label, "the labelled edge leads the bundle")
 			for k := range 2 {
@@ -243,7 +243,7 @@ func fanPorts(pg *model.PositionedGraph, dir model.Direction, out bool) []fanPor
 		_, across := flowAxis(p, dir)
 		ports = append(ports, fanPort{across, e.Label})
 	}
-	slices.SortFunc(ports, func(x, y fanPort) int { return int(math.Copysign(1, x.at-y.at)) })
+	slices.SortFunc(ports, func(x, y fanPort) int { return cmp.Compare(x.at, y.at) })
 	return ports
 }
 

@@ -205,6 +205,35 @@ func TestRanks_PortsPastAHeldGapMovePastIt(t *testing.T) {
 	assert.False(t, r[0][Head].Past || r[1][Head].Past || r[2][Head].Past, "control: no end keeps room")
 }
 
+// TestRanks_AHeldGapLeftWithNoPortRightOfItStaysBlankAtTheHighEnd pins S8
+// (Label room) on the second pass (Second pass): where the router
+// attaches the held end's right neighbour at a side, that end takes no
+// slot, so the held end a->c is last on a's face and marks nothing Past,
+// and the face's two ports spread over the span less the growth, which
+// stays blank at the face's high end: the gap right of a->c's port is the
+// margin plus the growth, more than the room a->c keeps across, so no
+// port lies on its label's side. The control: the first pass, a->d on
+// the face and Past.
+func TestRanks_AHeldGapLeftWithNoPortRightOfItStaysBlankAtTheHighEnd(t *testing.T) {
+	g := graph(t, "a->b", "a->c", "a->d")
+	g.Level.Edges[1].Hold.Across = [2]float64{30, 0} // a->c, at its From end
+	g.Level.Nodes[0].W, g.Level.Nodes[0].Held[Head] = 90, 10
+	_, out := FacesOf(g.Level.Nodes[0], 0, false)
+	r := Ranks(g, nil)
+	assert.True(t, r[2][Head].Past, "control: the first pass, a->d past the held gap")
+
+	side := make([][2]Vertex, len(g.Level.Edges))
+	side[2][Head] = Right
+	r = Ranks(g, side)
+	assert.Equal(t, []Rank{{At: 0, Of: 2}, {At: 1, Of: 2}}, []Rank{r[0][Head], r[1][Head]}, "a->d attached at a's side: no slot, nothing Past")
+	lo, held := r[0][Head].Offset(out), r[1][Head].Offset(out)
+	margin := 80.0 / 3 // the span less the growth, over three parts
+	assert.InDelta(t, out.Lo+margin, lo, 1e-9)
+	assert.InDelta(t, out.Lo+2*margin, held, 1e-9)
+	assert.InDelta(t, margin+10, out.Hi-held, 1e-9, "the growth blank at the high end, right of the held end's port")
+	assert.Greater(t, out.Hi-held, 30.0, "more than the room it keeps across")
+}
+
 // TestRanks_ALabelledFansGapsShiftThePortsPastThem pins S8 (Shape ports)
 // in the text profile: on a face whose node grew for a labelled fan's
 // gaps (lgraph.Node.Gaps), each port moves right by the growth of the gaps

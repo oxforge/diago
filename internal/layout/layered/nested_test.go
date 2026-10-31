@@ -714,23 +714,45 @@ func TestLayout_ATitleLeavesTheSlotAWireCrosses(t *testing.T) {
 // TestLayout_ABlockedTitleStaysLeft pins S10's fallback: a title wider
 // than every free span of its band stays in its left slot, marked
 // LabelBlocked and recorded as group_title_blocked, and C13 exempts the
-// wire through it (C0). It runs in the text profile, where S9 keeps no
-// title room (Title room); on screen the box grows instead, the control.
+// wire through it (C0). In the text profile, where S9 keeps no title
+// room (Title room), x->a's wire blocks it. On screen the box grows for
+// that wire instead, the control; but a flat edge, routed once the levels
+// are composed (S9, Flat edges), is no crossing the room counts, so x->b
+// made flat, its wire through the band beside x->a's, blocks the title
+// the room freed.
 func TestLayout_ABlockedTitleStaysLeft(t *testing.T) {
-	g := grouped(graph(t, nil, "x->a"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a"}})
-	cfg := TextConfig(model.Down)
-	ctx, buf := layoutdbgtest.Capture()
-	pg, err := Layout(ctx, g, cfg, nil)
-	require.NoError(t, err)
-	gr := group(t, pg, "g")
-	assert.Equal(t, cfg.TitleInset*cellW, gr.LabelOffset)
-	assert.True(t, gr.LabelBlocked)
-	assert.Contains(t, buf.String(), `"decision":"group_title_blocked"`)
-	assert.Empty(t, contract.Check(pg, contract.Options{Limits: contract.TextLimits(model.Down), Direction: model.Down, EdgeIDs: ids(g), Text: true}))
-
-	pg, err = Layout(context.Background(), g, screen(), nil)
-	require.NoError(t, err)
-	assert.False(t, group(t, pg, "g").LabelBlocked, "on screen the box grows")
+	blocked := func(t *testing.T, g model.Graph, cfg Config, lim contract.Limits) *model.PositionedGraph {
+		t.Helper()
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, cfg, nil)
+		require.NoError(t, err)
+		gr := group(t, pg, "g")
+		want := cfg.TitleInset
+		if cfg.Text {
+			want *= cellW
+		}
+		assert.Equal(t, want, gr.LabelOffset)
+		assert.True(t, gr.LabelBlocked)
+		assert.Contains(t, buf.String(), `"decision":"group_title_blocked"`)
+		assert.Empty(t, contract.Check(pg, contract.Options{Limits: lim, Direction: model.Down, EdgeIDs: ids(g), Text: cfg.Text}))
+		return pg
+	}
+	t.Run("text", func(t *testing.T) {
+		g := grouped(graph(t, nil, "x->a"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a"}})
+		blocked(t, g, TextConfig(model.Down), contract.TextLimits(model.Down))
+	})
+	t.Run("screen", func(t *testing.T) {
+		g := grouped(graph(t, nil, "x->a"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a"}})
+		pg, err := Layout(context.Background(), g, screen(), nil)
+		require.NoError(t, err)
+		assert.False(t, group(t, pg, "g").LabelBlocked, "on screen the box grows")
+	})
+	t.Run("screen_flat", func(t *testing.T) {
+		g := grouped(graph(t, nil, "x->a", "x->b"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a", "b"}})
+		g.Edges[1].Flat = true
+		pg := blocked(t, g, screen(), contract.ScreenLimits())
+		assert.False(t, edge(t, pg, "x->b#0").FlatRanked, "routed as a flat edge")
+	})
 }
 
 // TestLayout_NoGroupBlocksItsOwnOrAChildsTitle pins S10's blocked spans:

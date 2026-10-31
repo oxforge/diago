@@ -17,7 +17,6 @@ import (
 	"github.com/oxforge/diago/internal/layout/metrics"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
-	"github.com/oxforge/diago/internal/schema"
 )
 
 // anchored lays g out under cfg anchored on prev (nil for a fresh layout)
@@ -211,7 +210,7 @@ func TestAnchoring_ExactReproduction(t *testing.T) {
 		cases = append(cases, struct {
 			name string
 			g    model.Graph
-		}{"a titled group: " + c.name, hemmedGraph(t, c.path, schema.ParseFlow, "", "", model.Down)})
+		}{"a titled group: " + c.name, titledGraph(t, c.path, c.title, model.Down)})
 	}
 	for _, tc := range cases {
 		for _, dir := range []model.Direction{model.Down, model.Right} {
@@ -924,17 +923,19 @@ func TestAnchoring_AnEditOfALayoutThatKeptRoomForALabel(t *testing.T) {
 
 // TestAnchoring_AnEditOfALayoutWhoseBoxGrewForItsTitle is C18 on a layout
 // where S9 grew a group's box for its title (Title room), each titled
-// group example under DOWN: a leaf added below the group's first node
-// keeps every survivor's layer (C18.4) and every title clear; the first
-// node outside the group deleted converges in one step (C18.5).
+// group example under DOWN: a leaf added below the innermost group's
+// first node keeps every survivor's layer (C18.4) and every title clear;
+// the first node outside that group deleted converges in one step
+// (C18.5).
 func TestAnchoring_AnEditOfALayoutWhoseBoxGrewForItsTitle(t *testing.T) {
 	cfg := screen()
 	for _, c := range titledGroupCases {
 		t.Run(c.name, func(t *testing.T) {
-			g := hemmedGraph(t, c.path, schema.ParseFlow, "", "", model.Down)
+			g := titledGraph(t, c.path, c.title, model.Down)
+			innermost := g.Groups[len(g.Groups)-1]
 			fresh, err := Layout(context.Background(), g, cfg, nil)
 			require.NoError(t, err)
-			inner := g.Groups[0].Contains[0]
+			inner := innermost.Contains[0]
 			grown := g
 			grown.Nodes = append(slices.Clone(g.Nodes), model.Node{ID: "leaf", Label: "Leaf"})
 			grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf-edge", From: inner, To: "leaf"})
@@ -945,7 +946,7 @@ func TestAnchoring_AnEditOfALayoutWhoseBoxGrewForItsTitle(t *testing.T) {
 			}
 			var gone string
 			for _, n := range g.Nodes {
-				if !slices.Contains(g.Groups[0].Contains, n.ID) {
+				if !slices.Contains(innermost.Contains, n.ID) {
 					gone = n.ID
 					break
 				}

@@ -180,18 +180,53 @@ func TestPlaceTitles_AMultiLineTitleBandsEveryLine(t *testing.T) {
 // one wire straight through a narrow group, down the middle of both its
 // sides; two wires into a node that fills its group; one wire in and two
 // out; one wire into the left one of two nodes, where the box grows less
-// on its right. On screen under DOWN and UP the wires cross the band's
-// side, and the box grows along the band to keep the title a free span;
-// under RIGHT and LEFT, and into's and aside's UP, no wire crosses the
-// band's side, and nothing grows.
+// on its right; the two wires into a titled group nested in another,
+// whose own title they leave a free spot; and the two wires into a
+// group of a two-line title. On screen under DOWN and UP the wires cross
+// the band's side, and the box grows along the band to keep the title a
+// free span; under RIGHT and LEFT, and the UP of into, aside, nested and
+// two lines, no wire crosses the band's side, and nothing grows.
 var titledGroupCases = []struct {
 	name, path string
+	title      string            // replaces the innermost group's title when set
 	grows      []model.Direction // where the band's side holds crossings that leave the title no free spot
 }{
-	{"through", "testdata/a-wire-through-a-titled-group.json", []model.Direction{model.Down, model.Up}},
-	{"into", "testdata/two-wires-into-a-titled-group.json", []model.Direction{model.Down}},
-	{"fan", "testdata/a-wire-in-and-two-out-of-a-titled-group.json", []model.Direction{model.Down, model.Up}},
-	{"aside", "testdata/a-wire-into-one-side-of-a-titled-group.json", []model.Direction{model.Down}},
+	{"through", "testdata/a-wire-through-a-titled-group.json", "", []model.Direction{model.Down, model.Up}},
+	{"into", "testdata/two-wires-into-a-titled-group.json", "", []model.Direction{model.Down}},
+	{"fan", "testdata/a-wire-in-and-two-out-of-a-titled-group.json", "", []model.Direction{model.Down, model.Up}},
+	{"aside", "testdata/a-wire-into-one-side-of-a-titled-group.json", "", []model.Direction{model.Down}},
+	{"nested", "testdata/two-wires-into-a-nested-titled-group.json", "", []model.Direction{model.Down}},
+	{"two_lines", "testdata/two-wires-into-a-titled-group.json", "namespace:\ndata services", []model.Direction{model.Down}},
+}
+
+// titledGraph is titled group case c under dir, its innermost group's
+// title replaced where the case sets one.
+func titledGraph(t *testing.T, path, title string, dir model.Direction) model.Graph {
+	t.Helper()
+	g := hemmedGraph(t, path, schema.ParseFlow, "", "", dir)
+	if title != "" {
+		g.Groups[len(g.Groups)-1].Label = title
+	}
+	return g
+}
+
+// titleClearance is how far along group gr's band, in the output frame,
+// its title lies from the nearest wire crossing its top side, the band's
+// side on screen under DOWN and UP (S9, Title room): the least gap
+// between the title's span and a crossing, +Inf with none.
+func titleClearance(pg *model.PositionedGraph, gr model.PositionedGroup) float64 {
+	lo, hi := gr.X+gr.LabelOffset, gr.X+gr.LabelOffset+gr.LabelWidth
+	out := math.Inf(1)
+	for _, e := range pg.Edges {
+		for k := 0; k+1 < len(e.Points); k++ {
+			p, q := e.Points[k], e.Points[k+1]
+			if p.X != q.X || min(p.Y, q.Y) >= gr.Y || max(p.Y, q.Y) <= gr.Y || p.X <= gr.X || p.X >= gr.X+gr.Width {
+				continue
+			}
+			out = min(out, max(lo-p.X, p.X-hi))
+		}
+	}
+	return out
 }
 
 // TestLayout_AGroupTitleKeepsAFreeSpan pins S9 (Title room): on screen,
@@ -215,7 +250,7 @@ func TestLayout_AGroupTitleKeepsAFreeSpan(t *testing.T) {
 				}
 				grows := !text && slices.Contains(c.grows, dir)
 				t.Run(name, func(t *testing.T) {
-					g := hemmedGraph(t, c.path, schema.ParseFlow, "", "", dir)
+					g := titledGraph(t, c.path, c.title, dir)
 					ctx, log := layoutdbgtest.Capture()
 					pg, err := Layout(ctx, g, cfg, nil)
 					require.NoError(t, err)
@@ -251,6 +286,8 @@ func TestLayout_AGroupTitleKeepsAFreeSpan(t *testing.T) {
 					}
 					assert.Equal(t, want, r["side"], "the side that grows the box less, the left on a tie")
 					assert.InDelta(t, min(left, right), r["grow"], 1e-6)
+					grown := group(t, pg, r["group"].(string))
+					assert.InDelta(t, cfg.LabelGap, titleClearance(pg, grown), 1e-6, "%s: the least room, its title a label gap from the nearest crossing", grown.ID)
 				})
 			}
 		}

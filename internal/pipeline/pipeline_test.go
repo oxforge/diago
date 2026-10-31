@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/cells"
+	"github.com/oxforge/diago/internal/layout/layered"
+	"github.com/oxforge/diago/internal/layout/layered/size"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
@@ -1161,7 +1163,7 @@ func TestRenderDiff_ExportsCarryTheStatuses(t *testing.T) {
 // beside the wire, so on screen the box grows on its right (S9, Title
 // room) and the title takes the right slot, clear of the wire. SVG,
 // draw.io and Excalidraw draw it LabelOffset from the group's left side,
-// its first line centered 16 px below its top side. The text art, laid
+// its first line centered TitleMid (16 px) below its top side. The text art, laid
 // out in its own profile, where a shorter title fits the right slot
 // beside the wire, writes it on the frame's top row from the column
 // LabelOffset reaches.
@@ -1179,8 +1181,9 @@ func TestRender_ATitleDrawsWhereTheLayoutPutsIt(t *testing.T) {
 	require.NoError(t, err)
 	gr := pg.Groups[0]
 	require.False(t, gr.LabelBlocked, "the title is clear of the wire")
-	x, y := gr.X+gr.LabelOffset, gr.Y+16
-	require.InDelta(t, gr.Width-8-gr.LabelWidth, gr.LabelOffset, 1e-6, "the right slot, TitleInset from the right side")
+	sc := layered.ScreenConfig(size.Font{}, size.Font{}, size.Font{}, size.Font{})
+	x, y := gr.X+gr.LabelOffset, gr.Y+sc.TitleMid
+	require.InDelta(t, gr.Width-sc.TitleInset-gr.LabelWidth, gr.LabelOffset, 1e-6, "the right slot, TitleInset from the right side")
 	num := `(-?[0-9.]+)`
 	near := func(t *testing.T, want float64, got string, what string) {
 		t.Helper()
@@ -1195,7 +1198,7 @@ func TestRender_ATitleDrawsWhereTheLayoutPutsIt(t *testing.T) {
 		m := regexp.MustCompile(`<text x="` + num + `" y="` + num + `"[^>]*>` + title + `</text>`).FindStringSubmatch(string(out))
 		require.NotNil(t, m, "the title's text element")
 		near(t, x, m[1], "x")
-		near(t, y, m[2], "y: its middle 16 px below the top side")
+		near(t, y, m[2], "y: its middle TitleMid below the top side")
 	})
 	t.Run("drawio", func(t *testing.T) {
 		out, err := RenderWithOptions(ctx, spec, Options{Format: "drawio"})
@@ -1205,7 +1208,7 @@ func TestRender_ATitleDrawsWhereTheLayoutPutsIt(t *testing.T) {
 		near(t, x, m[1], "x")
 		h, err := strconv.ParseFloat(m[4], 64)
 		require.NoError(t, err)
-		near(t, y-h/2, m[2], "y: its middle 16 px below the top side")
+		near(t, y-h/2, m[2], "y: its middle TitleMid below the top side")
 	})
 	t.Run("excalidraw", func(t *testing.T) {
 		out, err := RenderWithOptions(ctx, spec, Options{Format: "excalidraw"})
@@ -1225,7 +1228,7 @@ func TestRender_ATitleDrawsWhereTheLayoutPutsIt(t *testing.T) {
 			if e.Type == "text" && e.Text == title {
 				found = true
 				assert.InDelta(t, x, e.X, 0.01, "x")
-				assert.InDelta(t, y, e.Y+e.Height/2, 0.01, "y: its middle 16 px below the top side")
+				assert.InDelta(t, y, e.Y+e.Height/2, 0.01, "y: its middle TitleMid below the top side")
 			}
 		}
 		assert.True(t, found, "the title's text element")
@@ -1237,7 +1240,8 @@ func TestRender_ATitleDrawsWhereTheLayoutPutsIt(t *testing.T) {
 		require.NoError(t, err)
 		tgr := tg.Groups[0]
 		require.False(t, tgr.LabelBlocked, "the title is clear of the wire")
-		require.InDelta(t, tgr.Width-3*model.TextCellW-tgr.LabelWidth, tgr.LabelOffset, 1e-6, "the right slot, three columns from the right side")
+		inset := layered.TextConfig(model.Down).TitleInset * model.TextCellW
+		require.InDelta(t, tgr.Width-inset-tgr.LabelWidth, tgr.LabelOffset, 1e-6, "the right slot, TitleInset from the right side")
 		res, _, _, err := renderFlowText(ctx, spec, nil)
 		require.NoError(t, err)
 		lines := strings.Split(res.Art, "\n")
