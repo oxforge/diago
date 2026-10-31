@@ -52,8 +52,9 @@ type copying struct {
 // two, the first in the level's order is the representative, and every
 // other must correspond to it and, when a set found earlier already makes
 // it copy, trace its copy back to the representative's origin (Rule A);
-// one that does not degrades the whole set. Each set kept makes its
-// members copy (n.copies) before the next is sought.
+// one that does not degrades the whole set, and so does a level of a
+// member's subtree that cannot copy its counterpart (copy_mismatch). Each
+// set kept makes its members copy (n.copies) before the next is sought.
 func (n *nesting) congruences(ctx context.Context) []congruence {
 	var out []congruence
 	held := map[int]bool{}
@@ -71,9 +72,7 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 					why = "copied_apart"
 				}
 				if why != "" {
-					layoutdbg.Decision(ctx, "congruence_degraded",
-						"phase", "congruence", "module", "diago", "spec_ref", "S12",
-						"source", n.g.Nodes[s].ID, "representative", n.name(fed[0]), "member", n.name(k), "reason", why)
+					n.degrade(ctx, s, fed[0], k, why, nil)
 					cg.members = nil
 					break
 				}
@@ -83,10 +82,13 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 			if cg.members == nil {
 				continue
 			}
+			if k, err := n.copyMembers(&cg); err != nil {
+				n.degrade(ctx, s, cg.rep, k, "copy_mismatch", err)
+				continue
+			}
 			for _, k := range fed {
 				held[k] = true
 			}
-			n.copyMembers(&cg)
 			out = append(out, cg)
 			names := make([]string, len(cg.members))
 			for i, k := range cg.members {
@@ -98,6 +100,18 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 		}
 	}
 	return out
+}
+
+// degrade records that the set of congruent groups node s feeds, rep its
+// representative, is not applied (S12, congruence_degraded): member k
+// fails it for reason why, err saying how when it is not nil.
+func (n *nesting) degrade(ctx context.Context, s, rep, k int, why string, err error) {
+	attrs := []any{"phase", "congruence", "module", "diago", "spec_ref", "S12",
+		"source", n.g.Nodes[s].ID, "representative", n.name(rep), "member", n.name(k), "reason", why}
+	if err != nil {
+		attrs = append(attrs, "error", err.Error())
+	}
+	layoutdbg.Decision(ctx, "congruence_degraded", attrs...)
 }
 
 // fed is the child groups of container c, in the level's order, that node

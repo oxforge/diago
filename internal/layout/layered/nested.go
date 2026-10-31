@@ -349,19 +349,26 @@ func inside(t *nest.Tree, c, home, node int) bool {
 }
 
 // arrange lays out container c's level (S2 to S8), or copies the level it
-// copies (S12, Rule A): its child groups, laid out already, enter as boxes
-// whose ports anchor on their terminals, and a group's box then wraps the
-// content in its padding and title band. Its level_arranged record logs a
-// group's box and the root's content extents (bounds), in the engine's
-// frame.
+// copies (S12, Rule A), laying it out on its own when it cannot (uncopy):
+// its child groups, laid out already, enter as boxes whose ports anchor
+// on their terminals, and a group's box then wraps the content in its
+// padding and title band. Its level_arranged record logs a group's box
+// and the root's content extents (bounds), in the engine's frame.
 func (n *nesting) arrange(ctx context.Context, c int) error {
 	l := n.levels[c]
+	copied := false
 	if cp, ok := n.copies[c]; ok {
-		l.out = n.copyLevel(c, cp)
-		layoutdbg.Decision(ctx, "level_copied",
-			"phase", "congruence", "module", "diago", "spec_ref", "S12",
-			"container", n.name(c), "from", n.name(cp.from))
-	} else {
+		out, err := n.copyLevel(c, cp)
+		if err != nil {
+			n.uncopy(ctx, c, cp, err)
+		} else {
+			l.out, copied = out, true
+			layoutdbg.Decision(ctx, "level_copied",
+				"phase", "congruence", "module", "diago", "spec_ref", "S12",
+				"container", n.name(c), "from", n.name(cp.from))
+		}
+	}
+	if !copied {
 		for v, ch := range l.stands {
 			if ch.Container >= 0 {
 				l.lv.Nodes[v].W, l.lv.Nodes[v].H = n.levels[ch.Container].w, n.levels[ch.Container].h

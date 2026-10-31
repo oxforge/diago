@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -208,6 +209,67 @@ func TestCongruences_ASetWhoseGroupsCopyApartDegrades(t *testing.T) {
 			assert.Contains(t, decisions(t, buf, "congruence"), "congruence_degraded copied_apart", "%s text=%v", dir, text)
 		}
 	}
+}
+
+// TestCongruences_ACopyMismatchDegradesTheSet pins S12's guard on Rule
+// A's copy: a member's level that cannot copy its counterpart, its node
+// count another or a node or an edge of the representative's without a
+// counterpart on it, degrades the set (copy_mismatch) before anything
+// copies or takes its reversals. correspond pairs every node and edge,
+// so the mismatch is made by hand, on b's level once a and b are found
+// congruent.
+func TestCongruences_ACopyMismatchDegradesTheSet(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(l *scope)
+	}{
+		{"a node more on the member's level", func(l *scope) {
+			l.lv.Nodes = append(l.lv.Nodes, lgraph.Node{ID: "extra", Shape: model.ShapeRect, W: 80, H: 40})
+		}},
+		{"a node missing from the member's level", func(l *scope) { delete(l.nodeAt, 5) }},  // b_app
+		{"an edge missing from the member's level", func(l *scope) { delete(l.edgeAt, 4) }}, // b_in->b_app
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := nestingOf(t, context.Background(), twoDCs(t), screen())
+			require.Len(t, n.cgs, 1)
+			b := n.levels[n.cgs[0].members[0]]
+			tc.change(b)
+			for i := range b.reversed {
+				b.reversed[i] = !b.reversed[i]
+			}
+			turned := slices.Clone(b.reversed)
+
+			ctx, buf := layoutdbgtest.Capture()
+			assert.Empty(t, n.congruences(ctx))
+			assert.Empty(t, n.copies, "nothing copies")
+			assert.Equal(t, turned, b.reversed, "b takes none of a's reversals")
+			type record struct{ Decision, Reason, Representative, Member, Error string }
+			recs := layoutdbgtest.Decode[record](t, buf)
+			require.Len(t, recs, 1)
+			assert.Equal(t, record{"congruence_degraded", "copy_mismatch", "a", "b", recs[0].Error}, recs[0])
+			assert.NotEmpty(t, recs[0].Error)
+		})
+	}
+}
+
+// TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn pins S12's guard on
+// Rule A's copy where the level is copied: a level that cannot copy its
+// counterpart, a's edge without one in b, is laid out on its own and
+// degrades its set (copy_mismatch), never failing the layout.
+func TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn(t *testing.T) {
+	n := nestingOf(t, context.Background(), twoDCs(t), screen())
+	require.Len(t, n.cgs, 1)
+	b := n.cgs[0].members[0]
+	require.Contains(t, n.copies, b)
+	delete(n.cgs[0].maps[0].edges, 1) // a_in->a_app
+
+	ctx, buf := layoutdbgtest.Capture()
+	require.NoError(t, n.arrange(ctx, b))
+	assert.Empty(t, n.cgs, "the set is not applied")
+	assert.NotContains(t, n.copies, b, "b copies nothing")
+	assert.Equal(t, []string{"congruence_degraded copy_mismatch"}, decisions(t, buf, "congruence"), "b's level is not copied")
+	assert.Equal(t, []string{"level_arranged"}, decisions(t, buf, "nest"))
+	assert.Len(t, n.levels[b].out.Route.Edges, len(n.levels[b].lv.Edges), "b's level is laid out")
 }
 
 // decisions lists the decision records of phase in buf, each as its
