@@ -161,6 +161,55 @@ func (t *Tree) Rep(c, n int) Child {
 	return Child{Node: -1, Container: x}
 }
 
+// Preorder lists container c and every container inside it, each before
+// the containers it holds, children in declaration order.
+func (t *Tree) Preorder(c int) []int { return t.preorder(c, nil) }
+
+func (t *Tree) preorder(c int, out []int) []int {
+	out = append(out, c)
+	for _, ch := range t.Containers[c].Children {
+		if ch.Container >= 0 {
+			out = t.preorder(ch.Container, out)
+		}
+	}
+	return out
+}
+
+// Postorder lists container c and every container inside it, each after
+// the containers it holds, children in declaration order.
+func (t *Tree) Postorder(c int) []int { return t.postorder(c, nil) }
+
+func (t *Tree) postorder(c int, out []int) []int {
+	for _, ch := range t.Containers[c].Children {
+		if ch.Container >= 0 {
+			out = t.postorder(ch.Container, out)
+		}
+	}
+	return append(out, c)
+}
+
+// Within reports whether node n lies inside container c, at any depth.
+func (t *Tree) Within(n, c int) bool {
+	for x := t.In[n]; x != -1; x = t.Containers[x].Parent {
+		if x == c {
+			return true
+		}
+	}
+	return false
+}
+
+// NodesIn lists the nodes inside container c, at any depth, in
+// declaration order.
+func (t *Tree) NodesIn(c int) []int {
+	var out []int
+	for n := range t.In {
+		if t.Within(n, c) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // Path is the containers an edge crosses from its home c down to node n:
 // every container that holds n and lies inside c, outermost first.
 func (t *Tree) Path(c, n int) []int {

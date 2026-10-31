@@ -71,7 +71,7 @@ func (n *nesting) fanEdges(cg congruence, ks ...int) []int {
 			continue
 		}
 		for _, k := range ks {
-			if n.within(n.index[ed.To], k) {
+			if n.tree.Within(n.index[ed.To], k) {
 				out = append(out, e)
 			}
 		}

@@ -59,7 +59,7 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 	var out []congruence
 	held := map[int]bool{}
 	n.copies = map[int]copying{}
-	for _, c := range n.preorder(0, nil) {
+	for _, c := range n.tree.Preorder(0) {
 		for s := range n.g.Nodes {
 			fed := n.fed(c, s, held)
 			if len(fed) < 2 {
@@ -121,37 +121,14 @@ func (n *nesting) fed(c, s int, held map[int]bool) []int {
 	var out []int
 	for _, ch := range n.tree.Containers[c].Children {
 		k := ch.Container
-		if k < 0 || held[k] || n.within(s, k) {
+		if k < 0 || held[k] || n.tree.Within(s, k) {
 			continue
 		}
 		for _, e := range n.g.Edges {
-			if n.index[e.From] == s && n.within(n.index[e.To], k) {
+			if n.index[e.From] == s && n.tree.Within(n.index[e.To], k) {
 				out = append(out, k)
 				break
 			}
-		}
-	}
-	return out
-}
-
-// within reports whether graph node v lies inside container k, at any
-// depth.
-func (n *nesting) within(v, k int) bool {
-	for x := n.tree.In[v]; x != -1; x = n.tree.Containers[x].Parent {
-		if x == k {
-			return true
-		}
-	}
-	return false
-}
-
-// nodesIn lists the graph nodes inside container k, at any depth, in
-// declaration order.
-func (n *nesting) nodesIn(k int) []int {
-	var out []int
-	for v := range n.g.Nodes {
-		if n.within(v, k) {
-			out = append(out, v)
 		}
 	}
 	return out
@@ -209,7 +186,7 @@ func (n *nesting) sameRooms(r int, m correspondence) string {
 	}
 	same := func(v int) int { return v }
 	mapped := func(v int) int { return m.containers[v] }
-	for _, c := range n.preorder(r, nil) {
+	for _, c := range n.tree.Preorder(r) {
 		want, got := rooms(c, mapped), rooms(m.containers[c], same)
 		if len(want) != len(got) {
 			return "flat_rooms"
@@ -230,7 +207,7 @@ func (n *nesting) sameRooms(r int, m correspondence) string {
 // one of a pair is titled and the other not (title).
 func (n *nesting) pairContainers(r, k int, m correspondence) string {
 	t := n.tree
-	rc, kc := n.preorder(r, nil), n.preorder(k, nil)
+	rc, kc := n.tree.Preorder(r), n.tree.Preorder(k)
 	if len(rc) != len(kc) {
 		return "group_count"
 	}
@@ -257,7 +234,7 @@ func (n *nesting) pairContainers(r, k int, m correspondence) string {
 // congruentTol (node_size).
 func (n *nesting) pairNodes(r, k int, m correspondence) string {
 	t := n.tree
-	rn, kn := n.nodesIn(r), n.nodesIn(k)
+	rn, kn := n.tree.NodesIn(r), n.tree.NodesIn(k)
 	if len(rn) != len(kn) {
 		return "node_count"
 	}
@@ -329,7 +306,7 @@ func (n *nesting) keyOf(c, e int, nodes func(int) int) (edgeKey, bool) {
 	t := n.tree
 	ed := n.g.Edges[e]
 	f, to := n.index[ed.From], n.index[ed.To]
-	in := [2]bool{n.within(f, c), n.within(to, c)}
+	in := [2]bool{n.tree.Within(f, c), n.tree.Within(to, c)}
 	if !in[0] && !in[1] {
 		return edgeKey{}, false
 	}
@@ -363,7 +340,7 @@ func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []mode
 	for _, cg := range n.cgs {
 		ac := model.AppliedCongruence{}
 		for e, ed := range n.g.Edges {
-			if n.within(n.index[ed.From], cg.rep) && n.within(n.index[ed.To], cg.rep) {
+			if n.tree.Within(n.index[ed.From], cg.rep) && n.tree.Within(n.index[ed.To], cg.rep) {
 				ac.RepEdges = append(ac.RepEdges, e)
 			}
 		}

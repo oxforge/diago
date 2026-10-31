@@ -18,7 +18,7 @@ import (
 // returns the member whose subtree holds it, with the error, having made
 // nothing copy.
 func (n *nesting) copyMembers(cg *congruence) (int, error) {
-	reps := n.preorder(cg.rep, nil)
+	reps := n.tree.Preorder(cg.rep)
 	for j, k := range cg.members {
 		m := &cg.maps[j]
 		for _, from := range reps {

@@ -96,41 +96,18 @@ func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Co
 			return nil, err
 		}
 	}
-	for _, c := range n.preorder(0, nil) {
+	for _, c := range n.tree.Preorder(0) {
 		n.build(ctx, c)
 	}
 	n.cgs = n.congruences(ctx)
 	n.titleExtents()
-	for _, c := range n.postorder(0, nil) {
+	for _, c := range n.tree.Postorder(0) {
 		if err := n.arrange(ctx, c); err != nil {
 			return nil, err
 		}
 	}
 	n.compose(0)
 	return n, nil
-}
-
-// preorder lists container c and every container inside it, each before
-// the containers it holds, children in declaration order.
-func (n *nesting) preorder(c int, out []int) []int {
-	out = append(out, c)
-	for _, ch := range n.tree.Containers[c].Children {
-		if ch.Container >= 0 {
-			out = n.preorder(ch.Container, out)
-		}
-	}
-	return out
-}
-
-// postorder lists container c and every container inside it, each after
-// the containers it holds, children in declaration order.
-func (n *nesting) postorder(c int, out []int) []int {
-	for _, ch := range n.tree.Containers[c].Children {
-		if ch.Container >= 0 {
-			out = n.postorder(ch.Container, out)
-		}
-	}
-	return append(out, c)
 }
 
 // build makes container c's level and orients its edges (S2, S9): its
@@ -215,7 +192,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 			return w, ok
 		}
 		stand := func(v int) int {
-			if !n.within(v, c) {
+			if !n.tree.Within(v, c) {
 				return -1
 			}
 			return rep(v)
