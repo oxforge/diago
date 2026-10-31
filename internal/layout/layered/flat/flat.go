@@ -11,6 +11,7 @@ package flat
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
@@ -61,7 +62,11 @@ const (
 )
 
 func (k Kind) String() string {
-	return [...]string{"none", "straight", "straight_along", "l", "z"}[k]
+	names := [...]string{"none", "straight", "straight_along", "l", "z"}
+	if k < 0 || int(k) >= len(names) {
+		return "kind(" + strconv.Itoa(int(k)) + ")"
+	}
+	return names[k]
 }
 
 // Refusal is why a candidate was refused: it does not apply (Tried 0), or

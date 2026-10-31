@@ -129,6 +129,9 @@ func nestedRanked(ctx context.Context, g model.Graph, sizes []size.Size, cfg Con
 // and UP (the other way round under RIGHT and LEFT) and a row is two
 // columns tall, the node clearance along the flow is as many px as across
 // it, and the port gap one cell across the flow and as many px along it.
+// The other distances (stub, track gap) are not converted: the text profile
+// keeps the screen's values for them, which its cell grid rounds, and a
+// conversion would move text layouts for no gain.
 func flatOptions(cfg Config, dir model.Direction) flat.Options {
 	o := flat.Options{
 		Clearance: flat.XY{X: cfg.Clearance, Y: cfg.Clearance},

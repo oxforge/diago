@@ -1233,3 +1233,18 @@ func BenchmarkRoute_UnroutableZ(b *testing.B) {
 	}
 	b.ReportMetric(float64(tried), "positions/op")
 }
+
+func TestKind_StringIsBoundsChecked(t *testing.T) {
+	assert.Equal(t, "z", Z.String())
+	assert.Equal(t, "kind(9)", Kind(9).String())
+	assert.Equal(t, "kind(-1)", Kind(-1).String())
+}
+
+// A self-loop's two ends are told apart by index: segment 0 is at its From
+// end only, the last at its To end only.
+func TestEnds_SelfLoopByIndex(t *testing.T) {
+	e := model.PositionedEdge{From: "a", To: "a", Points: []model.Point{{X: 0, Y: 0}, {X: 0, Y: 10}, {X: 5, Y: 10}, {X: 5, Y: 0}}}
+	assert.Equal(t, []nodeEnd{{"a", e.Points[0]}}, ends(e, 0, terminal))
+	assert.Empty(t, ends(e, 1, terminal))
+	assert.Equal(t, []nodeEnd{{"a", e.Points[3]}}, ends(e, 2, terminal))
+}

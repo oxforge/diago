@@ -180,7 +180,8 @@ func (s *scene) vertex(n int, p model.Point) ports.Face {
 // port may lie (S9, Flat edges, Positions): a pinned node's side vertex;
 // else where a port may slide on the face's usable span (Span.Inside), its
 // middle nine tenths, in the text profile on the cells inside the box's
-// corners.
+// corners. A pinned shape's zero span is its center, which is its side
+// vertex's y, so Inside needs no case of its own for it.
 func (s *scene) sideRange(n int, f ports.Face) (lo, hi float64) {
 	nd := s.pg.Nodes[n]
 	left, right := ports.Sides(nd.Shape, nd.Width, nd.Height, s.o.Dir, s.o.Text)
