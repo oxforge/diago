@@ -113,6 +113,22 @@ func (p *placer) out(v float64, ring int, step, ext float64, high, rows bool) fl
 	return v - float64(ring)*step - ext
 }
 
+// border is how much of the group frames spot s covers: on screen the
+// length of their sides that runs through its box, which holds all of its
+// lines; in the text profile the cells of their sides that cross its row
+// (ink counts those along it). A spot clear but for them is taken only
+// when no spot of its ring is clear outright (S10).
+func (p *placer) border(s Rect) float64 {
+	c := 0.0
+	for _, r := range p.cross {
+		c += area(s, r)
+	}
+	for _, g := range p.sides {
+		c += through(s, g)
+	}
+	return c
+}
+
 // misread is how much nearer than edge e's own wire another edge's wire
 // lies to box s, beyond the slack (S10): zero when a reader takes the box
 // for e's. A box's distance from a wire is the least between the box and

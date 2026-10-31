@@ -47,7 +47,7 @@ func Arrange(ctx context.Context, g model.Graph, cfg Config) (*Arrangement, erro
 		return nil, err
 	}
 	sizes := size.Measure(ctx, g, cfg.Size)
-	lv, err := level(g, sizes, cfg, dir)
+	lv, err := level(g, sizes, cfg, dir, nil)
 	if err != nil {
 		return nil, err
 	}

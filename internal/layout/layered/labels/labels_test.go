@@ -584,3 +584,24 @@ func TestPlace_TextACopySnapsAsItsSpotDoes(t *testing.T) {
 	assert.Equal(t, &Rect{12, 5, 4, 1}, got[0].Label)
 	assert.Equal(t, &Rect{32, 5, 5, 1}, got[1].Label, "one blank column after its wire's, half a column right of the moved center")
 }
+
+// TestPlace_ALabelKeptRoomForGoesFirst pins S10's label order on a layout
+// run again for room (S8, Label room): the labels of the edges S8 keeps
+// room for (First) are placed before the others, so the spot beside the
+// wire next to theirs is theirs. Two wires 40 apart run between two
+// boxes; a node blocks the spots right of b's: b's label fits only left
+// of b's wire, in the spot a's label takes first in edge order. The
+// control: without First, a's label takes it.
+func TestPlace_ALabelKeptRoomForGoesFirst(t *testing.T) {
+	nodes := []Rect{{0, 0, 120, 40}, {0, 100, 120, 40}, {86, 40, 40, 60}}
+	a := Edge{ID: "a", Points: []model.Point{{X: 40, Y: 40}, {X: 40, Y: 100}}, Label: Size{20, 10}}
+	b := Edge{ID: "b", Points: []model.Point{{X: 80, Y: 40}, {X: 80, Y: 100}}, Label: Size{20, 10}}
+	got := place(t, nodes, nil, screen, a, b)
+	assert.Equal(t, &Rect{46, 65, 20, 10}, got[0].Label, "control: a first, right of its wire")
+	assert.NotEqual(t, &Rect{54, 65, 20, 10}, got[1].Label)
+	b.First = true
+	got = place(t, nodes, nil, screen, a, b)
+	assert.Equal(t, &Rect{54, 65, 20, 10}, got[1].Label, "b first, left of its wire, the only side clear of the node")
+	assert.Equal(t, &Rect{14, 65, 20, 10}, got[0].Label, "a then left of its own")
+	assert.False(t, got[0].LabelUnresolved || got[1].LabelUnresolved)
+}

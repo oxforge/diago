@@ -1,0 +1,16 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "router", "label": "Router"},
+    {"id": "sleep", "label": "Sleep"},
+    {"id": "counter", "label": "Counter"}
+  ],
+  "edges": [
+    {"from": "router", "to": "sleep"},
+    {"from": "sleep", "to": "counter"}
+  ],
+  "groups": [
+    {"id": "iface", "label": "Fast interface", "contains": ["sleep"]}
+  ]
+}

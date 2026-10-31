@@ -1,0 +1,15 @@
+{
+  "type": "flow",
+  "nodes": [
+    {"id": "a", "label": "A"},
+    {"id": "b", "label": "B"}
+  ],
+  "edges": [
+    {"id": "one", "from": "a", "to": "b", "label": "one"},
+    {"id": "two", "from": "a", "to": "b", "label": "two"},
+    {"id": "three", "from": "a", "to": "b", "label": "three"},
+    {"id": "four", "from": "a", "to": "b", "label": "four"},
+    {"id": "five", "from": "b", "to": "a", "label": "five"},
+    {"id": "six", "from": "b", "to": "a", "label": "six"}
+  ]
+}

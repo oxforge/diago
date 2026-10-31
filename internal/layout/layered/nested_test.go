@@ -17,6 +17,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/size"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // grouped is g with groups.
@@ -713,17 +714,45 @@ func TestLayout_ATitleLeavesTheSlotAWireCrosses(t *testing.T) {
 // TestLayout_ABlockedTitleStaysLeft pins S10's fallback: a title wider
 // than every free span of its band stays in its left slot, marked
 // LabelBlocked and recorded as group_title_blocked, and C13 exempts the
-// wire through it (C0).
+// wire through it (C0). In the text profile, where S9 keeps no title
+// room (Title room), x->a's wire blocks it. On screen the box grows for
+// that wire instead, the control; but a flat edge, routed once the levels
+// are composed (S9, Flat edges), is no crossing the room counts, so x->b
+// made flat, its wire through the band beside x->a's, blocks the title
+// the room freed.
 func TestLayout_ABlockedTitleStaysLeft(t *testing.T) {
-	g := grouped(graph(t, nil, "x->a"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a"}})
-	ctx, buf := layoutdbgtest.Capture()
-	pg, err := Layout(ctx, g, screen(), nil)
-	require.NoError(t, err)
-	gr := group(t, pg, "g")
-	assert.Equal(t, screen().TitleInset, gr.LabelOffset)
-	assert.True(t, gr.LabelBlocked)
-	assert.Contains(t, buf.String(), `"decision":"group_title_blocked"`)
-	assert.Empty(t, contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: model.Down, EdgeIDs: ids(g)}))
+	blocked := func(t *testing.T, g model.Graph, cfg Config, lim contract.Limits) *model.PositionedGraph {
+		t.Helper()
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, cfg, nil)
+		require.NoError(t, err)
+		gr := group(t, pg, "g")
+		want := cfg.TitleInset
+		if cfg.Text {
+			want *= cellW
+		}
+		assert.Equal(t, want, gr.LabelOffset)
+		assert.True(t, gr.LabelBlocked)
+		assert.Contains(t, buf.String(), `"decision":"group_title_blocked"`)
+		assert.Empty(t, contract.Check(pg, contract.Options{Limits: lim, Direction: model.Down, EdgeIDs: ids(g), Text: cfg.Text}))
+		return pg
+	}
+	t.Run("text", func(t *testing.T) {
+		g := grouped(graph(t, nil, "x->a"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a"}})
+		blocked(t, g, TextConfig(model.Down), contract.TextLimits(model.Down))
+	})
+	t.Run("screen", func(t *testing.T) {
+		g := grouped(graph(t, nil, "x->a"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a"}})
+		pg, err := Layout(context.Background(), g, screen(), nil)
+		require.NoError(t, err)
+		assert.False(t, group(t, pg, "g").LabelBlocked, "on screen the box grows")
+	})
+	t.Run("screen_flat", func(t *testing.T) {
+		g := grouped(graph(t, nil, "x->a", "x->b"), model.Group{ID: "g", Label: "A title wider than half its group", Contains: []string{"a", "b"}})
+		g.Edges[1].Flat = true
+		pg := blocked(t, g, screen(), contract.ScreenLimits())
+		assert.False(t, edge(t, pg, "x->b#0").FlatRanked, "routed as a flat edge")
+	})
 }
 
 // TestLayout_NoGroupBlocksItsOwnOrAChildsTitle pins S10's blocked spans:
@@ -823,47 +852,65 @@ func boxesOverlap(a, b [4]float64) bool {
 }
 
 // TestLayout_GroupTitleBlocksAnEdgeLabel pins S10/C14.1: a group's title,
-// where it was placed, is a hard obstacle for edge labels. This is the
-// flow-groups example, pared down to its
-// services and data groups, under UP: without the title box among the
-// label obstacles, "query"'s natural spot for auth->db and users->db
-// falls on services's title. Here services's title is wider than every
-// free span of its band, so it stays in its left slot, marked
-// LabelBlocked, and the wire from auth crosses it (C0).
+// where it was placed, is a hard obstacle for edge labels. Two scenes, on
+// screen, where wires cross a title's band wherever it fits, so its box
+// grows along the band (S9, Title room) and the title is placed clear of
+// them, not blocked:
+//   - the flow-groups example, pared down to its services and data
+//     groups, under UP, its labels "query" and "lookup";
+//   - one wire through a narrow group under UP, every edge labelled "a
+//     longer label": without the title box among the label obstacles,
+//     sleep->counter's label falls on iface's title.
 func TestLayout_GroupTitleBlocksAnEdgeLabel(t *testing.T) {
-	g := grouped(graph(t, nil, "gateway->auth", "gateway->users", "auth->db", "users->db", "users->cache"),
+	services := grouped(graph(t, nil, "gateway->auth", "gateway->users", "auth->db", "users->db", "users->cache"),
 		model.Group{ID: "services", Label: "Backend Services", Contains: []string{"gateway", "auth", "users"}},
 		model.Group{ID: "data", Label: "Data Layer", Contains: []string{"db", "cache"}},
 	)
-	for i, e := range g.Edges {
+	for i, e := range services.Edges {
 		switch e.From + "->" + e.To {
 		case "auth->db", "users->db":
-			g.Edges[i].Label = "query"
+			services.Edges[i].Label = "query"
 		case "users->cache":
-			g.Edges[i].Label = "lookup"
+			services.Edges[i].Label = "lookup"
 		}
 	}
-	g.Direction = model.Up
-	pg, err := Layout(context.Background(), g, screen(), nil)
-	require.NoError(t, err)
+	through := hemmedGraph(t, "testdata/a-wire-through-a-titled-group.json", schema.ParseFlow, "", "", model.Up)
+	for i := range through.Edges {
+		through.Edges[i].Label = "a longer label"
+	}
+	for _, c := range []struct {
+		name  string
+		g     model.Graph
+		group string
+	}{{"services", services, "services"}, {"through", through, "iface"}} {
+		t.Run(c.name, func(t *testing.T) {
+			g := c.g
+			g.Direction = model.Up
+			pg, err := Layout(context.Background(), g, screen(), nil)
+			require.NoError(t, err)
 
-	assert.Empty(t, contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: model.Up, EdgeIDs: ids(g)}))
+			assert.Empty(t, contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: model.Up, EdgeIDs: ids(g)}))
 
-	gr := group(t, pg, "services")
-	assert.True(t, gr.LabelBlocked)
-	// Layout's result is already in the OUTPUT frame, which titleBox reads
-	// as DOWN (the identity map): DOWN here turns gr's OUTPUT-frame box
-	// back into the same box, while UP would (wrongly) read it as an
-	// ENGINE-frame box still awaiting frame.Apply and compute a box near
-	// services's bottom instead of its top.
-	tb, ok := titleBox(gr, model.Down, screen())
-	require.True(t, ok, "services is titled")
-	tbb := [4]float64{tb.X, tb.Y, tb.X + tb.W, tb.Y + tb.H}
-	for _, id := range []string{"auth->db#0", "users->db#0"} {
-		e := edge(t, pg, id)
-		require.NotNil(t, e.LabelPos, "%s: query has a spot", id)
-		lb := [4]float64{e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2, e.LabelPos.X + e.LabelWidth/2, e.LabelPos.Y + e.LabelHeight/2}
-		assert.False(t, boxesOverlap(lb, tbb), "%s: label %v overlaps services's title %v", id, lb, tbb)
+			gr := group(t, pg, c.group)
+			assert.False(t, gr.LabelBlocked)
+			// Layout's result is already in the OUTPUT frame, which
+			// titleBox reads as DOWN (the identity map): DOWN here turns
+			// gr's OUTPUT-frame box back into the same box, while UP would
+			// (wrongly) read it as an ENGINE-frame box still awaiting
+			// frame.Apply and compute a box near its bottom instead of its
+			// top.
+			tb, ok := titleBox(gr, model.Down, screen())
+			require.True(t, ok, "titled")
+			tbb := [4]float64{tb.X, tb.Y, tb.X + tb.W, tb.Y + tb.H}
+			for _, e := range pg.Edges {
+				if e.Label == "" {
+					continue
+				}
+				require.NotNil(t, e.LabelPos, "%s: its label has a spot", e.ID)
+				lb := [4]float64{e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2, e.LabelPos.X + e.LabelWidth/2, e.LabelPos.Y + e.LabelHeight/2}
+				assert.False(t, boxesOverlap(lb, tbb), "%s: label %v overlaps the title %v", e.ID, lb, tbb)
+			}
+		})
 	}
 }
 
@@ -937,7 +984,7 @@ func testNesting(t *testing.T, g model.Graph) *nesting {
 	t.Helper()
 	cfg := screen()
 	sizes := size.Measure(context.Background(), g, cfg.Size)
-	n, err := arrangeNested(context.Background(), g, sizes, cfg, model.Down, nil)
+	n, err := arrangeNested(context.Background(), g, sizes, cfg, model.Down, nil, nil)
 	require.NoError(t, err)
 	return n
 }

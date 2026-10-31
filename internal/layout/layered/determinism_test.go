@@ -700,7 +700,8 @@ func run(t *testing.T, g model.Graph, cfg Config) string {
 // group (a bundle on its anchors, S8), wires into a group whose node's
 // ports slide onto their terminals (S8), a group stretched in its row
 // (S4), a title off its left slot (S10), an edgeless node riding with its
-// row (S3, S7), and both profiles.
+// row (S3, S7), labels kept off a frame or across it at their ring's end
+// (S10), and both profiles.
 func TestLayout_DeterministicGroups(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -752,6 +753,63 @@ func TestLayout_DeterministicGroups(t *testing.T) {
 				require.Equal(t, first, runLayout(t, g, TextConfig(dir)))
 			}
 		})
+	}
+	// labels beside a frame on screen: under DOWN a clear spot of the ring
+	// wins over the first, across the frame; under RIGHT the first spot
+	// across the frame wins its ring's end (S10)
+	raw, err := os.ReadFile("testdata/labels-beside-a-group-frame.json")
+	require.NoError(t, err)
+	framed, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		t.Run("labels beside a frame "+dir.String(), func(t *testing.T) {
+			g := *framed
+			g.Direction = dir
+			first := runLayout(t, g, screen())
+			for range 49 {
+				require.Equal(t, first, runLayout(t, g, screen()))
+			}
+		})
+	}
+}
+
+// TestLayout_DeterministicLabelRoom is C1 for S8's room for a label S10
+// found none for (Label room): 50 in-process runs of each hemmed example
+// under RIGHT and LEFT give byte-identical positioned graphs. The cases
+// aim at its choices: the second run kept over the first, the edges kept
+// room for in edge order, the one gap a face spreads, right of the first
+// of its held ends in slot order, and their labels placed before the
+// others (S10).
+func TestLayout_DeterministicLabelRoom(t *testing.T) {
+	for _, c := range hemmedCases {
+		for _, dir := range []model.Direction{model.Right, model.Left} {
+			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
+				g := hemmedGraph(t, c.path, c.parse, c.edge, c.label, dir)
+				first := runLayout(t, g, screen())
+				for range 49 {
+					require.Equal(t, first, runLayout(t, g, screen()))
+				}
+			})
+		}
+	}
+}
+
+// TestLayout_DeterministicTitleRoom is C1 for S9's title room: 50
+// in-process runs of each titled group example under DOWN and UP on
+// screen give byte-identical positioned graphs. The cases aim at its
+// choice of side: a lone crossing down the middle, where both sides grow
+// the box alike and the left wins the tie, and two crossings.
+func TestLayout_DeterministicTitleRoom(t *testing.T) {
+	for _, c := range titledGroupCases {
+		for _, dir := range c.grows {
+			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
+				g := titledGraph(t, c.path, c.title, dir)
+				first := runLayout(t, g, screen())
+				for range 49 {
+					require.Equal(t, first, runLayout(t, g, screen()))
+				}
+			})
+		}
 	}
 }
 
@@ -908,8 +966,11 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 // port anchored on a group's face, the wire inside the group following
 // it, and a one-hop wire's port onto an anchored port (its in-port's x
 // tried before its out-port's, a cell inside the corners before a corner
-// cell). It confirms that the examples grow a node in place and one
-// before placement (corner_roomed, face_roomed), run a wire straight on
+// cell); and for a labelled fan's gaps (S8, Shape ports), kept again once
+// the router attaches the back edges at the sides. It confirms that the
+// examples grow a node in place and one
+// before placement (corner_roomed, face_roomed), widen a labelled fan's
+// gaps on the second pass (fan_gaps_widened, replay), run a wire straight on
 // its run (wire_straightened on run), slide an anchored port
 // (wire_straightened with a slid end on a Sleep's wire into its Counter)
 // and slide a port onto an anchored one (wire_straightened with a slid
@@ -926,6 +987,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		"testdata/a-wire-out-of-a-nested-group.json", "testdata/a-wire-into-a-nested-group.json",
 		"testdata/a-wire-from-a-nested-group-onto-a-corner.json",
 		"testdata/a-node-grown-at-both-corners.json", "testdata/a-two-cycle-beside-a-long-back-edge.json",
+		"testdata/a-labelled-fan-out.json",
 	} {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)
@@ -946,6 +1008,8 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 					seen["grew"]++
 				case d == "face_roomed":
 					seen["face_roomed"]++
+				case d == "fan_gaps_widened" && entry["replay"] == true:
+					seen["fan_gaps_widened"]++
 				case d == "wire_straightened" && entry["on"] == "run":
 					seen["run"]++
 				case d == "wire_straightened" && (entry["edge"] == "fast->c1#0" || entry["edge"] == "slow->c2#0") &&
@@ -963,7 +1027,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []string{"grew", "face_roomed", "run", "anchored", "onto anchored", "onto anchored in-port"} {
+	for _, k := range []string{"grew", "face_roomed", "fan_gaps_widened", "run", "anchored", "onto anchored", "onto anchored in-port"} {
 		require.Positive(t, seen[k], "the examples must log %s", k)
 	}
 }

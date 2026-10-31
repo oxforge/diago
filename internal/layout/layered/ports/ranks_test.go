@@ -11,6 +11,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/lgraph/lgraphtest"
 	"github.com/oxforge/diago/internal/layout/layered/rank"
+	"github.com/oxforge/diago/internal/model"
 )
 
 // graph duplicates order_test's helper because it cannot move into lgraphtest (cycle and rank's internal tests import lgraphtest: an import cycle).
@@ -172,4 +173,98 @@ func TestRanks_ATieGoesByTheSideItsFarEndAttachesAt(t *testing.T) {
 	assert.Equal(t, Rank{At: 0, Of: 3}, r[2][Head], "its far end on a's face: before both")
 	assert.Equal(t, Rank{At: 1, Of: 3}, r[0][Head], "its far end at a's right side, the earlier edge")
 	assert.Equal(t, Rank{At: 2, Of: 3}, r[1][Head], "its far end at a's right side too, the later edge: last")
+}
+
+// TestRanks_PortsPastAHeldGapMovePastIt pins S8 (Label room): on a face
+// whose node grew for a label's room (lgraph.Node.Held), the ends right
+// of the first end that keeps room across the flow and has a port right
+// of it are marked Past, and their ports move right by the growth, the
+// others keeping the pitch of the span less it. The controls: the held
+// end last on its face, whose right side holds no port, marks nothing;
+// and no end keeps room.
+func TestRanks_PortsPastAHeldGapMovePastIt(t *testing.T) {
+	g := graph(t, "a->b", "a->c", "a->d")
+	g.Level.Edges[1].Hold.Across = [2]float64{30, 0} // a->c, at its From end
+	g.Level.Nodes[0].W, g.Level.Nodes[0].Held[Head] = 90, 10
+	r := Ranks(g, nil)
+	assert.Equal(t, []Rank{{At: 0, Of: 3}, {At: 1, Of: 3}, {At: 2, Of: 3, Past: true}}, []Rank{r[0][Head], r[1][Head], r[2][Head]})
+	_, out := FacesOf(g.Level.Nodes[0], 0, false)
+	var at []float64
+	for e := range 3 {
+		at = append(at, r[e][Head].Offset(out))
+	}
+	assert.InDeltaSlice(t, []float64{-25, -5, 25}, at, 1e-9, "a pitch of 20 over the 80 the span had, the held gap 30")
+
+	g.Level.Edges[1].Hold.Across = [2]float64{}
+	g.Level.Edges[2].Hold.Across = [2]float64{30, 0} // a->d, last on its face
+	r = Ranks(g, nil)
+	assert.False(t, r[0][Head].Past || r[1][Head].Past || r[2][Head].Past, "control: no port right of the held end")
+
+	g.Level.Edges[2].Hold.Across = [2]float64{}
+	r = Ranks(g, nil)
+	assert.False(t, r[0][Head].Past || r[1][Head].Past || r[2][Head].Past, "control: no end keeps room")
+}
+
+// TestRanks_AHeldGapLeftWithNoPortRightOfItStaysBlankAtTheHighEnd pins S8
+// (Label room) on the second pass (Second pass): where the router
+// attaches the held end's right neighbour at a side, that end takes no
+// slot, so the held end a->c is last on a's face and marks nothing Past,
+// and the face's two ports spread over the span less the growth, which
+// stays blank at the face's high end: the gap right of a->c's port is the
+// margin plus the growth, more than the room a->c keeps across, so no
+// port lies on its label's side. The control: the first pass, a->d on
+// the face and Past.
+func TestRanks_AHeldGapLeftWithNoPortRightOfItStaysBlankAtTheHighEnd(t *testing.T) {
+	g := graph(t, "a->b", "a->c", "a->d")
+	g.Level.Edges[1].Hold.Across = [2]float64{30, 0} // a->c, at its From end
+	g.Level.Nodes[0].W, g.Level.Nodes[0].Held[Head] = 90, 10
+	_, out := FacesOf(g.Level.Nodes[0], 0, false)
+	r := Ranks(g, nil)
+	assert.True(t, r[2][Head].Past, "control: the first pass, a->d past the held gap")
+
+	side := make([][2]Vertex, len(g.Level.Edges))
+	side[2][Head] = Right
+	r = Ranks(g, side)
+	assert.Equal(t, []Rank{{At: 0, Of: 2}, {At: 1, Of: 2}}, []Rank{r[0][Head], r[1][Head]}, "a->d attached at a's side: no slot, nothing Past")
+	lo, held := r[0][Head].Offset(out), r[1][Head].Offset(out)
+	margin := 80.0 / 3 // the span less the growth, over three parts
+	assert.InDelta(t, out.Lo+margin, lo, 1e-9)
+	assert.InDelta(t, out.Lo+2*margin, held, 1e-9)
+	assert.InDelta(t, margin+10, out.Hi-held, 1e-9, "the growth blank at the high end, right of the held end's port")
+	assert.Greater(t, out.Hi-held, 30.0, "more than the room it keeps across")
+}
+
+// TestRanks_ALabelledFansGapsShiftThePortsPastThem pins S8 (Shape ports)
+// in the text profile: on a face whose node grew for a labelled fan's
+// gaps (lgraph.Node.Gaps), each port moves right by the growth of the gaps
+// right of every port left of it (lgraph.Edge.Gap), plus half of what the
+// node grew by beyond the face's own gaps, rounded down to a whole cell,
+// and spreads over the span less that growth: a's out-face grew 5 cells,
+// 3 right of a->b's port and 2 right of a->c's, so its three ports keep
+// the spread of a 9-cell face, 2 cells apart, plus 0, 3 and 5; b's
+// in-face, whose node grew 5 cells for no gap of its own, centers its lone
+// port on the node (2 cells right of the 9-cell face's middle cell,
+// rounded down). The control: no growth shifts nothing.
+func TestRanks_ALabelledFansGapsShiftThePortsPastThem(t *testing.T) {
+	g := graph(t, "a->b", "a->c", "a->d")
+	g.Level.Nodes[0].W, g.Level.Nodes[0].Gaps = 14, 5
+	g.Level.Edges[0].Gap[Head], g.Level.Edges[1].Gap[Head] = 3, 2
+	r := Ranks(g, nil)
+	assert.Equal(t, []float64{0, 3, 5}, []float64{r[0][Head].Shift, r[1][Head].Shift, r[2][Head].Shift})
+	_, out := FacesOf(g.Level.Nodes[0], model.Down, true)
+	var at []float64
+	for e := range 3 {
+		at = append(at, r[e][Head].Offset(out))
+	}
+	plain, _ := Faces(model.ShapeRect, 9, 3, model.Down, true)
+	want := []float64{-7 + 4.5 + plain.At(0, 3), -7 + 4.5 + plain.At(1, 3) + 3, -7 + 4.5 + plain.At(2, 3) + 5}
+	assert.InDeltaSlice(t, want, at, 1e-9, "the 9-cell spread, then the gaps")
+
+	g.Level.Nodes[1].W, g.Level.Nodes[1].Gaps = 14, 5
+	r = Ranks(g, nil)
+	assert.Equal(t, 2.0, r[0][Tail].Shift, "a face with no gap of its own centers on its node")
+
+	g.Level.Nodes[0].Gaps, g.Level.Nodes[1].Gaps = 0, 0
+	r = Ranks(g, nil)
+	assert.Equal(t, 0.0, r[0][Head].Shift+r[1][Head].Shift+r[2][Head].Shift+r[0][Tail].Shift, "control: no growth")
 }

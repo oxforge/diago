@@ -15,14 +15,31 @@ type Node struct {
 	Terminal bool // where an edge that crosses the level's container meets its border (S9)
 	W, H     float64
 	Room     [2]float64 // in the text profile, the cells W grew by at its low and high end for a corner end (S8, Room), which its ports do not spread over
+	Held     [2]float64 // per face, its out-face (ports.Head) and its in-face (ports.Tail): what its usable span grew by for a label's room, the gap right of one end's port (S8, Label room), which its ports do not spread over
+	Gaps     float64    // in the text profile, the cells W grew by for the gaps a labelled fan keeps between its ports (S8, Shape ports), which its ports do not spread over
 }
 
 // Edge is one edge of a level. From and To index Level.Nodes.
 type Edge struct {
-	ID       string
-	From, To int
-	Anchor   [2]Anchor // at the From end and the To end
-	Room     LoopRoom  // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
+	ID        string
+	From, To  int
+	Anchor    [2]Anchor  // at the From end and the To end
+	Room      LoopRoom   // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
+	Hold      LabelRoom  // the room kept for a label S10 found none for beside its straight wire (S8, Label room), or in the text profile Along for a labelled fan's label (S8, Shape ports); zero for every other edge
+	TextLabel [2]float64 // in the text profile, its label's extents in the engine's frame, across the flow and along it, which a labelled fan keeps room for (S8, Shape ports); zero for an unlabelled edge, a self-loop and on screen
+	Gap       [2]float64 // in the text profile, the cells the gap right of its port grows by on the face of its upstream (ports.Head) and downstream (ports.Tail) chain end, for a labelled fan (S8, Shape ports)
+}
+
+// LabelRoom is the room S8 keeps for an edge's label, or a cardinality,
+// that S10 found no clear spot for beside its straight wire between two
+// nodes (S8, Label room), or in the text profile for a labelled fan's
+// label (S8, Shape ports, Along alone): Along, the least height of the
+// channel its hop crosses; Across, at its From end and at its To end, the
+// least gap between the end's port and the next port right of it on its
+// face.
+type LabelRoom struct {
+	Along  float64
+	Across [2]float64
 }
 
 // LoopRoom is the room S8 keeps for a self-loop's label beside its leg, or
@@ -82,6 +99,21 @@ func (lv *Level) End(e, which int, reversed []bool) Anchor {
 		return lv.Edges[e].Anchor[upstream]
 	}
 	return lv.Edges[e].Anchor[1-upstream]
+}
+
+// HoldAt returns the room across the flow edge e keeps at chain end which
+// (ports.Head = 0 for the upstream end, ports.Tail = 1 for the downstream
+// one), given the reversals (S2): its LabelRoom.Across at that end (S8,
+// Label room).
+func (lv *Level) HoldAt(e, which int, reversed []bool) float64 {
+	upstream := 0
+	if reversed != nil && reversed[e] {
+		upstream = 1
+	}
+	if which == 0 {
+		return lv.Edges[e].Hold.Across[upstream]
+	}
+	return lv.Edges[e].Hold.Across[1-upstream]
 }
 
 // Oriented returns edge e's endpoints as the layering sees them, upstream

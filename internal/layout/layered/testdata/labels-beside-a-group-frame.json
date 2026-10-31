@@ -1,0 +1,21 @@
+{
+  "type": "flow",
+  "title": "Order\npipeline",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "client", "label": "Web Client", "shape": "rounded"},
+    {"id": "api", "label": "API\nGateway"},
+    {"id": "orders", "label": "Order Service"},
+    {"id": "queue", "label": "Event Queue", "shape": "parallelogram"},
+    {"id": "db", "label": "Orders DB", "shape": "cylinder"}
+  ],
+  "edges": [
+    {"from": "client", "to": "api", "label": "HTTPS"},
+    {"from": "api", "to": "orders", "label": "place\norder"},
+    {"from": "orders", "to": "db", "label": "write\norder row"},
+    {"from": "orders", "to": "queue", "label": "publish\nOrderPlaced"}
+  ],
+  "groups": [
+    {"id": "services", "label": "Order\nservices", "contains": ["api", "orders"]}
+  ]
+}

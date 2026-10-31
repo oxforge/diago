@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/cells"
+	"github.com/oxforge/diago/internal/layout/layered"
+	"github.com/oxforge/diago/internal/layout/layered/size"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
@@ -1151,4 +1155,100 @@ func TestRenderDiff_ExportsCarryTheStatuses(t *testing.T) {
 	out, err = RenderDiff(ctx, example(t, "sequence-checkout-v1.json"), example(t, "sequence-checkout-v2.json"), DiffOptions{Format: "excalidraw"})
 	require.NoError(t, err)
 	assert.Regexp(t, `"id": "a:ledger",[^}]*"strokeColor": "`+th.Diff.Added+`"`, string(out), "Ledger, added")
+}
+
+// TestRender_ATitleDrawsWhereTheLayoutPutsIt pins every renderer to the
+// title spot the layout chose (C13, S9, S10): one wire into the left one
+// of two nodes under DOWN, its group's title too long for either slot
+// beside the wire, so on screen the box grows on its right (S9, Title
+// room) and the title takes the right slot, clear of the wire. SVG,
+// draw.io and Excalidraw draw it LabelOffset from the group's left side,
+// its first line centered TitleMid (16 px) below its top side. The text art, laid
+// out in its own profile, where a shorter title fits the right slot
+// beside the wire, writes it on the frame's top row from the column
+// LabelOffset reaches.
+func TestRender_ATitleDrawsWhereTheLayoutPutsIt(t *testing.T) {
+	const title = "Backend services and the long-running background workers"
+	specOf := func(title string) []byte {
+		return []byte(`{"type":"flow","direction":"DOWN",
+			"nodes":[{"id":"client","label":"Client"},{"id":"api","label":"API"},{"id":"worker","label":"Background worker pool"}],
+			"edges":[{"from":"client","to":"api"}],
+			"groups":[{"id":"backend","label":"` + title + `","contains":["api","worker"]}]}`)
+	}
+	spec := specOf(title)
+	ctx := context.Background()
+	pg, err := LayoutGraphForFormat(ctx, spec, schema.ParseFlow, "svg", nil)
+	require.NoError(t, err)
+	gr := pg.Groups[0]
+	require.False(t, gr.LabelBlocked, "the title is clear of the wire")
+	sc := layered.ScreenConfig(size.Font{}, size.Font{}, size.Font{}, size.Font{})
+	x, y := gr.X+gr.LabelOffset, gr.Y+sc.TitleMid
+	require.InDelta(t, gr.Width-sc.TitleInset-gr.LabelWidth, gr.LabelOffset, 1e-6, "the right slot, TitleInset from the right side")
+	num := `(-?[0-9.]+)`
+	near := func(t *testing.T, want float64, got string, what string) {
+		t.Helper()
+		v, err := strconv.ParseFloat(got, 64)
+		require.NoError(t, err)
+		assert.InDelta(t, want, v, 0.01, what)
+	}
+
+	t.Run("svg", func(t *testing.T) {
+		out, err := RenderWithOptions(ctx, spec, Options{Format: "svg"})
+		require.NoError(t, err)
+		m := regexp.MustCompile(`<text x="` + num + `" y="` + num + `"[^>]*>` + title + `</text>`).FindStringSubmatch(string(out))
+		require.NotNil(t, m, "the title's text element")
+		near(t, x, m[1], "x")
+		near(t, y, m[2], "y: its middle TitleMid below the top side")
+	})
+	t.Run("drawio", func(t *testing.T) {
+		out, err := RenderWithOptions(ctx, spec, Options{Format: "drawio"})
+		require.NoError(t, err)
+		m := regexp.MustCompile(`value="` + title + `"[^>]*>\s*<mxGeometry x="` + num + `" y="` + num + `" width="` + num + `" height="` + num + `"`).FindStringSubmatch(string(out))
+		require.NotNil(t, m, "the title's cell")
+		near(t, x, m[1], "x")
+		h, err := strconv.ParseFloat(m[4], 64)
+		require.NoError(t, err)
+		near(t, y-h/2, m[2], "y: its middle TitleMid below the top side")
+	})
+	t.Run("excalidraw", func(t *testing.T) {
+		out, err := RenderWithOptions(ctx, spec, Options{Format: "excalidraw"})
+		require.NoError(t, err)
+		var doc struct {
+			Elements []struct {
+				Type   string  `json:"type"`
+				Text   string  `json:"text"`
+				X      float64 `json:"x"`
+				Y      float64 `json:"y"`
+				Height float64 `json:"height"`
+			} `json:"elements"`
+		}
+		require.NoError(t, json.Unmarshal(out, &doc))
+		found := false
+		for _, e := range doc.Elements {
+			if e.Type == "text" && e.Text == title {
+				found = true
+				assert.InDelta(t, x, e.X, 0.01, "x")
+				assert.InDelta(t, y, e.Y+e.Height/2, 0.01, "y: its middle TitleMid below the top side")
+			}
+		}
+		assert.True(t, found, "the title's text element")
+	})
+	t.Run("text", func(t *testing.T) {
+		const title = "Backend services and workers"
+		spec := specOf(title)
+		tg, err := LayoutGraphForFormat(ctx, spec, schema.ParseFlow, "text", nil)
+		require.NoError(t, err)
+		tgr := tg.Groups[0]
+		require.False(t, tgr.LabelBlocked, "the title is clear of the wire")
+		inset := layered.TextConfig(model.Down).TitleInset * model.TextCellW
+		require.InDelta(t, tgr.Width-inset-tgr.LabelWidth, tgr.LabelOffset, 1e-6, "the right slot, TitleInset from the right side")
+		res, _, _, err := renderFlowText(ctx, spec, nil)
+		require.NoError(t, err)
+		lines := strings.Split(res.Art, "\n")
+		row, col := int(tgr.Y/model.TextCellH)-res.TopRow, int((tgr.X+tgr.LabelOffset)/model.TextCellW)
+		require.Less(t, row, len(lines))
+		got := []rune(lines[row])
+		require.GreaterOrEqual(t, len(got), col+len([]rune(title)), "the frame's top row reaches the title")
+		assert.Equal(t, title, string(got[col:col+len([]rune(title))]), "the title on the frame's top row, from LabelOffset")
+	})
 }

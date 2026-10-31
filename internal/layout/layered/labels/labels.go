@@ -2,9 +2,9 @@
 // engine's top-to-bottom frame, clear of every node box, every adornment
 // envelope, the labels placed before them and the other edges' wires, at
 // least the label gap from their own wire and nearer to it than to any
-// other edge's, within a slack. In the text profile a
-// label's box is the whole cells the text renderer draws it in, clear of
-// every cell drawn there.
+// other edge's, within a slack, and off the group frames when a spot of
+// their ring is. In the text profile a label's box is the whole cells the
+// text renderer draws it in, clear of every cell drawn there.
 package labels
 
 import (
@@ -54,6 +54,9 @@ type Edge struct {
 	// for none: in the text profile its label and cardinalities stay
 	// inside that group's frame (S10).
 	Home *Rect
+	// First places its label before the labels of the edges without it:
+	// the layout keeps room for it (S8, Label room).
+	First bool
 }
 
 // Placed is where one edge's label and cardinalities went: nil when the
@@ -82,6 +85,7 @@ type placer struct {
 	placed []Rect
 	along  []Rect // the cells of the group frames' sides that run along a label's row, in the text profile
 	cross  []Rect // the cells of the group frames' sides that cross a label's row, in the text profile
+	sides  []Rect // the group frames' sides on screen, each a box with a zero extent
 	segs   []Rect // every edge's segments, edge by edge in route order, each a box with a zero extent
 	hollow []Rect // per edge: the box a self-loop's route encloses when another loop of its node runs inside it, which its label and cardinalities keep out of; zero for every other edge
 	first  []int  // per edge, its first segment in segs, and one more entry: the end
@@ -114,7 +118,8 @@ type scoring struct {
 
 // Place places every cardinality, then every edge label, in edge order
 // (S10). nodes are the node boxes, pinned marks diamonds and circles,
-// groups are the group boxes, whose frames the text renderer draws.
+// groups are the group boxes, whose frames a label crosses only where no
+// spot of its ring is clear of them.
 func Place(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Options) []Placed {
 	return placeWith(ctx, nodes, pinned, groups, edges, o, scoring{})
 }
@@ -149,13 +154,15 @@ func placeWith(ctx context.Context, nodes []Rect, pinned []bool, groups []Rect, 
 			}
 		}
 	}
-	for i, e := range edges {
-		if len(e.Points) < 2 || e.Label.W <= 0 || copied[i] {
-			continue
-		}
-		rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(i, e), func(e Edge) Size { return e.Label })
-		for k, r := range rects {
-			out[k].Label, out[k].LabelUnresolved = r, unresolved
+	for _, first := range []bool{true, false} {
+		for i, e := range edges {
+			if len(e.Points) < 2 || e.Label.W <= 0 || copied[i] || e.First != first {
+				continue
+			}
+			rects, unresolved := p.pick(ctx, i, "label", p.labelSpots(i, e), func(e Edge) Size { return e.Label })
+			for k, r := range rects {
+				out[k].Label, out[k].LabelUnresolved = r, unresolved
+			}
 		}
 	}
 	return out
@@ -190,6 +197,10 @@ func newPlacer(nodes []Rect, pinned []bool, groups []Rect, edges []Edge, o Optio
 	p.hollows()
 	if o.Text {
 		p.drawCells(groups)
+	} else {
+		for _, g := range groups {
+			p.sides = append(p.sides, Rect{g.X, g.Y, g.W, 0}, Rect{g.X, g.Y + g.H, g.W, 0}, Rect{g.X, g.Y, 0, g.H}, Rect{g.X + g.W, g.Y, 0, g.H})
+		}
 	}
 	p.index(!sc.oneCell)
 	return p
@@ -252,15 +263,14 @@ func (p *placer) envelope(e Edge) (Rect, bool) {
 }
 
 // pick takes the spot of edge e's what, its label or a cardinality, from
-// the ladder spots (climb): the first spot clear of everything, or else,
-// in the text profile, the first of its ring clear but for the frame
-// sides it covers, or else the one with the least overlap, marked
-// unresolved; when no spot is clear, outright or but for a border, and a
-// home group (S10) holds one of the boxes, the ladder runs again without
-// the home groups. It registers the spot: for edge e and, at its spot
-// moved as their first route points are, for every copy of e (S12) with
-// a route and a box, each at its own size (boxAt). It returns each edge's
-// box by edge index.
+// the ladder spots (climb): the first spot clear of everything, or else
+// the first of its ring clear but for the group frames it covers, or else
+// the one with the least overlap, marked unresolved; when no spot is
+// clear, outright or but for a border, and a home group (S10) holds one
+// of the boxes, the ladder runs again without the home groups. It
+// registers the spot: for edge e and, at its spot moved as their first
+// route points are, for every copy of e (S12) with a route and a box,
+// each at its own size (boxAt). It returns each edge's box by edge index.
 func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[spot], size func(Edge) Size) (map[int]*Rect, bool) {
 	all := []int{e}
 	for _, k := range p.edges[e].Copies {
@@ -300,12 +310,12 @@ func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[sp
 }
 
 // climb draws the spots from the ladder in order and stops at the first
-// clear one (pick): it returns that spot, its cost 0; or else, in the
-// text profile, the first spot of its ring clear but for the frame sides
-// it covers (border), onBorder, once the ring holds none clear outright;
-// or else the spot with the least overlap, the first of them, and that
-// overlap. A spot's overlap counts every box all places at it, e's and
-// its copies' (spotCost).
+// clear one (pick): it returns that spot, its cost 0; or else the first
+// spot of its ring clear but for the group frames it covers (border),
+// onBorder, once the ring holds none clear outright; or else the spot
+// with the least overlap, the first of them, and that overlap. A spot's
+// overlap counts every box all places at it, e's and its copies'
+// (spotCost).
 func (p *placer) climb(spots iter.Seq[spot], e int, all []int, size func(Edge) Size) (best spot, onBorder *spot, bestCost float64) {
 	bestCost = math.Inf(1)
 	ring := 0

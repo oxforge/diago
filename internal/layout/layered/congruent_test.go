@@ -61,7 +61,7 @@ func twoDCs(t *testing.T) model.Graph {
 // cfg, top to bottom.
 func nestingOf(t *testing.T, ctx context.Context, g model.Graph, cfg Config) *nesting {
 	t.Helper()
-	n, err := arrangeNested(ctx, g, size.Measure(ctx, g, cfg.Size), cfg, model.Down, nil)
+	n, err := arrangeNested(ctx, g, size.Measure(ctx, g, cfg.Size), cfg, model.Down, nil, nil)
 	require.NoError(t, err)
 	return n
 }
@@ -350,17 +350,54 @@ func TestLayout_MembersAreTranslatedCopies(t *testing.T) {
 	}
 }
 
+// TestLayout_CopiedBoxesMakeRoomForTheWidestTitle pins S9 for congruent
+// groups (S12): b's title, wider than its content, widens both boxes
+// alike, and where the wires crossing their bands leave it no free spot
+// both grow alike again (Title room), by the least that frees it: b's
+// title one label gap from its nearest crossing, each box's right side
+// GroupPadX past its content, the content at the same offset in each and
+// neither title blocked. Under DOWN the wires from the load balancer
+// cross the bands; under UP, where they enter the boxes' other side, an
+// archive below both databases takes wires out through them.
 func TestLayout_CopiedBoxesMakeRoomForTheWidestTitle(t *testing.T) {
-	g := twoDCs(t)
-	g.Groups[1].Label = "A title much wider than its data center's content"
-	pg := lay(t, g, screen(), model.Down)
-	require.Len(t, pg.AppliedCongruences, 1)
-	a, b := group(t, pg, "a"), group(t, pg, "b")
-	w, _ := size.Title(g.Groups[1].Label, screen().Size)
-	assert.InDelta(t, 2*screen().TitleInset+w, b.Width, 1e-6, "b widens for its title")
-	assert.InDelta(t, b.Width, a.Width, 1e-6, "and a with it")
-	d := translation(t, pg, "a_in", "b_in")
-	assert.InDelta(t, b.X-a.X, d.X, 0.01, "the content sits alike in both")
+	for _, dir := range []model.Direction{model.Down, model.Up} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := twoDCs(t)
+			if dir == model.Up {
+				g.Nodes = append(g.Nodes, model.Node{ID: "arch", Label: "Archive"})
+				g.Edges = append(g.Edges, model.Edge{ID: "a_db->arch#0", From: "a_db", To: "arch"}, model.Edge{ID: "b_db->arch#0", From: "b_db", To: "arch"})
+			}
+			g.Groups[1].Label = "A title much wider than its data center's content"
+			g.Direction = dir
+			ctx, log := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, g, screen(), nil)
+			require.NoError(t, err)
+			assert.Empty(t, contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}))
+			require.Len(t, pg.AppliedCongruences, 1)
+			a, b := group(t, pg, "a"), group(t, pg, "b")
+			w, _ := size.Title(g.Groups[1].Label, screen().Size)
+			assert.Greater(t, b.Width, 2*screen().TitleInset+w+1e-6, "b grows past its title's width")
+			assert.InDelta(t, b.Width, a.Width, 1e-6, "and a with it")
+			assert.False(t, a.LabelBlocked || b.LabelBlocked, "both titles clear of the wires through their bands (S9, Title room)")
+			assert.InDelta(t, screen().LabelGap, titleClearance(pg, b), 1e-6, "b's title a label gap from its nearest crossing")
+			right := math.Inf(-1)
+			for _, id := range []string{"b_in", "b_app", "b_db"} {
+				n := positioned(t, pg, id)
+				right = max(right, n.X+n.Width/2)
+			}
+			assert.InDelta(t, b.X+b.Width, right+screen().GroupPadX, 1e-6, "b's right side GroupPadX past its content")
+			grow := map[string]float64{}
+			for _, r := range layoutdbgtest.Records(t, log) {
+				if r["decision"] == "title_room" {
+					grow[r["group"].(string)] = r["grow"].(float64)
+				}
+			}
+			require.Len(t, grow, 2, "both boxes grow")
+			assert.InDelta(t, grow["a"], grow["b"], 1e-6, "alike")
+			d := translation(t, pg, "a_in", "b_in")
+			assert.InDelta(t, b.X-a.X, d.X, 0.01, "the content sits alike in both")
+		})
+	}
 }
 
 // TestLayout_TheTranslationIsReported pins S12's Out: a member's

@@ -68,6 +68,14 @@ func TestLevel_EndFollowsTheReversal(t *testing.T) {
 	assert.Equal(t, lgraph.Anchor{On: true, At: 12}, lv.End(0, 0, []bool{true}), "reversed, the To end is the head")
 }
 
+func TestLevel_HoldAtFollowsTheReversal(t *testing.T) {
+	lv := lgraphtest.Level(t, "a->g")
+	lv.Edges[0].Hold.Across = [2]float64{0, 30}
+	assert.InDelta(t, 30, lv.HoldAt(0, 1, nil), 1e-9, "the To end is the tail")
+	assert.InDelta(t, 0, lv.HoldAt(0, 0, nil), 1e-9)
+	assert.InDelta(t, 30, lv.HoldAt(0, 0, []bool{true}), 1e-9, "reversed, the To end is the head")
+}
+
 // TestCrossings_CountsAnchoredEnds pins S6: two hops that leave one group
 // cross when their anchors on its face oppose their order below.
 func TestCrossings_CountsAnchoredEnds(t *testing.T) {

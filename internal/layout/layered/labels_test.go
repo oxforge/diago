@@ -4,10 +4,12 @@ import (
 	"context"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/oxforge/diago/internal/font"
 	"github.com/oxforge/diago/internal/layout/contract"
+	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
@@ -211,12 +213,13 @@ func clientServer(dir model.Direction) model.Graph {
 
 func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
 	// flow-client-server under RIGHT and LEFT, proxy->auth labelled
-	// "/oauth/*", a little longer than the example's "/auth/*", so that no
-	// spot beside its own wire is clear: 24 from its own wire and 18.6 from
-	// proxy->assets', it would read as that edge's. A label resolved sits
-	// where no other wire lies nearer than its own, beyond the slack, or
-	// falls back, marked unresolved (S10); only proxy->auth's falls back,
-	// so the check covers every other label
+	// "/oauth/*", a little longer than the example's "/auth/*", so that on
+	// the first layout no spot beside its own wire is clear: 24 from its
+	// own wire and 18.6 from proxy->assets', it would read as that edge's,
+	// and it falls back (S10). Its wire is straight between proxy and
+	// auth, shorter than it, so S8 keeps room for it and lays the graph
+	// out again (Label room), where it resolves. Every label sits where no
+	// other wire lies nearer than its own, beyond the slack
 	for _, dir := range []model.Direction{model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
 			g := clientServer(dir)
@@ -226,18 +229,14 @@ func TestLayout_ClientServerSidewaysLabelsNameTheirOwnWires(t *testing.T) {
 				}
 			}
 			cfg := screen()
-			pg := lay(t, g, cfg, dir)
-			var unresolved []string
+			pg, kept := layKept(t, g, cfg, dir)
+			assert.Equal(t, []bool{true}, kept, "the run laid out again for proxy->auth's room wins")
 			for i, e := range pg.Edges {
 				require.NotNil(t, e.LabelPos, e.ID)
-				if e.LabelUnresolved {
-					unresolved = append(unresolved, e.ID)
-					continue
-				}
+				assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
 				b := [4]float64{e.LabelPos.X - e.LabelWidth/2, e.LabelPos.Y - e.LabelHeight/2, e.LabelPos.X + e.LabelWidth/2, e.LabelPos.Y + e.LabelHeight/2}
-				assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack, "%s: another wire lies nearer", e.ID)
+				assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack+1e-6, "%s: another wire lies nearer", e.ID)
 			}
-			assert.Equal(t, []string{"proxy->auth#0"}, unresolved, "the labels that fall back")
 		})
 	}
 }
@@ -255,7 +254,10 @@ func layText(t *testing.T, g model.Graph) *model.PositionedGraph {
 }
 
 func TestLayout_ClientServerTextQueryResultWiresMirror(t *testing.T) {
-	// server and auth sit either side of db, and under RIGHT and LEFT
+	// server and auth sit either side of db, every wire unlabelled, so
+	// that each face spreads for its ends alone (a labelled fan keeps room
+	// for its labels and its wires then run straight, S8 Shape ports), and
+	// under RIGHT and LEFT
 	// their wires into db jog exactly the in-lane gap apart in text. They
 	// share one lane, so both turn at one flow coordinate and mirror each
 	// other about db's center across the flow (S8 Lanes), rather than
@@ -266,7 +268,7 @@ func TestLayout_ClientServerTextQueryResultWiresMirror(t *testing.T) {
 	// auth's lone ports each take the cell right of their middle line
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		t.Run(dir.String(), func(t *testing.T) {
-			pg := layText(t, clientServer(dir))
+			pg := layText(t, unlabelled(clientServer(dir)))
 			s, a := edge(t, pg, "server->db#0").Points, edge(t, pg, "auth->db#0").Points
 			require.Len(t, s, 4)
 			require.Len(t, a, 4)
@@ -289,6 +291,15 @@ func TestLayout_ClientServerTextQueryResultWiresMirror(t *testing.T) {
 	}
 }
 
+// unlabelled is g with every edge label cleared.
+func unlabelled(g model.Graph) model.Graph {
+	g.Edges = slices.Clone(g.Edges)
+	for i := range g.Edges {
+		g.Edges[i].Label = ""
+	}
+	return g
+}
+
 func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 	// fleet, depot and chargeable relate to truck under RIGHT
 	// (the class-relations example, pared down).
@@ -297,9 +308,11 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 	// truck, a wire or fleet's cardinality, placed first, so depot's
 	// "0..*" follows its route around the turn, clear, within four rings
 	// of it (S10), rather than falling back to its least overlap. Every
-	// cardinality resolved lies nearer its own wire than another's, beyond
-	// the slack; fleet's "1..*", between chargeable's wire and depot's 16
-	// px either side of its own, finds no such spot and falls back
+	// cardinality lies nearer its own wire than another's, beyond the
+	// slack. On the first layout fleet's "1..*", between chargeable's wire
+	// and depot's 16 px either side of its own, finds no such spot and
+	// falls back; its wire is straight, so S8 spreads truck's in-face for
+	// it and lays the graph out again (Label room), where it resolves
 	record := func(id, label string, attrs ...string) model.Node {
 		m := &model.Members{}
 		for _, a := range attrs {
@@ -316,21 +329,18 @@ func TestLayout_ASidewaysCardinalityInACrowdFollowsItsRoute(t *testing.T) {
 		},
 	}
 	cfg := screen()
-	pg := lay(t, g, cfg, model.Right)
+	pg, kept := layKept(t, g, cfg, model.Right)
+	assert.Equal(t, []bool{true}, kept, "the run laid out again for fleet's 1..*'s room wins")
 	for i, e := range pg.Edges {
 		for _, c := range []*model.EndLabel{e.FromCard, e.ToCard} {
 			if c == nil {
 				continue
 			}
 			require.NotNil(t, c.Pos, "%s %s", e.ID, c.Text)
-			if e.ID == "fleet->truck#0" && c == e.ToCard {
-				assert.True(t, c.Unresolved, "%s %s: no spot of its own", e.ID, c.Text)
-				continue
-			}
 			assert.False(t, c.Unresolved, "%s %s: unresolved", e.ID, c.Text)
 			b := [4]float64{c.Pos.X - c.Width/2, c.Pos.Y - c.Height/2, c.Pos.X + c.Width/2, c.Pos.Y + c.Height/2}
 			assert.LessOrEqual(t, gapTo(b, e.Points), 4*cfg.CardStep, "%s %s: beside its own wire", e.ID, c.Text)
-			assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack, "%s %s: another wire lies nearer", e.ID, c.Text)
+			assert.LessOrEqual(t, nearerOther(pg, i, b), cfg.OwnSlack+1e-6, "%s %s: another wire lies nearer", e.ID, c.Text)
 		}
 	}
 }
@@ -467,4 +477,117 @@ func TestLayout_AMultiLineLabelSidewaysReadsHorizontally(t *testing.T) {
 			assert.Equal(t, [2]float64{5 * cellW, 2 * cellH}, [2]float64{e.LabelWidth, e.LabelHeight}, "five columns across, two rows down")
 		})
 	}
+}
+
+// acrossFrames lists the groups whose frame e's label box crosses: the
+// box overlaps the group's box without lying inside it.
+func acrossFrames(e model.PositionedEdge, groups []model.PositionedGroup) []string {
+	if e.LabelPos == nil {
+		return nil
+	}
+	x0, y0 := e.LabelPos.X-e.LabelWidth/2, e.LabelPos.Y-e.LabelHeight/2
+	x1, y1 := x0+e.LabelWidth, y0+e.LabelHeight
+	var out []string
+	for _, g := range groups {
+		overlaps := min(x1, g.X+g.Width)-max(x0, g.X) > noise && min(y1, g.Y+g.Height)-max(y0, g.Y) > noise
+		inside := x0 >= g.X-noise && x1 <= g.X+g.Width+noise && y0 >= g.Y-noise && y1 <= g.Y+g.Height+noise
+		if overlaps && !inside {
+			out = append(out, g.ID)
+		}
+	}
+	return out
+}
+
+// borderLabels is the set of edges whose label took a spot clear but for
+// the group frames it covers (label_on_border, S10) in the run whose
+// layout Layout returned: the second run's records (run: label_room)
+// where label_room_kept says it won, else the first run's.
+func borderLabels(t *testing.T, records []map[string]any) map[string]bool {
+	t.Helper()
+	run := ""
+	for _, r := range records {
+		if r["decision"] == "label_room_kept" && r["kept"] == true {
+			run = "label_room"
+		}
+	}
+	out := map[string]bool{}
+	for _, r := range records {
+		got, _ := r["run"].(string)
+		if r["decision"] == "label_on_border" && r["what"] == "label" && got == run {
+			out[r["edge"].(string)] = true
+		}
+	}
+	return out
+}
+
+// TestLayout_AScreenLabelKeepsOffFramesWhenItCan: on screen a spot clear
+// but for a group's frame wins only when no spot of its ring is clear, as
+// in the text profile, and every frame counts, those the label's own wire
+// crosses too (S10). In the example HTTPS's wire enters the Order services
+// frame and the wires labelled "write\norder row" and
+// "publish\nOrderPlaced", two lines each, leave it; beside the middles of
+// their runs all three would cross the frame. Under DOWN and UP their
+// rings hold clear spots, and no label crosses it. Under RIGHT and LEFT a
+// label's length lies along a run between two layers: where every spot
+// of its ring crosses the frame, the first of them wins, recorded as
+// label_on_border in the run whose layout is returned, rather than a spot
+// farther out or the least overlap. So in every direction no label is
+// unresolved, and a label crosses a frame only where label_on_border
+// records it. The controls: the text profile in every direction, which
+// follows the same rule, under DOWN and UP with no label across the
+// frame.
+func TestLayout_AScreenLabelKeepsOffFramesWhenItCan(t *testing.T) {
+	raw, err := os.ReadFile("testdata/labels-beside-a-group-frame.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, text := range []bool{false, true} {
+			name, cfg, lim := dir.String()+"_screen", screen(), contract.ScreenLimits()
+			if text {
+				name, cfg, lim = dir.String()+"_text", TextConfig(dir), contract.TextLimits(dir)
+			}
+			t.Run(name, func(t *testing.T) {
+				g.Direction = dir
+				ctx, log := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, *g, cfg, nil)
+				require.NoError(t, err)
+				for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(*g), Text: text}) {
+					t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+				}
+				onBorder := borderLabels(t, layoutdbgtest.Records(t, log))
+				upright := dir == model.Down || dir == model.Up
+				for _, e := range pg.Edges {
+					require.NotNil(t, e.LabelPos, e.ID)
+					assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
+					across := acrossFrames(e, pg.Groups)
+					if upright {
+						assert.Empty(t, across, "%s crosses a frame", e.ID)
+					}
+					if len(across) > 0 {
+						assert.True(t, onBorder[e.ID], "%s crosses %v though its ring holds a clear spot", e.ID, across)
+					}
+				}
+			})
+		}
+	}
+}
+
+// layKept is lay, also returning what each label_room_kept record says:
+// whether the run laid out again for a label's room won (S8, Label room).
+func layKept(t *testing.T, g model.Graph, cfg Config, dir model.Direction) (*model.PositionedGraph, []bool) {
+	t.Helper()
+	ctx, log := layoutdbgtest.Capture()
+	pg, err := Layout(ctx, g, cfg, nil)
+	require.NoError(t, err)
+	for _, v := range contract.Check(pg, contract.Options{Limits: contract.ScreenLimits(), Direction: dir, EdgeIDs: ids(g)}) {
+		t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+	}
+	var kept []bool
+	for _, r := range layoutdbgtest.Records(t, log) {
+		if r["decision"] == "label_room_kept" {
+			kept = append(kept, r["kept"] == true)
+		}
+	}
+	return pg, kept
 }

@@ -137,8 +137,10 @@ func TestLayout_TextLanesSitOnTheCellGrid(t *testing.T) {
 }
 
 func TestLayout_TextPortsMirrorAboutTheirFace(t *testing.T) {
-	// The flow-loop example pared down, under RIGHT: the loop back from
-	// inc counts on the decision's out-face, so
+	// The flow-loop example pared down, under RIGHT, its exits unlabelled
+	// so that the decision's out-face spreads for its ends alone (a
+	// labelled fan keeps gaps for its labels, S8 Shape ports): the loop back
+	// from inc counts on the decision's out-face, so
 	// the decision is five rows tall, and its two exits leave its right
 	// face. The face's two thirds fall on the lines between rows; each port
 	// takes the row farther from the middle, one above it and one below,
@@ -153,8 +155,8 @@ func TestLayout_TextPortsMirrorAboutTheirFace(t *testing.T) {
 		},
 		Edges: []model.Edge{
 			{ID: "init->check#0", From: "init", To: "check"},
-			{ID: "check->process#0", From: "check", To: "process", Label: "true"},
-			{ID: "check->done#0", From: "check", To: "done", Label: "false"},
+			{ID: "check->process#0", From: "check", To: "process"},
+			{ID: "check->done#0", From: "check", To: "done"},
 			{ID: "process->inc#0", From: "process", To: "inc"},
 			{ID: "inc->check#0", From: "inc", To: "check"},
 		},
@@ -172,6 +174,83 @@ func TestLayout_TextPortsMirrorAboutTheirFace(t *testing.T) {
 	assert.InDelta(t, check.X+check.Width/2, d.X, 1e-6, "done's exit on the right face")
 	assert.InDelta(t, check.Y, (p.Y+d.Y)/2, 1e-6, "the exits mirror about the center row")
 	assert.InDelta(t, 2*cellH, math.Abs(p.Y-d.Y), 1e-6, "one row above the middle and one below")
+}
+
+// TestLayout_LabelledTextExitsMirrorAboutTheirFace pins S8 (Shape ports)
+// on TestLayout_TextPortsMirrorAboutTheirFace's decision with its exits
+// labelled "yes" and "no": a labelled fan keeps a gap of its label's
+// pitch right of each labelled port, and its node grows by those gaps,
+// handed out so that the face stays centered (Rank.Shift). So the ends
+// on the decision's out-face, its two exits and, under RIGHT and LEFT,
+// where the face grew, the loop back from inc, still mirror about its
+// center, each a label's pitch at least from the next. The control: the
+// same decision unlabelled, whose exits mirror as before.
+func TestLayout_LabelledTextExitsMirrorAboutTheirFace(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, labelled := range []bool{true, false} {
+			g := model.Graph{Direction: dir,
+				Nodes: []model.Node{
+					{ID: "init", Label: "i = 0", Shape: model.ShapeRect},
+					{ID: "check", Label: "i < array.length?", Shape: model.ShapeDiamond},
+					{ID: "process", Label: "Process array[i]", Shape: model.ShapeRect},
+					{ID: "done", Label: "End", Shape: model.ShapeRounded}, {ID: "inc", Label: "i++", Shape: model.ShapeRect},
+				},
+				Edges: []model.Edge{
+					{ID: "init->check#0", From: "init", To: "check"},
+					{ID: "check->process#0", From: "check", To: "process"},
+					{ID: "check->done#0", From: "check", To: "done"},
+					{ID: "process->inc#0", From: "process", To: "inc"},
+					{ID: "inc->check#0", From: "inc", To: "check"},
+				},
+			}
+			if labelled {
+				g.Edges[1].Label, g.Edges[2].Label = "yes", "no"
+			}
+			t.Run(fmt.Sprintf("%s_labelled_%v", dir, labelled), func(t *testing.T) {
+				pg := layText(t, g)
+				check := positioned(t, pg, "check")
+				sideways := dir == model.Right || dir == model.Left
+				// along is an end's offset along the face from check's
+				// center; on reports whether a point lies on the out-face
+				along := func(p model.Point) float64 {
+					if sideways {
+						return p.Y - check.Y
+					}
+					return p.X - check.X
+				}
+				face := edge(t, pg, "check->process#0").Points[0]
+				on := func(p model.Point) bool {
+					if sideways {
+						return math.Abs(p.X-face.X) < 1e-6 && math.Abs(p.Y-check.Y) < check.Height/2
+					}
+					return math.Abs(p.Y-face.Y) < 1e-6 && math.Abs(p.X-check.X) < check.Width/2
+				}
+				var ends []float64
+				for _, e := range pg.Edges {
+					for _, p := range []model.Point{e.Points[0], e.Points[len(e.Points)-1]} {
+						if on(p) {
+							ends = append(ends, along(p))
+						}
+					}
+				}
+				slices.Sort(ends)
+				require.GreaterOrEqual(t, len(ends), 2, "both exits on the out-face: %v", ends)
+				for i := range ends {
+					assert.InDelta(t, -ends[len(ends)-1-i], ends[i], 1e-6, "mirrored about the center: %v", ends)
+				}
+				if !labelled {
+					return
+				}
+				cell, pitch := cellW, 2+3.0 // "no", the narrower label: its width plus three columns
+				if sideways {
+					cell, pitch = cellH, 1+2.0 // one row, plus two
+				}
+				for i := 0; i+1 < len(ends); i++ {
+					assert.GreaterOrEqual(t, ends[i+1]-ends[i], pitch*cell-1e-6, "a label's pitch apart: %v", ends)
+				}
+			})
+		}
+	}
 }
 
 // seed388 is the random-graph probe's graph of seed 388 (TestProbe_Contract):

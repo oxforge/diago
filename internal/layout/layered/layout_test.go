@@ -32,15 +32,6 @@ func lay(t *testing.T, g model.Graph, cfg Config, dir model.Direction) *model.Po
 	return pg
 }
 
-// ids lists g's edge ids, in edge order.
-func ids(g model.Graph) []string {
-	out := make([]string, len(g.Edges))
-	for i, e := range g.Edges {
-		out[i] = e.ID
-	}
-	return out
-}
-
 func edge(t *testing.T, pg *model.PositionedGraph, id string) model.PositionedEdge {
 	t.Helper()
 	for _, e := range pg.Edges {

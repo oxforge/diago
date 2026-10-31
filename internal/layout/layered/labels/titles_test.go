@@ -80,6 +80,19 @@ func TestTitle_ABlockedTitleStaysLeftAndIsRecorded(t *testing.T) {
 	assert.Equal(t, 8.0, x, "free spans of 16, 28, 28, 28 and 36 px hold no 40 px title")
 	assert.Contains(t, buf.String(), `"decision":"group_title_blocked"`)
 	assert.Contains(t, buf.String(), `"group":"g"`)
+	assert.Contains(t, buf.String(), `"free":[[8,24],[36,64],[76,104],[116,144],[156,192]]`, "the band's free spans")
+}
+
+// TestFit_IsTitleWithoutTheRecord pins Fit, which S9's title room asks
+// before and after it grows a box: the spot Title takes and whether it is
+// free, without a context to record in.
+func TestFit_IsTitleWithoutTheRecord(t *testing.T) {
+	for _, b := range []Band{wires(53), wires(30, 170), wires(30, 70, 110, 150), {ID: "g", Width: 50, Title: 40}} {
+		wantX, blocked := Title(context.Background(), b, titleScreen)
+		x, ok := Fit(b, titleScreen)
+		assert.Equal(t, wantX, x, "%v", b.Blocked)
+		assert.Equal(t, !blocked, ok, "%v", b.Blocked)
+	}
 }
 
 // TestTitle_ABandNarrowerThanTheTitleStaysLeftAndIsRecorded pins S10's

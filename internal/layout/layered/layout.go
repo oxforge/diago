@@ -12,6 +12,8 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/layout/layered/route"
 	"github.com/oxforge/diago/internal/layout/layered/size"
+	"github.com/oxforge/diago/internal/layout/metrics"
+	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -29,8 +31,12 @@ const noise = 1e-6
 // (nested, S9) and the flat edges routed on it (composed, S9), the group
 // titles and the labels (S10), the frame (S11) and, in the text profile,
 // the adapter that scales cells to 8 x 16 px. Crossings are found last,
-// on the final geometry. A non-nil previous is a previous layout's
-// carrier to anchor on (S13); the result carries its own (C18).
+// on the final geometry. On screen, where S10 found no room for a label
+// beside its straight wire, it lays g out once more keeping room for it
+// (S8, Label room), when g has at most roomRunMax nodes and edges, and
+// returns the run that wins (roomRun). A non-nil
+// previous is a previous layout's carrier to anchor on (S13); the result
+// carries its own (C18).
 func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.LayoutHints) (*model.PositionedGraph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
@@ -40,12 +46,24 @@ func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.Layo
 		return nil, err
 	}
 	sizes := size.Measure(ctx, g, cfg.Size)
-	pg, err := composed(ctx, g, sizes, cfg, dir, previous)
+	pg, err := composed(ctx, g, sizes, cfg, dir, previous, nil)
 	if err != nil {
 		return nil, err
 	}
 	placeTitles(ctx, dir, cfg, pg)
-	placeLabels(ctx, dir, g, cfg, pg)
+	placeLabels(ctx, dir, g, cfg, pg, nil)
+	held := hemmed(ctx, g, cfg, dir, pg)
+	finish(ctx, g, cfg, dir, pg)
+	if held != nil {
+		pg = roomRun(ctx, g, sizes, cfg, dir, previous, held, pg)
+	}
+	return pg, nil
+}
+
+// finish turns pg, laid out with its labels placed in the engine's frame,
+// into the output (S11): the frame, in the text profile the adapter, the
+// crossings on the final geometry (S8), the title and the legend.
+func finish(ctx context.Context, g model.Graph, cfg Config, dir model.Direction, pg *model.PositionedGraph) {
 	frame.Apply(ctx, pg, dir, cfg.MarginX, cfg.MarginY, cfg.Text)
 	if cfg.Text {
 		scale(pg, dir, cellW, cellH)
@@ -59,7 +77,61 @@ func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.Layo
 	}
 	pg.Title = g.Title
 	pg.Legend = legend(g)
-	return pg, nil
+}
+
+// roomRunMax is the most nodes and edges together a graph may have for
+// S8's label room to lay it out a second time (S0 step 7): the second run
+// costs about what the first did, and under this bound the first takes a
+// few milliseconds. A count, never a time, so every machine lays a graph
+// out alike (C1).
+const roomRunMax = 40
+
+// roomRun lays g out once more keeping held, the room S10 found none for
+// on first, the finished first run (S8, Label room), its records marked
+// run: label_room, and returns the run that wins: the second when it has
+// fewer label defects and no more contract violations and crossings
+// (wins), else, or when the second run fails, as on a deadline inside it,
+// the first. A graph of more than roomRunMax nodes and edges keeps its
+// first run without a second.
+func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, previous *model.LayoutHints, held holds, first *model.PositionedGraph) *model.PositionedGraph {
+	if n := len(g.Nodes) + len(g.Edges); n > roomRunMax {
+		layoutdbg.Decision(ctx, "label_room_kept",
+			"phase", "labels", "module", "diago", "spec_ref", "S8",
+			"edges", len(held), "kept", false, "size", n, "max", roomRunMax)
+		return first
+	}
+	again := layoutdbg.With(ctx, "run", "label_room")
+	second, err := composed(again, g, sizes, cfg, dir, previous, held)
+	if err != nil {
+		layoutdbg.Decision(ctx, "label_room_kept",
+			"phase", "labels", "module", "diago", "spec_ref", "S8",
+			"edges", len(held), "kept", false, "error", err.Error())
+		return first
+	}
+	placeTitles(again, dir, cfg, second)
+	placeLabels(again, dir, g, cfg, second, held)
+	finish(again, g, cfg, dir, second)
+	o := metrics.ScreenOptions(dir, ids(g))
+	a, b := metrics.Measure(first, o), metrics.Measure(second, o)
+	kept := wins(a, b)
+	layoutdbg.Decision(ctx, "label_room_kept",
+		"phase", "labels", "module", "diago", "spec_ref", "S8",
+		"edges", len(held), "labels", a.Labels, "labels_after", b.Labels,
+		"violations", a.Violations, "violations_after", b.Violations,
+		"crossings", a.Crossings, "crossings_after", b.Crossings, "kept", kept)
+	if kept {
+		return second
+	}
+	return first
+}
+
+// ids lists g's edge ids, in edge order.
+func ids(g model.Graph) []string {
+	out := make([]string, len(g.Edges))
+	for i, e := range g.Edges {
+		out[i] = e.ID
+	}
+	return out
 }
 
 // ForText returns g with AUTO resolved (S11) and the text Config for the
@@ -140,7 +212,7 @@ func placeTitles(ctx context.Context, dir model.Direction, cfg Config, pg *model
 // LEFT so that it reads horizontally once the frame turns it; in the text
 // profile each box is the cells the text renderer draws it in, clear of
 // the cells it draws the nodes, the group frames and the wires in.
-func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Config, pg *model.PositionedGraph) {
+func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Config, pg *model.PositionedGraph, held holds) {
 	measure := func(text string) labels.Size {
 		if text == "" {
 			return labels.Size{}
@@ -174,6 +246,7 @@ func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Co
 			From: measure(e.FromCard), To: measure(e.ToCard),
 			Adorned: e.Relation.Adorned(), Source: index[e.From], Loop: e.From == e.To,
 		}
+		edges[i].First = held[e.ID].Along > 0
 	}
 	for lead, copies := range copyClasses(len(g.Edges), pg.AppliedCongruences) {
 		edges[lead].Copies = copies

@@ -16,9 +16,10 @@ import (
 // engine's frame with every edge of g, in g's order, its carrier listing
 // the flat edges that fell back (C18, ranked). An anchored layout (prev
 // not nil) starts with the flat edges prev lists there already ranked
-// (S13), so that it falls back wherever its previous layout did. A graph
-// without flat edges is nested's layout itself.
-func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints) (*model.PositionedGraph, error) {
+// (S13), so that it falls back wherever its previous layout did. A
+// non-nil held keeps room for the labels of the edges it names (S8, Label
+// room). A graph without flat edges is nested's layout itself.
+func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds) (*model.PositionedGraph, error) {
 	ranked := make([]bool, len(g.Edges))
 	flats := false
 	for i, e := range g.Edges {
@@ -27,9 +28,9 @@ func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config,
 	}
 	keepRanked(ctx, g, prev, ranked)
 	if !flats {
-		return nested(ctx, g, sizes, cfg, dir, prev)
+		return nested(ctx, g, sizes, cfg, dir, prev, held)
 	}
-	pg, err := settle(ctx, g, sizes, cfg, dir, prev, ranked)
+	pg, err := settle(ctx, g, sizes, cfg, dir, prev, held, ranked)
 	if err != nil {
 		return nil, err
 	}
@@ -43,10 +44,10 @@ func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config,
 // ranked, records it, and lays out again, until every flat edge is routed
 // or ranked: at most one redo per flat edge. Every flat edge it ranked, or
 // that ranked held already, is marked FlatRanked.
-func settle(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, ranked []bool) (*model.PositionedGraph, error) {
+func settle(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds, ranked []bool) (*model.PositionedGraph, error) {
 	o := flatOptions(cfg, dir)
 	for {
-		pg, err := nestedRanked(ctx, g, sizes, cfg, dir, prev, ranked)
+		pg, err := nestedRanked(ctx, g, sizes, cfg, dir, prev, held, ranked)
 		if err != nil {
 			return nil, err
 		}
@@ -79,7 +80,7 @@ func settle(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, d
 // positioned graph with every edge of g, in g's order: a ranked edge with
 // its route, any other with none yet. The congruences' edge indices (S12)
 // are g's.
-func nestedRanked(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, ranked []bool) (*model.PositionedGraph, error) {
+func nestedRanked(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds, ranked []bool) (*model.PositionedGraph, error) {
 	rg := g
 	rg.Edges = make([]model.Edge, 0, len(g.Edges))
 	var at []int // per edge of rg: its index in g
@@ -89,7 +90,7 @@ func nestedRanked(ctx context.Context, g model.Graph, sizes []size.Size, cfg Con
 			at = append(at, i)
 		}
 	}
-	pg, err := nested(ctx, rg, sizes, cfg, dir, prev)
+	pg, err := nested(ctx, rg, sizes, cfg, dir, prev, held)
 	if err != nil {
 		return nil, err
 	}

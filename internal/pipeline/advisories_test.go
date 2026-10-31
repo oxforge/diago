@@ -52,16 +52,18 @@ func TestRenderWithOptions_AdvisorySink(t *testing.T) {
 }
 
 func TestRenderWithOptions_TextLabelDropped(t *testing.T) {
-	// four labelled edges from a to b and two back, laid out DOWN, are
-	// known to drop the "four" label in text mode: S10 leaves it
-	// unresolved, and the text renderer finds no room for it on its own
-	// ladder. This end-to-end check rests on a layout that drops a label;
-	// the wiring itself is pinned on hand-built input by
-	// TestCheckAdvisories_DroppedLabels here and
+	// three labelled edges from a to b and a labelled flat edge back,
+	// laid out DOWN, are known to drop the flat edge's "publish" label in
+	// text mode: the flat edge is routed on the composed layout (S9), after
+	// the fan's gaps grew for the labels of the ranked edges alone, so
+	// S10 leaves its label unresolved and the text renderer finds no room
+	// for it on its own ladder. This end-to-end check rests on a layout
+	// that drops a label; the wiring itself is pinned on hand-built input
+	// by TestCheckAdvisories_DroppedLabels here and
 	// TestRender_LabelThatFitsNowhereIsReported in internal/render/text.
 	data := []byte(`{"type":"flow","direction":"DOWN","nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"}],
 		"edges":[{"from":"a","to":"b","label":"one"},{"from":"a","to":"b","label":"two"},{"from":"a","to":"b","label":"three"},
-		{"from":"a","to":"b","label":"four"},{"from":"b","to":"a","label":"five"},{"from":"b","to":"a","label":"six"}]}`)
+		{"from":"b","to":"a","label":"publish","flat":true}]}`)
 	var advs []schema.Advisory
 	var warnings []string
 	_, err := RenderWithOptions(context.Background(), data, Options{Format: "text", Advisories: &advs, Warnings: &warnings})

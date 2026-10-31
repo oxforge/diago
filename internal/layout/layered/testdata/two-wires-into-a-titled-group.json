@@ -1,0 +1,16 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "pod1", "label": "Pod one"},
+    {"id": "pod2", "label": "Pod two"},
+    {"id": "pg", "label": "PostgreSQL", "shape": "cylinder"}
+  ],
+  "edges": [
+    {"from": "pod1", "to": "pg"},
+    {"from": "pod2", "to": "pg"}
+  ],
+  "groups": [
+    {"id": "data", "label": "namespace: data", "contains": ["pg"]}
+  ]
+}

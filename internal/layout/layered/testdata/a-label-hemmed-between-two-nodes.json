@@ -1,0 +1,14 @@
+{
+  "type": "flow",
+  "nodes": [
+    {"id": "svc", "label": "Order Service"},
+    {"id": "db", "label": "Orders DB", "shape": "cylinder"},
+    {"id": "cache", "label": "Cache", "shape": "cylinder"},
+    {"id": "audit", "label": "Audit Log"}
+  ],
+  "edges": [
+    {"from": "svc", "to": "db"},
+    {"from": "svc", "to": "cache", "label": "async refresh"},
+    {"from": "svc", "to": "audit"}
+  ]
+}
