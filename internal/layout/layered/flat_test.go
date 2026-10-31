@@ -351,6 +351,90 @@ func TestLayout_AFollowerTakesTheSideWhereLessStandsInItsWay(t *testing.T) {
 	}
 }
 
+// TestLayout_CongruentGroupsKeepTheirOwnFlatLabelRooms pins S12's
+// detection with S9's room for a flat edge's label (Flat edges, Room for
+// its label) on testdata/congruent-regions-with-flat-labels-of-two-lengths.json,
+// in every direction and both profiles: Region 1 and Region 2, which LB
+// feeds, each hold two groups A and B joined by a labelled flat edge, r
+// in Region 1 and a much longer one in Region 2. The two regions keep
+// different rooms between their groups, so Region 2 does not copy Region
+// 1's level (congruence_degraded, flat_rooms) and keeps its own room:
+// each label lies between its two groups' frames, crossing neither side
+// and lying inside neither, and under DOWN and UP no label takes a spot
+// over a frame (label_on_border). Under RIGHT and LEFT the long label,
+// whose width lies along the flow, still reaches past Region 2's own
+// frame, which no room widens. Copying Region 1's level, Region 2 took
+// its gap for r and laid the long label over both frames. Anchored on its
+// own carrier the layout repeats (C18.1). The control: with labels of one
+// length the regions stay congruent and Region 2 copies Region 1, the room
+// holding in both.
+func TestLayout_CongruentGroupsKeepTheirOwnFlatLabelRooms(t *testing.T) {
+	const file = "congruent-regions-with-flat-labels-of-two-lengths.json"
+	check := func(t *testing.T, g model.Graph, dir model.Direction, text bool) (*model.PositionedGraph, []map[string]any) {
+		t.Helper()
+		pg, recs := layLogged(t, g, dir, text)
+		for _, pair := range [][3]string{{"r1", "a1", "b1"}, {"r2", "a2", "b2"}} {
+			rep := edge(t, pg, pair[0])
+			require.False(t, rep.FlatRanked, "%s text=%v: %s routed flat", dir, text, pair[0])
+			require.Len(t, rep.Points, 2, "%s text=%v: %s one run", dir, text, pair[0])
+			horizontal := math.Abs(rep.Points[0].Y-rep.Points[1].Y) < 1e-6
+			a, b := group(t, pg, pair[1]), group(t, pg, pair[2])
+			assert.GreaterOrEqual(t, clearBetween(a, b, horizontal), labelRoom(rep, horizontal, text)-1e-6, "%s text=%v: %s's gap holds its label and two gaps", dir, text, pair[0])
+			require.NotNil(t, rep.LabelPos, "%s text=%v", dir, text)
+			assert.False(t, rep.LabelUnresolved, "%s text=%v", dir, text)
+			l := labelBox(rep)
+			for _, gr := range []model.PositionedGroup{a, b} {
+				assert.False(t, crossesSide(l, gr, text), "%s text=%v: %s %v over a side of %s", dir, text, pair[0], l, gr.ID)
+				assert.False(t, insideGroup(l, gr), "%s text=%v: %s %v inside %s", dir, text, pair[0], l, gr.ID)
+			}
+		}
+		cfg := screen()
+		if text {
+			cfg = TextConfig(dir)
+		}
+		again, _ := anchored(t, g, cfg, pg.LayoutHints)
+		assert.Equal(t, layoutJSON(t, pg), layoutJSON(t, again), "%s text=%v: anchored on its own carrier", dir, text)
+		return pg, recs
+	}
+	copied := func(recs []map[string]any, container string) string {
+		for _, rec := range recs {
+			if rec["decision"] == "level_copied" && rec["container"] == container {
+				return rec["from"].(string)
+			}
+		}
+		return ""
+	}
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, text := range []bool{false, true} {
+			_, recs := check(t, readFlow(t, file, dir), dir, text)
+			assert.Empty(t, copied(recs, "reg2"), "%s text=%v: Region 2 laid out on its own", dir, text)
+			var why []string
+			for _, rec := range recs {
+				switch rec["decision"] {
+				case "congruence_degraded":
+					why = append(why, fmt.Sprint(rec["representative"], " ", rec["member"], " ", rec["reason"]))
+				case "label_on_border":
+					if dir == model.Down || dir == model.Up {
+						t.Errorf("%s text=%v: %v's label over a frame", dir, text, rec["edge"])
+					}
+				}
+			}
+			assert.Contains(t, why, "reg1 reg2 flat_rooms", "%s text=%v", dir, text)
+		}
+	}
+	t.Run("the control: labels of one length keep the regions congruent", func(t *testing.T) {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				g := readFlow(t, file, dir)
+				g.Edges = slices.Clone(g.Edges)
+				g.Edges[4].Label = g.Edges[5].Label
+				_, recs := check(t, g, dir, text)
+				assert.Equal(t, "reg1", copied(recs, "reg2"), "%s text=%v: Region 2 copies Region 1", dir, text)
+			}
+		}
+	})
+}
+
 // twoSites is twoDCs with a flat edge, a -> b's replication between the
 // two databases, declared among the others, so that every edge index
 // after it differs between the spec and the ranked graph.

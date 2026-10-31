@@ -1,0 +1,27 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "x1", "label": "DB"},
+    {"id": "y1", "label": "DB"},
+    {"id": "x2", "label": "DB"},
+    {"id": "y2", "label": "DB"},
+    {"id": "lb", "label": "LB"}
+  ],
+  "edges": [
+    {"from": "lb", "to": "x1"},
+    {"from": "lb", "to": "y1"},
+    {"from": "lb", "to": "x2"},
+    {"from": "lb", "to": "y2"},
+    {"id": "r1", "from": "x1", "to": "y1", "flat": true, "label": "r"},
+    {"id": "r2", "from": "x2", "to": "y2", "flat": true, "label": "a much longer replication label"}
+  ],
+  "groups": [
+    {"id": "reg1", "label": "Region 1", "contains": ["a1", "b1"]},
+    {"id": "a1", "label": "A", "contains": ["x1"]},
+    {"id": "b1", "label": "B", "contains": ["y1"]},
+    {"id": "reg2", "label": "Region 2", "contains": ["a2", "b2"]},
+    {"id": "a2", "label": "A", "contains": ["x2"]},
+    {"id": "b2", "label": "B", "contains": ["y2"]}
+  ]
+}
