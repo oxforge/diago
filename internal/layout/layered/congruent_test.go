@@ -655,6 +655,13 @@ func TestFanShape(t *testing.T) {
 	pg.Edges[1].Points = []model.Point{{X: 240, Y: 20}, {X: 260, Y: 20}, {X: 260, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
 	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "side exits spreading on one lane")
 
+	// A run across the flow axis less than congruentTol beyond the
+	// source's box is no spread run, as C17.3 finds it: m1's spreads at
+	// 100, on m2's lane.
+	pg.Edges[0].Points = []model.Point{{X: 190, Y: 40}, {X: 190, Y: 40.005}, {X: 180, Y: 40.005}, {X: 180, Y: 100}, {X: 100, Y: 100}, {X: 100, Y: 180}}
+	pg.Edges[1].Points = []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
+	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "a run within congruentTol of the box")
+
 	pg.Edges[0].Points = []model.Point{{X: 190, Y: 40}, {X: 190, Y: 100}, {X: 320, Y: 100}, {X: 320, Y: 150}, {X: 100, Y: 150}, {X: 100, Y: 180}}
 	pg.Edges[1].Points = []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
 	assert.Equal(t, "crossing", fanShape(pg, index, []int{0, 1}), "a fan that crosses itself")

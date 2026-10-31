@@ -99,11 +99,12 @@ func (n *nesting) fans(c int) [][]int {
 }
 
 // fanShape says why a fan, its edges in row order, does not take Rule C's
-// shape (S12, C17.3), or "": the two edges of every rank from both ends
-// of the row spread on one track, and no two of its edges cross. An
-// edge's spread run is its first segment across the flow axis beyond its
-// source's box on the flow axis, in the engine's frame a horizontal one
-// above or below it.
+// shape (S12), or "": the shape contract C17.3 checks, the two edges of
+// every rank from both ends of the row spread on one track, and no two of
+// its edges cross. An edge's spread run is its first segment across the
+// flow axis beyond its source's box on the flow axis, by more than C17's
+// tolerance (congruentTol), as C17.3 finds it: in the engine's frame a
+// horizontal one above or below the box.
 func fanShape(pg *model.PositionedGraph, index map[string]int, fan []int) string {
 	spread := func(e int) (float64, bool) {
 		ed := pg.Edges[e]
@@ -111,7 +112,7 @@ func fanShape(pg *model.PositionedGraph, index map[string]int, fan []int) string
 		for i := 0; i+1 < len(ed.Points); i++ {
 			p, q := ed.Points[i], ed.Points[i+1]
 			if math.Abs(p.Y-q.Y) <= noise && math.Abs(p.X-q.X) > noise &&
-				(p.Y < src.Y-src.Height/2-noise || p.Y > src.Y+src.Height/2+noise) {
+				(p.Y < src.Y-src.Height/2-congruentTol || p.Y > src.Y+src.Height/2+congruentTol) {
 				return p.Y, true
 			}
 		}

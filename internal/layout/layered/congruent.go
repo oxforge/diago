@@ -8,8 +8,9 @@ import (
 	"github.com/oxforge/diago/internal/model"
 )
 
-// congruentTol is how far two sizes may differ and still match (S12): the
-// route tolerance of C17.1.
+// congruentTol is how far two sizes may differ and still match (S12), and
+// how far beyond its source's box a fan's spread run lies at least
+// (fanShape): C17's tolerance for routes, slots and spread runs.
 const congruentTol = 0.01
 
 // congruence is one set of congruent sibling groups (S12): the node that
