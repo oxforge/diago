@@ -894,28 +894,32 @@ func TestNesting_AFanThatIsNotOneFanGetsNoLanes(t *testing.T) {
 // level. Each of these fans keeps its fan-out unreported, with
 // source_outside: lb in a group inside a group of its own, a level too
 // deep; lb in a group of its own beside a region that holds the members,
-// outside their parent; and two balancers, each in a group of its own,
-// whose groups are themselves a set fed by t, the representative e1 and
-// its member e2.
+// outside their parent; two balancers, each in a group of its own, whose
+// groups are themselves a set fed by t, the representative e1 and its
+// member e2; and the proxy of a region that copies another (regions),
+// whose group is a copy, where the proxy of the region it copies, the
+// control, has its fan-out reported.
 func TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource(t *testing.T) {
 	cases := []struct {
 		name, source string
 		g            func(t *testing.T) model.Graph
+		reported     string // a source whose fan-out is reported, the control; "" for none
 	}{
 		{"a source a level deeper", "lb", func(t *testing.T) model.Graph {
 			g := twoDCs(t)
 			return grouped(g, append(g.Groups,
 				model.Group{ID: "inner", Contains: []string{"lb"}},
 				model.Group{ID: "edge", Children: []string{"inner"}})...)
-		}},
+		}, ""},
 		{"a source outside the members' parent", "lb", func(t *testing.T) model.Graph {
 			g := twoDCs(t)
 			return grouped(g, append(g.Groups,
 				model.Group{ID: "edge", Contains: []string{"lb"}},
 				model.Group{ID: "region", Children: []string{"a", "b"}})...)
-		}},
-		{"a source whose group is a set's representative", "lb1", setsOfBalancers},
-		{"a source whose group is a set's member", "lb2", setsOfBalancers},
+		}, ""},
+		{"a source whose group is a set's representative", "lb1", setsOfBalancers, ""},
+		{"a source whose group is a set's member", "lb2", setsOfBalancers, ""},
+		{"a source whose group is a copy", "p2", regions, "p1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -930,13 +934,40 @@ func TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource(t *testing.T) {
 				}
 			}
 			assert.True(t, skipped, "%s's fan-out skipped", tc.source)
+			reported := false
 			for _, ac := range pg.AppliedCongruences {
 				for _, e := range ac.FanOut {
 					assert.NotEqual(t, tc.source, pg.Edges[e].From, "%s's fan-out reported", tc.source)
+					reported = reported || pg.Edges[e].From == tc.reported
 				}
+			}
+			if tc.reported != "" {
+				assert.True(t, reported, "control: %s's fan-out reported", tc.reported)
 			}
 		})
 	}
+}
+
+// regions is lb feeding two congruent regions, o1 and o2 (S12), each a
+// proxy p in a group of its own, pg, beside two groups it feeds, a and b,
+// each an ingress over an app server: o2 copies o1, pg2 included (Rule A),
+// and p1's group stands in for it beside a1 and b1.
+func regions(t *testing.T) model.Graph {
+	t.Helper()
+	specs := []string{"lb->p1", "lb->p2"}
+	labels := map[string]string{}
+	var groups []model.Group
+	for _, r := range []string{"1", "2"} {
+		p, a, b := "p"+r, "a"+r, "b"+r
+		specs = append(specs, p+"->"+a+"_in", a+"_in->"+a+"_app", p+"->"+b+"_in", b+"_in->"+b+"_app")
+		labels[p], labels[a+"_in"], labels[b+"_in"], labels[a+"_app"], labels[b+"_app"] = "Proxy", "Ingress", "Ingress", "App", "App"
+		groups = append(groups,
+			model.Group{ID: "pg" + r, Label: "Edge", Contains: []string{p}},
+			model.Group{ID: a, Label: "A", Contains: []string{a + "_in", a + "_app"}},
+			model.Group{ID: b, Label: "B", Contains: []string{b + "_in", b + "_app"}},
+			model.Group{ID: "o" + r, Label: "Region", Children: []string{"pg" + r, a, b}})
+	}
+	return grouped(graph(t, labels, specs...), groups...)
 }
 
 // setsOfBalancers is t feeding two balancers, lb1 in group e1 and lb2 in
