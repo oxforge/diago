@@ -1,0 +1,3 @@
+{"type":"flow","direction":"DOWN",
+ "nodes":[{"id":"a","label":"Node A"},{"id":"b","label":"Node B"}],
+ "edges":[{"id":"back","from":"b","to":"a","label":"restart"},{"id":"retry","from":"b","to":"a","label":"refresh"},{"id":"forward","from":"a","to":"b","label":"advance"}]}
