@@ -33,7 +33,8 @@ const noise = 1e-6
 // the adapter that scales cells to 8 x 16 px. Crossings are found last,
 // on the final geometry. On screen, where S10 found no room for a label
 // beside its straight wire, it lays g out once more keeping room for it
-// (S8, Label room) and returns the run that wins (roomRun). A non-nil
+// (S8, Label room), when g has at most roomRunMax nodes and edges, and
+// returns the run that wins (roomRun). A non-nil
 // previous is a previous layout's carrier to anchor on (S13); the result
 // carries its own (C18).
 func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.LayoutHints) (*model.PositionedGraph, error) {
@@ -78,13 +79,27 @@ func finish(ctx context.Context, g model.Graph, cfg Config, dir model.Direction,
 	pg.Legend = legend(g)
 }
 
+// roomRunMax is the most nodes and edges together a graph may have for
+// S8's label room to lay it out a second time (S0 step 7): the second run
+// costs about what the first did, and under this bound the first takes a
+// few milliseconds. A count, never a time, so every machine lays a graph
+// out alike (C1).
+const roomRunMax = 40
+
 // roomRun lays g out once more keeping held, the room S10 found none for
 // on first, the finished first run (S8, Label room), its records marked
 // run: label_room, and returns the run that wins: the second when it has
 // fewer label defects and no more contract violations and crossings
 // (wins), else, or when the second run fails, as on a deadline inside it,
-// the first.
+// the first. A graph of more than roomRunMax nodes and edges keeps its
+// first run without a second.
 func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, previous *model.LayoutHints, held holds, first *model.PositionedGraph) *model.PositionedGraph {
+	if n := len(g.Nodes) + len(g.Edges); n > roomRunMax {
+		layoutdbg.Decision(ctx, "label_room_kept",
+			"phase", "labels", "module", "diago", "spec_ref", "S8",
+			"edges", len(held), "kept", false, "size", n, "max", roomRunMax)
+		return first
+	}
 	again := layoutdbg.With(ctx, "run", "label_room")
 	second, err := composed(again, g, sizes, cfg, dir, previous, held)
 	if err != nil {

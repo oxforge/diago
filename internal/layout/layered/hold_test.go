@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -485,4 +486,58 @@ func TestLayout_AFailedSecondRunKeepsTheFirst(t *testing.T) {
 	require.Len(t, kept, 1)
 	assert.Equal(t, false, kept[0]["kept"])
 	assert.Contains(t, kept[0]["error"], "context canceled")
+}
+
+// TestLayout_OnlyAGraphUpToTheBoundRunsAgainForRoom pins S8's bound on the
+// second run (Label room, S0 step 7): the hemmed example under RIGHT and
+// LEFT, padded with unlinked nodes to 40 nodes and edges together, runs
+// again and keeps the room, its label resolved; one node more, 41, and it
+// keeps its first run: the label stays unresolved, no record of a second
+// run appears, and label_room_kept names the graph's size and the bound.
+// The bound is a count, so the choice is the same on every machine (C1).
+func TestLayout_OnlyAGraphUpToTheBoundRunsAgainForRoom(t *testing.T) {
+	const bound = 40
+	c := hemmedCases[0]
+	for _, dir := range []model.Direction{model.Right, model.Left} {
+		for _, size := range []int{bound, bound + 1} {
+			t.Run(dir.String()+"_"+strconv.Itoa(size), func(t *testing.T) {
+				g := hemmedGraph(t, c.path, c.parse, c.edge, "", dir)
+				for i := 0; len(g.Nodes)+len(g.Edges) < size; i++ {
+					id := "pad" + strconv.Itoa(i)
+					g.Nodes = append(g.Nodes, model.Node{ID: id, Label: id})
+				}
+				ctx, log := layoutdbgtest.Capture()
+				pg, err := Layout(ctx, g, screen(), nil)
+				require.NoError(t, err)
+				var kept []map[string]any
+				second := 0
+				for _, r := range layoutdbgtest.Records(t, log) {
+					if r["decision"] == "label_room_kept" {
+						kept = append(kept, r)
+					}
+					if r["run"] == "label_room" {
+						second++
+					}
+				}
+				require.Len(t, kept, 1)
+				var label model.PositionedEdge
+				for _, e := range pg.Edges {
+					if e.ID == c.edge {
+						label = e
+					}
+				}
+				if size <= bound {
+					assert.Equal(t, true, kept[0]["kept"], "the second run wins")
+					assert.Positive(t, second, "a second run")
+					assert.False(t, label.LabelUnresolved, "%s: resolved", c.edge)
+					return
+				}
+				assert.Equal(t, false, kept[0]["kept"], "the first run stands")
+				assert.Equal(t, float64(size), kept[0]["size"])
+				assert.Equal(t, float64(bound), kept[0]["max"])
+				assert.Zero(t, second, "no second run")
+				assert.True(t, label.LabelUnresolved, "%s: the first run's label", c.edge)
+			})
+		}
+	}
 }
