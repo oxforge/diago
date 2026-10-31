@@ -399,7 +399,10 @@ func TestRender_AnUnresolvedLabelStaysBesideItsOwnWire(t *testing.T) {
 // box, the seed of its ladder, finds the same. In
 // testdata/three-labels-between-two-nodes.json forward's "advance" falls
 // back under every direction: under DOWN and UP back's wire lies a column
-// nearer, and under RIGHT and LEFT none. In
+// nearer; under RIGHT and LEFT, where every spot of its own wire covers a
+// node or another label, it takes the least overlap below the nodes, two
+// blank rows from its own wire and one from retry's, 2 nearer, a row
+// counting twice a column. In
 // testdata/five-labels-among-three-nodes.json e2's "publish" falls back
 // under DOWN and UP 2 nearer e3's wire than its own: under DOWN e3's wire
 // lies a blank column from it and its own three; under UP e3's a blank
@@ -413,8 +416,8 @@ func TestRender_ReadsTheNearestWireAsTheLabelsStageDoes(t *testing.T) {
 	}{
 		{"three-labels-between-two-nodes.json", "forward", model.Down, 1},
 		{"three-labels-between-two-nodes.json", "forward", model.Up, 1},
-		{"three-labels-between-two-nodes.json", "forward", model.Right, 0},
-		{"three-labels-between-two-nodes.json", "forward", model.Left, 0},
+		{"three-labels-between-two-nodes.json", "forward", model.Right, 2},
+		{"three-labels-between-two-nodes.json", "forward", model.Left, 2},
 		{"five-labels-among-three-nodes.json", "e2", model.Down, 2},
 		{"five-labels-among-three-nodes.json", "e2", model.Up, 2},
 	} {

@@ -275,9 +275,11 @@ func (p *placer) envelope(e Edge) (Rect, bool) {
 // the ladder spots (climb): the first spot clear of everything, or else
 // the first of its ring clear but for the group frames it covers, or else
 // the fallback, marked unresolved: the one with the least overlap of
-// those that read as their edges' own, or, with none, of all; when no
-// spot is clear, outright or but for a border, and a home group (S10)
-// holds one of the boxes, the ladder runs again without the home groups.
+// those that read as their edges' own and cover nothing but wires and
+// frames, or, with none, of all; when no spot is clear, outright or but
+// for a border, and a home group (S10) holds one of the boxes, the ladder
+// runs again without the home groups, and label_unresolved says so
+// (homeless).
 // It registers the spot: for edge e and, at its spot moved as their first
 // route points are, for every copy of e (S12) with a route and a box,
 // each at its own size (boxAt). It returns each edge's box by edge index.
@@ -291,7 +293,8 @@ func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[sp
 	best, onBorder, bestCost, own := p.climb(spots, e, all, size)
 	// a home group binds while some spot inside it is clear, outright or
 	// but for a border: else the ladder runs again without it (S10)
-	if bestCost > 0 && onBorder == nil && slices.ContainsFunc(all, func(k int) bool { return p.edges[k].Home != nil }) {
+	homeless := bestCost > 0 && onBorder == nil && slices.ContainsFunc(all, func(k int) bool { return p.edges[k].Home != nil })
+	if homeless {
 		p.homeless = true
 		best, onBorder, bestCost, own = p.climb(spots, e, all, size)
 		p.homeless = false
@@ -314,6 +317,9 @@ func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[sp
 		if len(all) > 1 {
 			attrs = append(attrs, "copies", len(all)-1)
 		}
+		if homeless {
+			attrs = append(attrs, "homeless", true)
+		}
 		layoutdbg.Decision(ctx, "label_unresolved", attrs...)
 	}
 	return out, bestCost > 0
@@ -324,9 +330,10 @@ func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[sp
 // spot of its ring clear but for the group frames it covers (border),
 // onBorder, once the ring holds none clear outright; or else the
 // fallback, by ownership first (S10): the spot with the least overlap of
-// those every box all places at reads as its own edge's (ownAt), own, or,
-// with none, the spot with the least overlap of all, the first of the
-// least either way, and that overlap. A spot's overlap counts every box
+// those every box all places at reads as its own edge's (ownAt) and
+// covers nothing but wires and frames (bare), own, or, with none, the
+// spot with the least overlap of all, the first of the least either way,
+// and that overlap. A spot's overlap counts every box
 // all places at it, e's and its copies' (spotCost). Once a spot reads as
 // its own, only those that do can win, so a spot's cost is bounded by the
 // least of theirs; before, by the least of all, and a spot past that bound
@@ -349,7 +356,7 @@ func (p *placer) climb(spots iter.Seq[spot], e int, all []int, size func(Edge) S
 			// only a spot that reads as its own can win now, whose
 			// overlap holds no misreading
 			c := p.spotCost(s, e, all, size, ownCost, false)
-			if c >= ownCost || !p.ownAt(s, e, all, size) {
+			if c >= ownCost || !p.bare(s, e, all, size) || !p.ownAt(s, e, all, size) {
 				continue
 			}
 			if c > 0 {
@@ -361,7 +368,7 @@ func (p *placer) climb(spots iter.Seq[spot], e int, all []int, size func(Edge) S
 			if whole {
 				best, bestCost = s, c
 			}
-			if p.ownAt(s, e, all, size) {
+			if p.bare(s, e, all, size) && p.ownAt(s, e, all, size) {
 				if !whole {
 					c = p.spotCost(s, e, all, size, math.Inf(1), false)
 				}

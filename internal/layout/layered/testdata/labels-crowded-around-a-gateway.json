@@ -1,0 +1,20 @@
+{
+  "type": "flow",
+  "direction": "DOWN",
+  "nodes": [
+    {"id": "a", "label": "Gateway"},
+    {"id": "b", "label": "Orders"},
+    {"id": "c", "label": "Billing"},
+    {"id": "d", "label": "Ledger"}
+  ],
+  "edges": [
+    {"from": "a", "to": "b", "label": "create order"},
+    {"from": "a", "to": "b", "label": "cancel\norder"},
+    {"from": "a", "to": "c", "label": "charge card"},
+    {"from": "b", "to": "c", "label": "invoice"},
+    {"from": "c", "to": "d", "label": "post entry"},
+    {"from": "b", "to": "d", "label": "audit trail"},
+    {"from": "d", "to": "a", "label": "reconcile"},
+    {"from": "a", "to": "d", "label": "read"}
+  ]
+}

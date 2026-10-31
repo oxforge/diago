@@ -509,40 +509,54 @@ func TestLayout_DeterministicCycleRelease(t *testing.T) {
 }
 
 // TestLayout_DeterministicOwnFallback is C1 for S10's fallback by
-// ownership, where no spot of a ladder is clear: three parallel labelled
-// edges and two more under DOWN, one of whose labels takes the first of
-// the least overlap among the spots it reads as its own and another,
-// with none, the first of the least overlap of all; and a labelled K5 in
-// text under UP, whose two fallbacks take spots of their own wires. Each
-// is laid out 50 times.
+// ownership, where no spot of a ladder is clear: on screen under DOWN,
+// testdata/labels-crowded-around-a-gateway.json, one of whose labels takes
+// the first of the least overlap among the spots it reads as its own over
+// wires alone and another, with none, the first of the least overlap of
+// all; in text under DOWN, three nodes with a labelled self-loop (the
+// labelled probe's seed 141 with its groups dropped), whose loop's label takes a
+// spot of its own wire; and in text under DOWN three groups nested in
+// each other (the labelled probe's seed 363), where one label finds no
+// clear spot inside its home group and the ladder runs again without it
+// (homeless) to a spot of its own wire. Each is laid out 50 times.
 func TestLayout_DeterministicOwnFallback(t *testing.T) {
+	loop := graph(t, nil, "n0:rounded", "n1:parallelogram", "n2:cylinder", "n2->n2", "n1->n0", "n2->n1", "n2->n0", "n1->n2")
+	nested := grouped(graph(t, nil, "n0:diamond", "n1:parallelogram", "n2:hexagon", "n3", "n2->n1", "n1->n3", "n1->n2", "n3->n0", "n2->n3"),
+		model.Group{ID: "g0", Label: "G0", Contains: []string{"n0"}, Children: []string{"g1"}},
+		model.Group{ID: "g1", Label: "G1", Contains: []string{"n1"}, Children: []string{"g2"}},
+		model.Group{ID: "g2", Label: "G2", Contains: []string{"n2"}})
+	labelled := func(g model.Graph, labels ...string) model.Graph {
+		for i, l := range labels {
+			g.Edges[i].Label = l
+		}
+		return g
+	}
 	for _, tc := range []struct {
-		name  string
-		specs []string
-		dir   model.Direction
-		text  bool
-		owns  []bool // the own values the fixture's label_unresolved records must hold
+		name     string
+		g        model.Graph
+		text     bool
+		owns     []bool // the own values the fixture's label_unresolved records must hold
+		homeless bool   // and whether one of them must run the ladder again without its home group
 	}{
-		{"labels in one spot", []string{"a->b", "a->b", "a->b", "b->c", "a->c"}, model.Down, false, []bool{true, false}},
-		{"a K5 in text", []string{"a->b", "a->c", "a->d", "a->e", "b->c", "b->d", "b->e", "c->d", "c->e", "d->e"}, model.Up, true, []bool{true}},
+		{"labels crowded around a gateway", hemmedGraph(t, "testdata/labels-crowded-around-a-gateway.json", schema.ParseFlow, "", "", model.Down), false, []bool{true, false}, false},
+		{"a self-loop in text", labelled(loop, "retry later", "write", "ack", "publish", "result sync state"), true, []bool{true}, false},
+		{"nested groups in text", labelled(nested, "write", "ack", "read HTTPS write", "HTTPS sync state", "subscribe"), true, []bool{true}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := graph(t, nil, tc.specs...)
-			g.Direction = tc.dir
-			for i := range g.Edges {
-				g.Edges[i].Label = "label"
-			}
+			g := tc.g
+			g.Direction = model.Down
 			cfg := screen()
 			if tc.text {
-				cfg = TextConfig(tc.dir)
+				cfg = TextConfig(model.Down)
 			}
 			ctx, buf := layoutdbgtest.Capture()
 			_, err := Layout(ctx, g, cfg, nil)
 			require.NoError(t, err)
+			records := layoutdbgtest.Records(t, buf)
 			for _, own := range tc.owns {
-				require.True(t, slices.ContainsFunc(layoutdbgtest.Records(t, buf), func(r map[string]any) bool {
-					return r["decision"] == "label_unresolved" && r["own"] == own
-				}), "the fixture must fall back with own %v", own)
+				require.True(t, slices.ContainsFunc(records, func(r map[string]any) bool {
+					return r["decision"] == "label_unresolved" && r["own"] == own && (r["homeless"] == true) == tc.homeless
+				}), "the fixture must fall back with own %v, homeless %v", own, tc.homeless)
 			}
 			first := runLayout(t, g, cfg)
 			for range 49 {

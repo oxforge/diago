@@ -41,6 +41,45 @@ func (p *placer) ownAt(s spot, e int, all []int, size func(Edge) Size) bool {
 	return true
 }
 
+// bare reports whether the boxes of the edges all placed at spot s
+// (boxAt) cover nothing drawn but wires and frames (S10): none shares area
+// with a node box, a group's title box among them, an adornment envelope,
+// the box a loop encloses with a loop nested inside it (hollows), a
+// placed label or another of the boxes. A label over a node, a title or
+// another label reads as part of it. In the text profile what lies in a
+// box's blanks (slack) does not count: the text renderer draws a label
+// left unresolved only where its cells and blanks are empty, so its spot
+// is where the renderer's ladder starts.
+func (p *placer) bare(s spot, e int, all []int, size func(Edge) Size) bool {
+	for j, k := range all {
+		b := p.boxAt(s, e, k, size)
+		for _, i := range p.nodeGrid.nearBox(b) {
+			if area(b, p.nodes[i]) > noise {
+				return false
+			}
+		}
+		for _, i := range p.placedGrid.nearBox(b) {
+			if area(b, p.placed[i]) > noise {
+				return false
+			}
+		}
+		for _, v := range p.envs {
+			if area(b, v) > noise {
+				return false
+			}
+		}
+		if area(b, p.hollow[k]) > noise {
+			return false
+		}
+		for _, l := range all[j+1:] {
+			if area(b, p.boxAt(s, e, l, size)) > noise {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // cost is how much spot s of edge e overlaps, its lines as wide as lines
 // in the text profile (Size): the area it shares with node
 // boxes, envelopes, the box a self-loop encloses with a loop nested inside
