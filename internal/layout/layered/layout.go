@@ -221,7 +221,7 @@ func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Co
 		if sideways(dir) {
 			w, h = h, w
 		}
-		return labels.Size{W: w, H: h}
+		return labels.Size{W: w, H: h, Lines: size.LabelLines(text, cfg.Size)}
 	}
 	nodes := make([]labels.Rect, len(pg.Nodes), len(pg.Nodes)+len(pg.Groups))
 	pinned := make([]bool, len(pg.Nodes), len(pg.Nodes)+len(pg.Groups))

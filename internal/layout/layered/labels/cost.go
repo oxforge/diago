@@ -18,7 +18,7 @@ func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound 
 	}
 	c := 0.0
 	for j, k := range all {
-		c += p.cost(p.boxAt(s, e, k, size), k, c, bound)
+		c += p.cost(p.boxAt(s, e, k, size), size(p.edges[k]).Lines, k, c, bound)
 		for _, l := range all[j+1:] {
 			c += area(p.slack(p.boxAt(s, e, k, size)), p.boxAt(s, e, l, size))
 		}
@@ -26,7 +26,8 @@ func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound 
 	return c
 }
 
-// cost is how much spot s of edge e overlaps: the area it shares with node
+// cost is how much spot s of edge e overlaps, its lines as wide as lines
+// in the text profile (Size): the area it shares with node
 // boxes, envelopes, the box a self-loop encloses with a loop nested inside
 // it (hollows), placed labels and its own wire grown by the gap, plus
 // the length of other edges' wires inside it, plus how much nearer than
@@ -36,7 +37,7 @@ func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound 
 // cannot win: cost returns what it has summed, and the rest is skipped. It
 // visits only the boxes near s (grid), and adds the terms in the order of
 // the full scan, which leaves every sum as that scan gives it.
-func (p *placer) cost(s Rect, e int, base, bound float64) float64 {
+func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64) float64 {
 	c := 0.0
 	for _, i := range p.nodeGrid.nearBox(s) {
 		c += area(s, p.nodes[i])
@@ -74,7 +75,7 @@ func (p *placer) cost(s Rect, e int, base, bound float64) float64 {
 			return c
 		}
 	}
-	return c + p.misread(s, e)
+	return c + p.misread(s, lines, e)
 }
 
 // grow is segment g of a label's own wire grown by the label gap, the
@@ -133,12 +134,17 @@ func (p *placer) border(s Rect) float64 {
 // misread is how much nearer than edge e's own wire another edge's wire
 // lies to box s, beyond the slack (S10): zero when a reader takes the box
 // for e's. A box's distance from a wire is the least between the box and
-// a segment of the wire. Only another edge's wire nearer to s than its
-// own, by more than the slack, counts: misread measures only the segments
-// within the own wire's distance of s, and that grown by a negative slack
-// (grid), and skips one farther along an axis than the nearest found,
-// unless the placer is exact (scoring).
-func (p *placer) misread(s Rect, e int) float64 {
+// a segment of the wire; in the text profile, between the cells of the
+// box's lines and those the wire is drawn in (misreadCells). Only another
+// edge's wire nearer to s than its own, by more than the slack, counts:
+// misread measures only the segments within the own wire's distance of
+// s, and that grown by a negative slack (grid), and skips one farther
+// along an axis than the nearest found, unless the placer is exact
+// (scoring).
+func (p *placer) misread(s Rect, lines []float64, e int) float64 {
+	if p.o.Text {
+		return p.misreadCells(s, lines, e)
+	}
 	lo, hi := p.first[e], p.first[e+1]
 	own, other := math.Inf(1), math.Inf(1)
 	for _, g := range p.segs[lo:hi] {

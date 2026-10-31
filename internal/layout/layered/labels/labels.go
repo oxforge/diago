@@ -37,8 +37,14 @@ type Options struct {
 // Rect is a box: its top-left corner and its extents.
 type Rect struct{ X, Y, W, H float64 }
 
-// Size is a label's extents; a zero W means there is none.
-type Size struct{ W, H float64 }
+// Size is a label's extents; a zero W means there is none. In the text
+// profile Lines is each line's display width, top to bottom in the output
+// frame, which S10 measures the nearest wire from (S10 Text cells); nil
+// reads every row of the box as a line as wide as the box.
+type Size struct {
+	W, H  float64
+	Lines []float64
+}
 
 // Edge is one edge's route, from its From node, and what it carries.
 type Edge struct {
@@ -90,6 +96,9 @@ type placer struct {
 	hollow []Rect // per edge: the box a self-loop's route encloses when another loop of its node runs inside it, which its label and cardinalities keep out of; zero for every other edge
 	first  []int  // per edge, its first segment in segs, and one more entry: the end
 	drawn  []Rect // per segment, the cells it is drawn in, in the text profile
+	// lineBuf holds the cells of the lines of the box misread measures,
+	// in the text profile: lineCells's buffer
+	lineBuf []Rect
 	// loops lists, per node, its self-loops with a route, in edge order:
 	// the loops hollows and a loop's mouth look among
 	loops [][]int
@@ -300,7 +309,7 @@ func (p *placer) pick(ctx context.Context, e int, what string, spots iter.Seq[sp
 	}
 	if bestCost > 0 {
 		attrs := []any{"phase", "labels", "module", "diago", "spec_ref", "S10",
-			"edge", p.edges[e].ID, "what", what, "overlap", bestCost, "nearer", p.misread(*out[e], e)}
+			"edge", p.edges[e].ID, "what", what, "overlap", bestCost, "nearer", p.misread(*out[e], size(p.edges[e]).Lines, e)}
 		if len(all) > 1 {
 			attrs = append(attrs, "copies", len(all)-1)
 		}

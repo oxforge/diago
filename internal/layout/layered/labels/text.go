@@ -46,6 +46,88 @@ func (p *placer) drawCells(groups []Rect) {
 	}
 }
 
+// lineCells is the cells the text renderer draws the lines of box s in,
+// in the engine's frame (S10 Text cells): each line's on its own row in
+// the output frame, from the box's top row, as wide as the line's display
+// width (lines) and centered in the box with half the slack, rounded
+// down, on its left; a blank line has none. Without lines, or with none
+// of any width, it is the whole box. The list is the placer's own and
+// holds until the next call.
+func (p *placer) lineCells(s Rect, lines []float64) []Rect {
+	p.lineBuf = p.lineBuf[:0]
+	wide := s.W
+	if p.sideways() {
+		wide = s.H
+	}
+	for i, n := range lines {
+		if n <= 0 {
+			continue
+		}
+		off, row := math.Floor((wide-n)/2), float64(i)
+		switch p.o.Dir {
+		case model.Up: // the frame turns the engine's y over: the top row is its last
+			p.lineBuf = append(p.lineBuf, Rect{s.X + off, s.Y + s.H - 1 - row, n, 1})
+		case model.Right: // a row is the engine's x, a column its y
+			p.lineBuf = append(p.lineBuf, Rect{s.X + row, s.Y + off, 1, n})
+		case model.Left: // and the output's left is the engine's greatest y
+			p.lineBuf = append(p.lineBuf, Rect{s.X + row, s.Y + s.H - off - n, 1, n})
+		default:
+			p.lineBuf = append(p.lineBuf, Rect{s.X + off, s.Y + row, n, 1})
+		}
+	}
+	if len(p.lineBuf) == 0 {
+		p.lineBuf = append(p.lineBuf, s)
+	}
+	return p.lineBuf
+}
+
+// cellGap is how far apart the cells a and b lie in the text profile
+// (S10 Text cells): hypot(dc, 2·dr), dc and dr the blank columns and rows
+// between them in the output frame, 0 where they touch or overlap, since
+// a row is twice as tall as a column is wide.
+func (p *placer) cellGap(a, b Rect) float64 {
+	dx := max(a.X-(b.X+b.W), b.X-(a.X+a.W), 0)
+	dy := max(a.Y-(b.Y+b.H), b.Y-(a.Y+a.H), 0)
+	if p.sideways() {
+		dx, dy = dy, dx
+	}
+	return math.Hypot(dx, 2*dy)
+}
+
+// misreadCells is misread in the text profile, on the cells the art draws
+// (S10 Text cells): a wire's distance from box s is the least cellGap
+// between the cells of the box's lines (lineCells) and those a segment of
+// the wire is drawn in. It measures only the segments whose cells lie
+// within the own wire's distance of the box along each axis, and that
+// grown by a negative slack (grid): a gap is at least its blank columns
+// and twice its blank rows, so every segment nearer than the own wire is
+// among them.
+func (p *placer) misreadCells(s Rect, lines []float64, e int) float64 {
+	cells := p.lineCells(s, lines)
+	gap := func(d Rect) float64 {
+		g := math.Inf(1)
+		for _, c := range cells {
+			g = min(g, p.cellGap(c, d))
+		}
+		return g
+	}
+	lo, hi := p.first[e], p.first[e+1]
+	own, other := math.Inf(1), math.Inf(1)
+	for _, d := range p.drawn[lo:hi] {
+		own = min(own, gap(d))
+	}
+	r := own + max(0, -p.o.OwnSlack)
+	for _, i := range p.drawnGrid.touching(s.X-r, s.Y-r, s.X+s.W+r, s.Y+s.H+r) {
+		if i < lo || i >= hi {
+			other = min(other, gap(p.drawn[i]))
+		}
+	}
+	if x := own - other - p.o.OwnSlack; x > noise {
+		return x
+	}
+	return 0
+}
+
 // slack is box s grown by the blank a text label keeps before and after
 // it along its row, Pad (zero on screen).
 func (p *placer) slack(s Rect) Rect {

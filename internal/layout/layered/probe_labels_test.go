@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oxforge/diago/internal/cells"
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/model"
 	textrender "github.com/oxforge/diago/internal/render/text"
@@ -52,10 +53,11 @@ func labelledGraph(g model.Graph, seed int64) model.Graph {
 }
 
 // probeBox is a label's or a cardinality's box in pg: its sides, left,
-// top, right and bottom, its edge's index and whether S10 left it
-// unresolved (C14.4).
+// top, right and bottom, its text, its edge's index and whether S10 left
+// it unresolved (C14.4).
 type probeBox struct {
 	box        [4]float64
+	text       string
 	edge       int
 	unresolved bool
 }
@@ -69,31 +71,65 @@ func probeBoxes(pg *model.PositionedGraph) []probeBox {
 	var out []probeBox
 	for i, e := range pg.Edges {
 		if e.LabelPos != nil && e.LabelWidth > 0 {
-			out = append(out, probeBox{around(*e.LabelPos, e.LabelWidth, e.LabelHeight), i, e.LabelUnresolved})
+			out = append(out, probeBox{around(*e.LabelPos, e.LabelWidth, e.LabelHeight), e.Label, i, e.LabelUnresolved})
 		}
 		for _, c := range []*model.EndLabel{e.FromCard, e.ToCard} {
 			if c != nil && c.Pos != nil && c.Width > 0 {
-				out = append(out, probeBox{around(*c.Pos, c.Width, c.Height), i, c.Unresolved})
+				out = append(out, probeBox{around(*c.Pos, c.Width, c.Height), c.Text, i, c.Unresolved})
 			}
 		}
 	}
 	return out
 }
 
-// probeMisreads counts the label and cardinality boxes of pg, a layout in
-// the text profile when text, that a reader would take for another
+// probeLineCells is the cells the text renderer draws text in, in a box
+// covering the cells box (left, top, right, bottom, in cells): each line's
+// on its row from the box's top row, as wide as its display width and
+// centered with half the slack, rounded down, on its left; a blank line
+// has none (S10 Text cells). Text with no line of any width is read as
+// the whole box.
+func probeLineCells(box [4]float64, text string) [][4]float64 {
+	var out [][4]float64
+	for i, l := range strings.Split(text, "\n") {
+		n := float64(cells.Width(l))
+		if n == 0 {
+			continue
+		}
+		left := box[0] + math.Floor((box[2]-box[0]-n)/2)
+		out = append(out, [4]float64{left, box[1] + float64(i), left + n, box[1] + float64(i) + 1})
+	}
+	if len(out) == 0 {
+		return [][4]float64{box}
+	}
+	return out
+}
+
+// probeMisread is a label or a cardinality box a reader would take for
+// another edge's (probeMisreadBoxes): its own wire's distance from it and
+// the nearest other edge's, which edge that is.
+type probeMisread struct {
+	probeBox
+	own, other float64
+	by         int
+}
+
+// probeMisreadBoxes lists the label and cardinality boxes of pg, a layout
+// in the text profile when text, that a reader would take for another
 // edge's: those another edge's wire lies nearer to than their own wire
-// does, by more than the profile's OwnSlack (S14), the resolved ones apart
-// from those S10 left unresolved (C14.4). On screen it measures in px, a
-// box's distance from a wire the least between the box and a segment of
-// the wire. In text it measures on the cells the art draws: the cells a
-// box covers, and the cells each segment is drawn in, a point on a cell
-// boundary in the cell right of it or below it, as the contract's text
-// cells are (C14.2); their distance is hypot(dc, 2·dr), dc and dr the
-// columns and the rows between them, 0 where they touch or overlap, since
-// a row is twice as tall as a column is wide.
-func probeMisreads(pg *model.PositionedGraph, text bool) (resolved, unresolved int) {
+// does, by more than the profile's OwnSlack (S14), resolved or not
+// (C14.4). On screen it measures in px, a box's distance from a wire the
+// least between the box and a segment of the wire. In text it measures on
+// the cells the art draws (S10 Text cells): the cells each line of the
+// box's text is drawn in (probeLineCells), and the cells each segment is
+// drawn in, a point on a cell boundary in the cell right of it or below
+// it, as the contract's text cells are (C14.2); their distance is
+// hypot(dc, 2·dr), dc and dr the columns and the rows between them, 0
+// where they touch or overlap, since a row is twice as tall as a column
+// is wide, and a box's distance from a wire the least over its lines and
+// the wire's segments.
+func probeMisreadBoxes(pg *model.PositionedGraph, text bool) []probeMisread {
 	slack := screen().OwnSlack
+	parts := func(l probeBox) [][4]float64 { return [][4]float64{l.box} }
 	gap := func(b [4]float64, p, q model.Point) float64 {
 		dx := max(b[0]-max(p.X, q.X), min(p.X, q.X)-b[2], 0)
 		dy := max(b[1]-max(p.Y, q.Y), min(p.Y, q.Y)-b[3], 0)
@@ -104,36 +140,51 @@ func probeMisreads(pg *model.PositionedGraph, text bool) (resolved, unresolved i
 		lim := contract.TextLimits(pg.Direction)
 		w, h := lim.CellW, lim.CellH
 		const tol = 0.01 // the contract's cell tolerance: float error only
-		gap = func(b [4]float64, p, q model.Point) float64 {
-			box := [4]float64{math.Floor((b[0] + tol) / w), math.Floor((b[1] + tol) / h), math.Ceil((b[2] - tol) / w), math.Ceil((b[3] - tol) / h)}
+		parts = func(l probeBox) [][4]float64 {
+			b := l.box
+			return probeLineCells([4]float64{math.Floor((b[0] + tol) / w), math.Floor((b[1] + tol) / h), math.Ceil((b[2] - tol) / w), math.Ceil((b[3] - tol) / h)}, l.text)
+		}
+		gap = func(c [4]float64, p, q model.Point) float64 {
 			seg := [4]float64{math.Floor(min(p.X, q.X) / w), math.Floor(min(p.Y, q.Y) / h), math.Floor(max(p.X, q.X)/w) + 1, math.Floor(max(p.Y, q.Y)/h) + 1}
-			dc := max(box[0]-seg[2], seg[0]-box[2], 0)
-			dr := max(box[1]-seg[3], seg[1]-box[3], 0)
+			dc := max(c[0]-seg[2], seg[0]-c[2], 0)
+			dr := max(c[1]-seg[3], seg[1]-c[3], 0)
 			return math.Hypot(dc, 2*dr)
 		}
 	}
-	nearest := func(b [4]float64, route []model.Point) float64 {
+	nearest := func(ps [][4]float64, route []model.Point) float64 {
 		d := math.Inf(1)
-		for k := 0; k+1 < len(route); k++ {
-			d = min(d, gap(b, route[k], route[k+1]))
+		for _, b := range ps {
+			for k := 0; k+1 < len(route); k++ {
+				d = min(d, gap(b, route[k], route[k+1]))
+			}
 		}
 		return d
 	}
+	var out []probeMisread
 	for _, l := range probeBoxes(pg) {
-		own := nearest(l.box, pg.Edges[l.edge].Points)
+		ps := parts(l)
+		own := nearest(ps, pg.Edges[l.edge].Points)
 		if math.IsInf(own, 1) {
 			continue // no wire of its own to read it by
 		}
-		other := math.Inf(1)
+		other, by := math.Inf(1), -1
 		for j, e := range pg.Edges {
-			if j != l.edge {
-				other = min(other, nearest(l.box, e.Points))
+			if d := nearest(ps, e.Points); j != l.edge && d < other {
+				other, by = d, j
 			}
 		}
-		if own-other-slack <= 1e-6 {
-			continue
+		if own-other-slack > 1e-6 {
+			out = append(out, probeMisread{l, own, other, by})
 		}
-		if l.unresolved {
+	}
+	return out
+}
+
+// probeMisreads counts probeMisreadBoxes, the resolved boxes apart from
+// those S10 left unresolved (C14.4).
+func probeMisreads(pg *model.PositionedGraph, text bool) (resolved, unresolved int) {
+	for _, m := range probeMisreadBoxes(pg, text) {
+		if m.unresolved {
 			unresolved++
 		} else {
 			resolved++
@@ -280,11 +331,16 @@ func TestProbe_LabelsAreSeeded(t *testing.T) {
 // column 10 and b's along a row; a label of a two columns from a's wire
 // and one blank row from b's is a's, since a row counts twice a column,
 // and it is b's in the row right below b's wire when that lies on a cell
-// boundary, drawn in the row below it.
+// boundary, drawn in the row below it. A label of two lines is measured
+// on each line's cells: a blank first line has none, so a wire along the
+// row above it lies a blank row from the label, not beside it; a shorter
+// first line is centered in the box, so a wire that ends beside its row
+// lies two blank columns from it, as far as the label's own wire a blank
+// row under the second line: a tie, which is no misread.
 func TestProbeMisreads_CountsALabelNearerAnotherWire(t *testing.T) {
 	type box struct{ x0, y0, x1, y1 float64 } // a's label box's sides
-	layout := func(a, b []model.Point, l box, unresolved bool) *model.PositionedGraph {
-		ea := model.PositionedEdge{ID: "a", Points: a, Label: "x", LabelPos: &model.Point{X: (l.x0 + l.x1) / 2, Y: (l.y0 + l.y1) / 2},
+	layout := func(a, b []model.Point, l box, label string, unresolved bool) *model.PositionedGraph {
+		ea := model.PositionedEdge{ID: "a", Points: a, Label: label, LabelPos: &model.Point{X: (l.x0 + l.x1) / 2, Y: (l.y0 + l.y1) / 2},
 			LabelWidth: l.x1 - l.x0, LabelHeight: l.y1 - l.y0, LabelUnresolved: unresolved}
 		return &model.PositionedGraph{Direction: model.Down, Edges: []model.PositionedEdge{ea, {ID: "b", Points: b}}}
 	}
@@ -296,22 +352,29 @@ func TestProbeMisreads_CountsALabelNearerAnotherWire(t *testing.T) {
 		text       bool
 		a, b       []model.Point
 		l          box
+		label      string
 		unresolved bool
 		want       [2]int // the resolved misreads and the unresolved ones
 	}{
-		{"screen, beside its own wire", false, down(100), down(130), box{104, 50, 124, 66}, false, [2]int{0, 0}},
-		{"screen, as near both wires", false, down(100), down(130), box{114, 50, 116, 66}, false, [2]int{0, 0}},
-		{"screen, nearer the other wire by the slack", false, down(100), down(130), box{115, 50, 117, 66}, false, [2]int{0, 0}},
-		{"screen, past the slack", false, down(100), down(130), box{115.5, 50, 117, 66}, false, [2]int{1, 0}},
-		{"screen, beside the other wire", false, down(100), down(130), box{116, 50, 126, 66}, false, [2]int{1, 0}},
-		{"screen, unresolved beside the other wire", false, down(100), down(130), box{116, 50, 126, 66}, true, [2]int{0, 1}},
-		{"text, a row counts twice a column", true, down(84), along(7*16 + 8), cells(13, 5, 17, 6), false, [2]int{0, 0}},
-		{"text, a wire on a boundary is drawn below it", true, down(84), along(6 * 16), cells(13, 7, 17, 8), false, [2]int{1, 0}},
-		{"text, a blank row from that wire", true, down(84), along(6 * 16), cells(13, 8, 17, 9), false, [2]int{0, 0}},
-		{"text, unresolved below that wire", true, down(84), along(6 * 16), cells(13, 7, 17, 8), true, [2]int{0, 1}},
+		{"screen, beside its own wire", false, down(100), down(130), box{104, 50, 124, 66}, "read", false, [2]int{0, 0}},
+		{"screen, as near both wires", false, down(100), down(130), box{114, 50, 116, 66}, "read", false, [2]int{0, 0}},
+		{"screen, nearer the other wire by the slack", false, down(100), down(130), box{115, 50, 117, 66}, "read", false, [2]int{0, 0}},
+		{"screen, past the slack", false, down(100), down(130), box{115.5, 50, 117, 66}, "read", false, [2]int{1, 0}},
+		{"screen, beside the other wire", false, down(100), down(130), box{116, 50, 126, 66}, "read", false, [2]int{1, 0}},
+		{"screen, unresolved beside the other wire", false, down(100), down(130), box{116, 50, 126, 66}, "read", true, [2]int{0, 1}},
+		{"text, a row counts twice a column", true, down(84), along(7*16 + 8), cells(13, 5, 17, 6), "read", false, [2]int{0, 0}},
+		{"text, a wire on a boundary is drawn below it", true, down(84), along(6 * 16), cells(13, 7, 17, 8), "read", false, [2]int{1, 0}},
+		{"text, a blank row from that wire", true, down(84), along(6 * 16), cells(13, 8, 17, 9), "read", false, [2]int{0, 0}},
+		{"text, unresolved below that wire", true, down(84), along(6 * 16), cells(13, 7, 17, 8), "read", true, [2]int{0, 1}},
+		{"text, the box of two lines beside the row above", true, down(84), along(4*16 + 8), cells(12, 5, 16, 7), "read\nread", false, [2]int{1, 0}},
+		{"text, a blank first line has no cells", true, down(84), along(4*16 + 8), cells(12, 5, 16, 7), "\nread", false, [2]int{0, 0}},
+		{"text, a shorter line is centered", true, []model.Point{{X: 0, Y: 8*16 + 8}, {X: 200, Y: 8*16 + 8}}, []model.Point{{X: 92, Y: 0}, {X: 92, Y: 4*16 + 8}},
+			cells(13, 5, 17, 7), "ab\nread", false, [2]int{0, 0}},
+		{"text, the box as one block", true, []model.Point{{X: 0, Y: 8*16 + 8}, {X: 200, Y: 8*16 + 8}}, []model.Point{{X: 92, Y: 0}, {X: 92, Y: 4*16 + 8}},
+			cells(13, 5, 17, 7), "read\nread", false, [2]int{1, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resolved, unresolved := probeMisreads(layout(tc.a, tc.b, tc.l, tc.unresolved), tc.text)
+			resolved, unresolved := probeMisreads(layout(tc.a, tc.b, tc.l, tc.label, tc.unresolved), tc.text)
 			assert.Equal(t, tc.want, [2]int{resolved, unresolved})
 		})
 	}

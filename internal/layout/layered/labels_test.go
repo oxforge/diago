@@ -11,6 +11,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/contract"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	textrender "github.com/oxforge/diago/internal/render/text"
 	"github.com/oxforge/diago/internal/schema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -393,6 +394,55 @@ func TestLayout_TextALabelLeavesAGroupTooNarrowForIt(t *testing.T) {
 				e := edge(t, pg, tc.edge)
 				require.NotNil(t, e.LabelPos)
 				assert.False(t, e.LabelUnresolved, "resolved")
+			})
+		}
+	}
+}
+
+// TestLayout_ATextLabelIsDrawnNearestItsOwnWire pins S10 (Text cells) in
+// the text profile, in every direction: every label and cardinality
+// resolves, the text contract holds, the renderer draws every one, and
+// none is drawn nearer another edge's wire than its own, measured on the
+// cells the art draws (probeMisreadBoxes): each line's own cells and the
+// cells a wire is drawn in, a wire on a cell boundary in the cell right
+// of it or below it, a row counting twice a column. The cases are labels
+// S10 resolved where the art drew another wire nearer while S10 measured
+// in the engine's cells: beside two nested self-loops, "complete" under
+// RIGHT and "connected" under LEFT, one blank column from a loop's leg
+// and a blank row from their own wire; a class's relation label among
+// cardinalities, "keeps" under LEFT, one blank column from Dog->Animal's
+// wire and a blank row from its own; and labels of two lines beside the
+// loops, "write\norder row" on connecting's wire and the inner loop's
+// "\norder row", whose blank first line has no cells: S10, measuring the
+// whole box, left its drawn line beside the outer loop's bottom under
+// RIGHT and LEFT, nearer that loop than its own. The controls: the same
+// specs under DOWN and UP, where every label was drawn nearest its own
+// wire already.
+func TestLayout_ATextLabelIsDrawnNearestItsOwnWire(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		path  string
+		parse func([]byte) (*model.Graph, error)
+	}{
+		{"beside nested self-loops", "testdata/labels-beside-two-nested-self-loops.json", schema.ParseFlow},
+		{"a relation label", "testdata/a-relation-label-beside-another-relations-wire.json", schema.ParseClass},
+		{"labels of two lines", "testdata/labels-of-two-lines-beside-two-nested-self-loops.json", schema.ParseFlow},
+	} {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
+				g := hemmedGraph(t, c.path, c.parse, "", "", dir)
+				pg := layText(t, g)
+				boxes := probeBoxes(pg)
+				require.NotEmpty(t, boxes)
+				for _, b := range boxes {
+					assert.False(t, b.unresolved, "%s %q: unresolved", pg.Edges[b.edge].ID, b.text)
+				}
+				for _, m := range probeMisreadBoxes(pg, true) {
+					t.Errorf("%s %q: drawn %.3g from %s's wire, nearer than its own, %.3g", pg.Edges[m.edge].ID, m.text, m.other, pg.Edges[m.by].ID, m.own)
+				}
+				res, err := textrender.Render(pg)
+				require.NoError(t, err)
+				assert.Empty(t, res.DroppedLabels, "no label dropped")
 			})
 		}
 	}

@@ -29,18 +29,18 @@ func place(t *testing.T, nodes []Rect, pinned []bool, o Options, edges ...Edge) 
 }
 
 func TestPlace_ALabelSitsRightOfItsRunsMiddle(t *testing.T) {
-	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}})
+	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}})
 	assert.Equal(t, &Rect{46, 65, 30, 10}, got[0].Label, "a gap right of the wire, centered on the run")
 	assert.False(t, got[0].LabelUnresolved)
 }
 
 func TestPlace_ALabelAvoidsNodesAndOtherWires(t *testing.T) {
 	blocker := append(boxes[:2:2], Rect{50, 50, 60, 40})
-	got := place(t, blocker, nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}})
+	got := place(t, blocker, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}})
 	assert.Equal(t, &Rect{4, 65, 30, 10}, got[0].Label, "the right spot holds a node: left")
 
 	foreign := Edge{ID: "f", Points: []model.Point{{X: 60, Y: 0}, {X: 60, Y: 140}}}
-	got = place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}}, foreign)
+	got = place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}}, foreign)
 	assert.Equal(t, &Rect{4, 65, 30, 10}, got[0].Label, "another edge's wire runs through the right spot")
 }
 
@@ -48,14 +48,14 @@ func TestPlace_ALabelKeepsTheGapFromItsOwnWire(t *testing.T) {
 	// the wire jogs right 5 below the first run's middle spot: right of
 	// the run the label would come within the gap of the jog (C14.3)
 	jog := []model.Point{{X: 40, Y: 40}, {X: 40, Y: 60}, {X: 120, Y: 60}, {X: 120, Y: 100}}
-	got := place(t, []Rect{{0, 0, 80, 40}, {80, 100, 80, 40}}, nil, screen, Edge{ID: "e", Points: jog, Label: Size{30, 10}})
+	got := place(t, []Rect{{0, 0, 80, 40}, {80, 100, 80, 40}}, nil, screen, Edge{ID: "e", Points: jog, Label: Size{W: 30, H: 10}})
 	assert.Equal(t, &Rect{4, 45, 30, 10}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
 
 func TestPlace_ABlockedLabelTakesTheLeastOverlapAndIsUnresolved(t *testing.T) {
 	wall := []Rect{{-200, -200, 500, 500}}
-	got := place(t, wall, nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}})
+	got := place(t, wall, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}})
 	require.NotNil(t, got[0].Label)
 	assert.True(t, got[0].LabelUnresolved)
 }
@@ -63,10 +63,10 @@ func TestPlace_ABlockedLabelTakesTheLeastOverlapAndIsUnresolved(t *testing.T) {
 func TestPlace_ADiamondsSideExitLabelHugsItsCorner(t *testing.T) {
 	exit := []model.Point{{X: 80, Y: 20}, {X: 100, Y: 20}, {X: 100, Y: 100}}
 	nodes := []Rect{{0, 0, 80, 40}, {60, 100, 80, 40}}
-	got := place(t, nodes, []bool{true, false}, screen, Edge{ID: "e", Points: exit, Label: Size{30, 10}, Source: 0})
+	got := place(t, nodes, []bool{true, false}, screen, Edge{ID: "e", Points: exit, Label: Size{W: 30, H: 10}, Source: 0})
 	assert.Equal(t, &Rect{106, 4, 30, 10}, got[0].Label, "outward of the descent, above the stub")
 
-	got = place(t, nodes, nil, screen, Edge{ID: "e", Points: exit, Label: Size{30, 10}, Source: 0})
+	got = place(t, nodes, nil, screen, Edge{ID: "e", Points: exit, Label: Size{W: 30, H: 10}, Source: 0})
 	assert.Equal(t, &Rect{106, 55, 30, 10}, got[0].Label, "a rect's exit: beside the run")
 }
 
@@ -88,7 +88,7 @@ func TestPlace_ABlockedMiddleSendsTheLabelNearAnEnd(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			nodes := append([]Rect{{60, 0, 80, 40}, {60, 400, 80, 40}}, middle...)
 			nodes = append(nodes, tc.walls...)
-			got := place(t, nodes, nil, screen, Edge{ID: "e", Points: run, Label: Size{30, 10}})
+			got := place(t, nodes, nil, screen, Edge{ID: "e", Points: run, Label: Size{W: 30, H: 10}})
 			assert.Equal(t, &tc.want, got[0].Label)
 			assert.False(t, got[0].LabelUnresolved)
 		})
@@ -103,7 +103,7 @@ func TestPlace_ASelfLoopsLabelTakesItsMouthLast(t *testing.T) {
 	// the leg and between the two stubs (S10)
 	loop := []model.Point{{X: 80, Y: 15}, {X: 160, Y: 15}, {X: 160, Y: 45}, {X: 80, Y: 45}}
 	nodes := []Rect{{0, 0, 80, 60}, {128, 0, 20, 60}, {168, 0, 40, 60}}
-	got := place(t, nodes, nil, screen, Edge{ID: "a->a#0", Points: loop, Label: Size{10, 10}, Source: 0, Loop: true})
+	got := place(t, nodes, nil, screen, Edge{ID: "a->a#0", Points: loop, Label: Size{W: 10, H: 10}, Source: 0, Loop: true})
 	assert.Equal(t, &Rect{(80+160)/2 - 5, (15+45)/2 - 5, 10, 10}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -119,7 +119,7 @@ func TestPlace_ASelfLoopsLabelTakesItsMouthLast(t *testing.T) {
 func TestPlace_ASelfLoopsLabelKeepsOffAStretchItShares(t *testing.T) {
 	loop := []model.Point{{X: 200, Y: 40}, {X: 200, Y: 64}, {X: 268, Y: 64}, {X: 268, Y: -40}, {X: 200, Y: -40}, {X: 200, Y: 0}}
 	nodes := []Rect{{160, 0, 80, 40}, {160, 88, 80, 40}, {160, -140, 80, 40}}
-	label := Edge{ID: "m->m#0", Points: loop, Label: Size{20, 10}, Source: 0, Loop: true}
+	label := Edge{ID: "m->m#0", Points: loop, Label: Size{W: 20, H: 10}, Source: 0, Loop: true}
 	exit := Edge{ID: "m->a#0", Points: []model.Point{{X: 200, Y: 40}, {X: 200, Y: 88}}, Source: 0}
 	entry := Edge{ID: "s->m#0", Points: []model.Point{{X: 200, Y: -100}, {X: 200, Y: 0}}, Source: 2}
 	got := place(t, nodes, []bool{true, false, false}, screen, label, exit, entry)
@@ -138,7 +138,7 @@ func TestPlace_ASelfLoopsLabelFallsBackOnAStretchItShares(t *testing.T) {
 	loop := []model.Point{{X: 80, Y: 15}, {X: 120, Y: 15}, {X: 120, Y: 45}, {X: 80, Y: 45}}
 	nodes := []Rect{{0, 0, 80, 60}}
 	got := place(t, nodes, nil, screen,
-		Edge{ID: "a->a#0", Points: loop, Label: Size{10, 10}, Source: 0, Loop: true},
+		Edge{ID: "a->a#0", Points: loop, Label: Size{W: 10, H: 10}, Source: 0, Loop: true},
 		Edge{ID: "a->a#1", Points: loop, Source: 0, Loop: true})
 	require.NotNil(t, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
@@ -157,8 +157,8 @@ func TestPlace_ASelfLoopsLabelFallsBackOnAStretchItShares(t *testing.T) {
 // inside it where nothing else runs.
 func TestPlace_ALoopsLabelKeepsOutOfTheLoopNestedInsideIt(t *testing.T) {
 	nodes := []Rect{{0, 0, 100, 56}, {170, 0, 40, 56}}
-	outer := Edge{ID: "a->a#0", Points: []model.Point{{X: 100, Y: 14}, {X: 158, Y: 14}, {X: 158, Y: 42}, {X: 100, Y: 42}}, Label: Size{20, 10}, Source: 0, Loop: true}
-	inner := Edge{ID: "a->a#1", Points: []model.Point{{X: 100, Y: 22}, {X: 120, Y: 22}, {X: 120, Y: 34}, {X: 100, Y: 34}}, Label: Size{20, 10}, Source: 0, Loop: true}
+	outer := Edge{ID: "a->a#0", Points: []model.Point{{X: 100, Y: 14}, {X: 158, Y: 14}, {X: 158, Y: 42}, {X: 100, Y: 42}}, Label: Size{W: 20, H: 10}, Source: 0, Loop: true}
+	inner := Edge{ID: "a->a#1", Points: []model.Point{{X: 100, Y: 22}, {X: 120, Y: 22}, {X: 120, Y: 34}, {X: 100, Y: 34}}, Label: Size{W: 20, H: 10}, Source: 0, Loop: true}
 	got := place(t, nodes, nil, screen, outer, inner)
 	assert.Equal(t, &Rect{129 - 10, 14 - 6 - 10, 20, 10}, got[0].Label, "the outer label, above its first stub")
 	assert.Equal(t, &Rect{120 + 6, 28 - 5, 20, 10}, got[1].Label, "the inner label, in the room beside its leg")
@@ -177,7 +177,7 @@ func TestPlace_ALabelLongerThanItsRunsSlidesPastATurn(t *testing.T) {
 	// left of the run and past its turn, where the wire leaves the other way
 	route := []model.Point{{X: 40, Y: 40}, {X: 40, Y: 60}, {X: 120, Y: 60}, {X: 120, Y: 100}}
 	nodes := []Rect{{0, 0, 80, 40}, {80, 100, 80, 40}}
-	got := place(t, nodes, nil, screen, Edge{ID: "e", Points: route, Label: Size{10, 50}})
+	got := place(t, nodes, nil, screen, Edge{ID: "e", Points: route, Label: Size{W: 10, H: 50}})
 	assert.Equal(t, &Rect{24, 50 + 3*6 - 25, 10, 50}, got[0].Label, "three gaps down from the first run's middle, a gap left of it")
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -188,7 +188,7 @@ func TestPlace_ASlidingLabelTriesUpBeforeDown(t *testing.T) {
 	// ring. The label slides from the run's middle, one gap up before one
 	// gap down: both are clear, and the upper one wins (S10)
 	bar := func(y float64) Rect { return Rect{-30, y - 0.5, 140, 1} }
-	got := place(t, append(boxes[:2:2], bar(51), bar(70), bar(89)), nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}})
+	got := place(t, append(boxes[:2:2], bar(51), bar(70), bar(89)), nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}})
 	assert.Equal(t, &Rect{46, 70 - 6 - 5, 30, 10}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -204,7 +204,7 @@ func TestPlace_AHemmedInLabelSlidesBesideAHorizontalRun(t *testing.T) {
 		{-20, 40, 54, 30}, {46, 40, 54, 30}, // beside the first run
 		{146, 70, 48, 30}, {206, 70, 54, 30}, // beside the last
 	}
-	got := place(t, nodes, nil, screen, Edge{ID: "e", Points: route, Label: Size{30, 10}})
+	got := place(t, nodes, nil, screen, Edge{ID: "e", Points: route, Label: Size{W: 30, H: 10}})
 	assert.Equal(t, &Rect{120 - 15, 70 - 6 - 10, 30, 10}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -231,7 +231,7 @@ func TestPlace_ASlidingLabelReachesEightRingsOut(t *testing.T) {
 			for _, x := range tc.bars {
 				nodes = append(nodes, bar(x))
 			}
-			got := place(t, nodes, nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}})
+			got := place(t, nodes, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}})
 			require.NotNil(t, got[0].Label)
 			if tc.want == nil {
 				assert.True(t, got[0].LabelUnresolved)
@@ -261,7 +261,7 @@ func TestPlace_TheSlideTriesEverySegmentOneRingAtATime(t *testing.T) {
 	for _, y := range []float64{44, 83, 122} { // the run spots near the top, at the middle and near the bottom
 		nodes = append(nodes, Rect{50, y, 50, 14}, Rect{-20, y, 45, 14})
 	}
-	got := place(t, nodes, nil, screen, Edge{ID: "e", Points: route, Label: Size{30, 10}})
+	got := place(t, nodes, nil, screen, Edge{ID: "e", Points: route, Label: Size{W: 30, H: 10}})
 	assert.Equal(t, &Rect{105, 124, 30, 10}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -285,7 +285,7 @@ func TestPlace_ACardinalityFollowsItsRouteAroundATurn(t *testing.T) {
 		{"walled up to the route's middle: unresolved", []Rect{{106, 30, 99, 44}, {106, 86, 99, 44}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := place(t, append(nodes[:3:3], tc.walls...), nil, screen, Edge{ID: "e", Points: route, To: Size{10, 10}})
+			got := place(t, append(nodes[:3:3], tc.walls...), nil, screen, Edge{ID: "e", Points: route, To: Size{W: 10, H: 10}})
 			require.NotNil(t, got[0].To)
 			if tc.want == nil {
 				assert.True(t, got[0].ToUnresolved)
@@ -315,7 +315,7 @@ func TestPlace_ALabelTakesNoSpotNearerAnotherEdgesWire(t *testing.T) {
 			o := screen
 			o.OwnSlack = tc.slack
 			f := Edge{ID: "f", Points: []model.Point{{X: tc.xf, Y: 40}, {X: tc.xf, Y: 100}}}
-			got := place(t, boxes, nil, o, Edge{ID: "e", Points: down, Label: Size{30, 10}}, f)
+			got := place(t, boxes, nil, o, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}}, f)
 			assert.Equal(t, &tc.want, got[0].Label)
 			assert.False(t, got[0].LabelUnresolved)
 		})
@@ -329,7 +329,7 @@ func TestPlace_ALabelNearerOtherWiresEverywhereFallsBack(t *testing.T) {
 	// and the label takes the least overlap, the first spot with the least
 	// misreading, marked unresolved (S10)
 	wire := func(x float64) Edge { return Edge{ID: "f", Points: []model.Point{{X: x, Y: 0}, {X: x, Y: 140}}} }
-	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{30, 10}}, wire(78), wire(2))
+	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}}, wire(78), wire(2))
 	assert.Equal(t, &Rect{46, 65, 30, 10}, got[0].Label)
 	assert.True(t, got[0].LabelUnresolved)
 }
@@ -339,13 +339,13 @@ func TestPlace_ACardinalityTakesNoSpotNearerAnotherEdgesWire(t *testing.T) {
 	// of its wire one step down, and 10 nearer than its own: it goes left
 	// (S10)
 	f := Edge{ID: "f", Points: []model.Point{{X: 62, Y: 40}, {X: 62, Y: 100}}}
-	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, From: Size{10, 10}}, f)
+	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, From: Size{W: 10, H: 10}}, f)
 	assert.Equal(t, &Rect{20, 45, 10, 10}, got[0].From)
 	assert.False(t, got[0].FromUnresolved)
 }
 
 func TestPlace_CardinalitiesSitBesideTheirEnds(t *testing.T) {
-	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, From: Size{10, 10}, To: Size{10, 10}})
+	got := place(t, boxes, nil, screen, Edge{ID: "e", Points: down, From: Size{W: 10, H: 10}, To: Size{W: 10, H: 10}})
 	assert.Equal(t, &Rect{50, 45, 10, 10}, got[0].From, "one step down the wire, one step right")
 	assert.Equal(t, &Rect{50, 85, 10, 10}, got[0].To, "one step up from the end")
 	assert.Nil(t, got[0].Label)
@@ -354,7 +354,7 @@ func TestPlace_CardinalitiesSitBesideTheirEnds(t *testing.T) {
 func TestPlace_AnAdornmentEnvelopeBlocksItsCorner(t *testing.T) {
 	wide := screen
 	wide.EnvHalf = 12
-	adorned := Edge{ID: "e", Points: down, From: Size{10, 10}, Adorned: true}
+	adorned := Edge{ID: "e", Points: down, From: Size{W: 10, H: 10}, Adorned: true}
 	got := place(t, boxes, nil, wide, adorned)
 	assert.Equal(t, &Rect{50, 55, 10, 10}, got[0].From, "two steps down, past the envelope")
 
@@ -364,8 +364,8 @@ func TestPlace_AnAdornmentEnvelopeBlocksItsCorner(t *testing.T) {
 }
 
 func TestPlace_EveryLabelIsAnObstacleForTheNext(t *testing.T) {
-	a := Edge{ID: "a", Points: down, Label: Size{30, 10}}
-	b := Edge{ID: "b", Points: down, Label: Size{30, 10}}
+	a := Edge{ID: "a", Points: down, Label: Size{W: 30, H: 10}}
+	b := Edge{ID: "b", Points: down, Label: Size{W: 30, H: 10}}
 	got := place(t, boxes, nil, screen, a, b)
 	assert.Equal(t, &Rect{46, 65, 30, 10}, got[0].Label)
 	assert.Equal(t, &Rect{4, 65, 30, 10}, got[1].Label)
@@ -385,8 +385,8 @@ func TestPlace_ACopyMovesWithItsEdge(t *testing.T) {
 	copied := func(blockers ...Rect) []Placed {
 		nodes := append(boxes[:2:2], Rect{200, 0, 80, 40}, Rect{200, 100, 80, 40})
 		return place(t, append(nodes, blockers...), nil, screen,
-			Edge{ID: "e", Points: down, Label: Size{30, 10}, Copies: []int{1}},
-			Edge{ID: "c", Points: []model.Point{{X: 240, Y: 40}, {X: 240, Y: 100}}, Label: Size{24, 10}})
+			Edge{ID: "e", Points: down, Label: Size{W: 30, H: 10}, Copies: []int{1}},
+			Edge{ID: "c", Points: []model.Point{{X: 240, Y: 40}, {X: 240, Y: 100}}, Label: Size{W: 24, H: 10}})
 	}
 	got := copied()
 	assert.Equal(t, &Rect{46, 65, 30, 10}, got[0].Label)
@@ -406,8 +406,8 @@ func TestPlace_ACopysCardinalitiesMoveWithItsEdge(t *testing.T) {
 	// a node right of the copy's wire, where its cardinalities would go first
 	nodes := append(boxes[:2:2], Rect{200, 0, 80, 40}, Rect{200, 100, 80, 40}, Rect{244, 40, 30, 60})
 	got := place(t, nodes, nil, screen,
-		Edge{ID: "e", Points: down, From: Size{8, 10}, To: Size{8, 10}, Copies: []int{1}},
-		Edge{ID: "c", Points: []model.Point{{X: 240, Y: 40}, {X: 240, Y: 100}}, From: Size{8, 10}, To: Size{8, 10}})
+		Edge{ID: "e", Points: down, From: Size{W: 8, H: 10}, To: Size{W: 8, H: 10}, Copies: []int{1}},
+		Edge{ID: "c", Points: []model.Point{{X: 240, Y: 40}, {X: 240, Y: 100}}, From: Size{W: 8, H: 10}, To: Size{W: 8, H: 10}})
 	for _, end := range []func(Placed) *Rect{func(p Placed) *Rect { return p.From }, func(p Placed) *Rect { return p.To }} {
 		a, b := end(got[0]), end(got[1])
 		require.NotNil(t, a)
@@ -423,8 +423,8 @@ func TestPlace_ACopyAndItsLeadClearEachOther(t *testing.T) {
 	// (S10)
 	copied := func(dx float64) []Placed {
 		return place(t, boxes, nil, screen,
-			Edge{ID: "e", Points: down, Label: Size{100, 10}, Copies: []int{1}},
-			Edge{ID: "c", Points: []model.Point{{X: 40 + dx, Y: 40}, {X: 40 + dx, Y: 100}}, Label: Size{10, 10}})
+			Edge{ID: "e", Points: down, Label: Size{W: 100, H: 10}, Copies: []int{1}},
+			Edge{ID: "c", Points: []model.Point{{X: 40 + dx, Y: 40}, {X: 40 + dx, Y: 100}}, Label: Size{W: 10, H: 10}})
 	}
 	got := copied(30)
 	assert.True(t, got[0].LabelUnresolved && got[1].LabelUnresolved, "the two overlap at every spot: both unresolved")
@@ -450,7 +450,7 @@ var (
 )
 
 func TestPlace_TextSnapsASpotToWholeCells(t *testing.T) {
-	e := Edge{ID: "e", Points: cellDown, Label: Size{5, 1}}
+	e := Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}
 	got := place(t, cellBoxes, nil, Options{Gap: 1, CardStep: 1, EnvDepth: 1, EnvHalf: 1}, e)
 	assert.Equal(t, &Rect{11.5, 5.5, 5, 1}, got[0].Label, "unsnapped: the run's middle, a gap right of the wire")
 
@@ -464,7 +464,7 @@ func TestPlace_TextSnapsASpotToWholeCells(t *testing.T) {
 }
 
 func TestPlace_TextCardinalitiesRoundTowardTheirEnds(t *testing.T) {
-	got := place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, From: Size{1, 1}, To: Size{1, 1}})
+	got := place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, From: Size{W: 1, H: 1}, To: Size{W: 1, H: 1}})
 	assert.Equal(t, &Rect{12, 3, 1, 1}, got[0].From, "on the row under a's face")
 	assert.Equal(t, &Rect{12, 8, 1, 1}, got[0].To, "on the row over b's face")
 }
@@ -478,19 +478,28 @@ func TestPlace_TextACardinalityPastATurnRoundsTowardItsEnd(t *testing.T) {
 	// leaving the right wall the blank it needs after its cells
 	route := []model.Point{{X: 4.5, Y: 3}, {X: 4.5, Y: 6}, {X: 20.5, Y: 6}, {X: 20.5, Y: 10}}
 	nodes := []Rect{{0, 0, 9, 3}, {16, 10, 9, 3}, {22, 3, 5, 7}, {13, 7, 7, 3}}
-	got := place(t, nodes, nil, text(model.Down), Edge{ID: "e", Points: route, To: Size{2, 1}})
+	got := place(t, nodes, nil, text(model.Down), Edge{ID: "e", Points: route, To: Size{W: 2, H: 1}})
 	assert.Equal(t, &Rect{19, 5, 2, 1}, got[0].To, "columns 19 and 20 of row 5, not 18 and 19")
 	assert.False(t, got[0].ToUnresolved)
 }
 
 func TestPlace_TextALabelTakesNoSpotNearerAnotherEdgesWire(t *testing.T) {
-	// f's lane down the boundary before column 18 is drawn in column 18,
-	// right after the blank the right spot needs: the spot is clear of
-	// every cell drawn, but f lies a cell from it and its own wire a cell
-	// and a half, so it reads as f's, and the label goes left (S10)
-	f := Edge{ID: "f", Points: []model.Point{{X: 18, Y: 0}, {X: 18, Y: 12}}}
-	got := place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, Label: Size{5, 1}}, f)
+	// f's lane along the boundary above row 4 is drawn in row 4, right
+	// above the right spot, columns 12..16 of row 5: the spot is clear of
+	// every cell drawn along its row, but f touches it and its own wire,
+	// drawn in column 10, lies a blank column from it, so it reads as f's,
+	// and the label goes left, two blank columns from f (S10 Text cells)
+	f := Edge{ID: "f", Points: []model.Point{{X: 11, Y: 4}, {X: 30, Y: 4}}}
+	got := place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}, f)
 	assert.Equal(t, &Rect{4, 5, 5, 1}, got[0].Label)
+	assert.False(t, got[0].LabelUnresolved)
+
+	// f's lane down the boundary before column 18 is drawn in column 18,
+	// right after the blank the right spot needs: a blank column from the
+	// spot, as its own wire is, a tie, which reads as its own
+	f = Edge{ID: "f", Points: []model.Point{{X: 18, Y: 0}, {X: 18, Y: 12}}}
+	got = place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}, f)
+	assert.Equal(t, &Rect{12, 5, 5, 1}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
 
@@ -498,7 +507,7 @@ func TestPlace_TextASpotNeedsABlankCellEachSide(t *testing.T) {
 	// f's wire down column 17 leaves the right spot, columns 12..16, clear
 	// on screen but takes the blank the renderer needs after it
 	f := Edge{ID: "f", Points: []model.Point{{X: 17.5, Y: 0}, {X: 17.5, Y: 12}}}
-	got := place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, Label: Size{5, 1}}, f)
+	got := place(t, cellBoxes, nil, text(model.Down), Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}, f)
 	assert.Equal(t, &Rect{4, 5, 5, 1}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -510,7 +519,7 @@ func TestPlace_TextAWireOnACellBoundaryIsDrawnBelowIt(t *testing.T) {
 	// the engine's y over (S11). Two cells of slack let the lane lie
 	// nearer the spot than the label's own wire, so the cells decide
 	f := Edge{ID: "f", Points: []model.Point{{X: 11, Y: 5}, {X: 30, Y: 5}}}
-	e := Edge{ID: "e", Points: cellDown, Label: Size{5, 1}}
+	e := Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}
 	slack := func(o Options) Options { o.OwnSlack = 2; return o }
 	got := place(t, cellBoxes, nil, slack(text(model.Down)), e, f)
 	assert.Equal(t, &Rect{4, 5, 5, 1}, got[0].Label, "DOWN: the lane is drawn in the spot's row")
@@ -527,7 +536,7 @@ func TestPlace_TextSidewaysTheRowRunsAlongY(t *testing.T) {
 	// wire's, x 11 (S10).
 	run := []model.Point{{X: 10.5, Y: 3}, {X: 10.5, Y: 20}}
 	boxes := []Rect{{9, 0, 3, 3}, {9, 20, 3, 3}}
-	e := Edge{ID: "e", Points: run, Label: Size{1, 5}}
+	e := Edge{ID: "e", Points: run, Label: Size{W: 1, H: 5}}
 	got := place(t, boxes, nil, text(model.Right), e)
 	assert.Equal(t, &Rect{11, 9, 1, 5}, got[0].Label)
 	f := Edge{ID: "f", Points: []model.Point{{X: 11, Y: 14.5}, {X: 20, Y: 14.5}}}
@@ -544,7 +553,7 @@ func TestPlace_TextAGroupFrameBlocksALabel(t *testing.T) {
 	// beside the run's middle, so the label sits near the run's top end,
 	// clear of the border; on screen a label may straddle a border
 	frame := []Rect{{4, 5, 13, 8}}
-	e := Edge{ID: "e", Points: cellDown, Label: Size{5, 1}}
+	e := Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}
 	got := Place(context.Background(), cellBoxes, make([]bool, 2), frame, []Edge{e}, text(model.Down))
 	assert.Equal(t, &Rect{12, 4, 5, 1}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
@@ -561,7 +570,7 @@ func TestPlace_TextALabelMayShareARowWithItsOwnWire(t *testing.T) {
 	// draws it there, at its box
 	route := []model.Point{{X: 27, Y: 7}, {X: 20.5, Y: 7}, {X: 20.5, Y: 9}, {X: 14.5, Y: 9}, {X: 14.5, Y: 15}}
 	nodes := []Rect{{27, 5, 6, 4}, {10, 15, 9, 3}}
-	got := place(t, nodes, nil, text(model.Down), Edge{ID: "e", Points: route, Label: Size{5, 1}})
+	got := place(t, nodes, nil, text(model.Down), Edge{ID: "e", Points: route, Label: Size{W: 5, H: 1}})
 	assert.Equal(t, &Rect{14, 7, 5, 1}, got[0].Label, "columns 14..18 of row 7, a blank column before the lane")
 	assert.False(t, got[0].LabelUnresolved)
 	// under RIGHT a label's row runs along the engine's y: right of the
@@ -569,7 +578,7 @@ func TestPlace_TextALabelMayShareARowWithItsOwnWire(t *testing.T) {
 	// e's second run, rows 15..25, well past the label's rows 6..10 and the
 	// blanks above and below them
 	sideways := []model.Point{{X: 10.5, Y: 3}, {X: 10.5, Y: 15}, {X: 11.5, Y: 15}, {X: 11.5, Y: 25}}
-	got = place(t, []Rect{{8, 0, 5, 3}, {9, 25, 5, 3}}, nil, text(model.Right), Edge{ID: "e", Points: sideways, Label: Size{1, 5}})
+	got = place(t, []Rect{{8, 0, 5, 3}, {9, 25, 5, 3}}, nil, text(model.Right), Edge{ID: "e", Points: sideways, Label: Size{W: 1, H: 5}})
 	assert.Equal(t, &Rect{11, 6, 1, 5}, got[0].Label, "right of the first run's middle, in the second run's column")
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -579,8 +588,8 @@ func TestPlace_TextACopySnapsAsItsSpotDoes(t *testing.T) {
 	// centered on the moved center it would start half a column off, so
 	// it rounds away from its wire as e's spot does (S10, S12)
 	got := place(t, append(cellBoxes[:2:2], Rect{26, 0, 9, 3}, Rect{26, 9, 9, 3}), nil, text(model.Down),
-		Edge{ID: "e", Points: cellDown, Label: Size{4, 1}, Copies: []int{1}},
-		Edge{ID: "c", Points: []model.Point{{X: 30.5, Y: 3}, {X: 30.5, Y: 9}}, Label: Size{5, 1}})
+		Edge{ID: "e", Points: cellDown, Label: Size{W: 4, H: 1}, Copies: []int{1}},
+		Edge{ID: "c", Points: []model.Point{{X: 30.5, Y: 3}, {X: 30.5, Y: 9}}, Label: Size{W: 5, H: 1}})
 	assert.Equal(t, &Rect{12, 5, 4, 1}, got[0].Label)
 	assert.Equal(t, &Rect{32, 5, 5, 1}, got[1].Label, "one blank column after its wire's, half a column right of the moved center")
 }
@@ -594,8 +603,8 @@ func TestPlace_TextACopySnapsAsItsSpotDoes(t *testing.T) {
 // control: without First, a's label takes it.
 func TestPlace_ALabelKeptRoomForGoesFirst(t *testing.T) {
 	nodes := []Rect{{0, 0, 120, 40}, {0, 100, 120, 40}, {86, 40, 40, 60}}
-	a := Edge{ID: "a", Points: []model.Point{{X: 40, Y: 40}, {X: 40, Y: 100}}, Label: Size{20, 10}}
-	b := Edge{ID: "b", Points: []model.Point{{X: 80, Y: 40}, {X: 80, Y: 100}}, Label: Size{20, 10}}
+	a := Edge{ID: "a", Points: []model.Point{{X: 40, Y: 40}, {X: 40, Y: 100}}, Label: Size{W: 20, H: 10}}
+	b := Edge{ID: "b", Points: []model.Point{{X: 80, Y: 40}, {X: 80, Y: 100}}, Label: Size{W: 20, H: 10}}
 	got := place(t, nodes, nil, screen, a, b)
 	assert.Equal(t, &Rect{46, 65, 20, 10}, got[0].Label, "control: a first, right of its wire")
 	assert.NotEqual(t, &Rect{54, 65, 20, 10}, got[1].Label)

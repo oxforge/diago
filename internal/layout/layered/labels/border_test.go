@@ -24,7 +24,7 @@ var (
 func TestPlace_TextAcrossAWireAlongItsRowALabelTakesTheNextRow(t *testing.T) {
 	// across a wire along its row a label takes the row next to the
 	// cells the wire is drawn in: above it first, row 6 under DOWN (S10)
-	e := Edge{ID: "e", Points: sideWire, Label: Size{5, 1}}
+	e := Edge{ID: "e", Points: sideWire, Label: Size{W: 5, H: 1}}
 	got := place(t, sideBoxes, nil, text(model.Down), e)
 	assert.Equal(t, &Rect{12, 6, 5, 1}, got[0].Label, "row 6, next to row 7, where the wire is drawn")
 	assert.False(t, got[0].LabelUnresolved)
@@ -55,7 +55,7 @@ func TestPlace_TextBesideAWireAcrossItsRowALabelKeepsABlankColumn(t *testing.T) 
 	// label pad's blank before and after the box, each without the other
 	nodes := []Rect{{0, 6, 3, 9}, {9, 6, 3, 9}}
 	wire := []model.Point{{X: 3, Y: 10.5}, {X: 9, Y: 10.5}}
-	got := place(t, nodes, nil, text(model.Right), Edge{ID: "e", Points: wire, Label: Size{1, 5}})
+	got := place(t, nodes, nil, text(model.Right), Edge{ID: "e", Points: wire, Label: Size{W: 1, H: 5}})
 	assert.Equal(t, &Rect{5, 4, 1, 5}, got[0].Label, "row 5, columns 4..8: column 9 blank between the label and the wire's column 10")
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -71,7 +71,7 @@ func TestPlace_TextARingSlidesAlongItsRun(t *testing.T) {
 	// the next ring out (S10)
 	route := []model.Point{{X: 10.5, Y: 9}, {X: 10.5, Y: 15.5}, {X: 4.5, Y: 15.5}, {X: 4.5, Y: 18}}
 	nodes := []Rect{{9, 0, 3, 9}, {3, 18, 3, 3}}
-	got := place(t, nodes, nil, text(model.Right), Edge{ID: "e", Points: route, Label: Size{1, 5}})
+	got := place(t, nodes, nil, text(model.Right), Edge{ID: "e", Points: route, Label: Size{W: 1, H: 5}})
 	assert.Equal(t, &Rect{11, 10, 1, 5}, got[0].Label)
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -92,7 +92,7 @@ func TestPlace_TextALabelCoversAFrameSideOnlyWhenItsRingHoldsNoClearSpot(t *test
 	// it every spot covers the side. With no spot of the ring clear, the
 	// first that is clear but for the side wins, and the renderer writes
 	// the label over the side (S10)
-	e := Edge{ID: "e", Points: cellDown, Label: Size{5, 1}}
+	e := Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}
 	g := []Rect{{13, 1, 10, 10}}
 	got := frames(t, text(model.Down), g, e)
 	assert.Equal(t, &Rect{12, 5, 5, 1}, got.Label, "the first ring's first spot, over column 13")
@@ -110,7 +110,7 @@ func TestPlace_TextALabelsBlanksNeverFallOnAFrame(t *testing.T) {
 	// clear but for the side. The second ring's right spot, columns
 	// 13..17, covers the side with its own cells, its blanks at 12 and
 	// 18 clear, and wins (S10)
-	got := frames(t, text(model.Down), []Rect{{17, 1, 10, 10}}, Edge{ID: "e", Points: cellDown, Label: Size{5, 1}})
+	got := frames(t, text(model.Down), []Rect{{17, 1, 10, 10}}, Edge{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}})
 	assert.Equal(t, &Rect{13, 5, 5, 1}, got.Label)
 	assert.False(t, got.LabelUnresolved)
 }
@@ -159,7 +159,7 @@ func TestPlace_TextALabelStaysInsideItsHomeGroup(t *testing.T) {
 	wire := []model.Point{{X: 11.5, Y: 3}, {X: 11.5, Y: 9}}
 	h := Rect{9, -1, 16, 14}
 	placeIn := func(home *Rect) Placed {
-		got := Place(context.Background(), nodes, make([]bool, 3), []Rect{h}, []Edge{{ID: "e", Points: wire, Label: Size{5, 1}, Home: home}}, text(model.Down))
+		got := Place(context.Background(), nodes, make([]bool, 3), []Rect{h}, []Edge{{ID: "e", Points: wire, Label: Size{W: 5, H: 1}, Home: home}}, text(model.Down))
 		return got[0]
 	}
 	assert.Equal(t, &Rect{5, 5, 5, 1}, placeIn(nil).Label, "no home: over h's left side")
@@ -181,8 +181,8 @@ func TestPlace_TextACopysLabelStaysInsideItsOwnHomeGroup(t *testing.T) {
 	nodes := []Rect{{10, 0, 3, 3}, {10, 9, 3, 3}, {13, 3, 2, 6}, {10 + dx, 0, 3, 3}, {10 + dx, 9, 3, 3}, {13 + dx, 3, 2, 6}}
 	h, hc := Rect{9, -1, 16, 14}, Rect{9 + dx, -1, 16, 14}
 	edges := []Edge{
-		{ID: "e", Points: []model.Point{{X: 11.5, Y: 3}, {X: 11.5, Y: 9}}, Label: Size{5, 1}, Copies: []int{1}, Home: &h},
-		{ID: "c", Points: []model.Point{{X: 11.5 + dx, Y: 3}, {X: 11.5 + dx, Y: 9}}, Label: Size{5, 1}, Home: &hc},
+		{ID: "e", Points: []model.Point{{X: 11.5, Y: 3}, {X: 11.5, Y: 9}}, Label: Size{W: 5, H: 1}, Copies: []int{1}, Home: &h},
+		{ID: "c", Points: []model.Point{{X: 11.5 + dx, Y: 3}, {X: 11.5 + dx, Y: 9}}, Label: Size{W: 5, H: 1}, Home: &hc},
 	}
 	got := Place(context.Background(), nodes, make([]bool, len(nodes)), []Rect{h, hc}, edges, text(model.Down))
 	require.Len(t, got, 2)
@@ -202,7 +202,7 @@ func TestPlace_TextALabelLeavesAHomeGroupItCannotFitIn(t *testing.T) {
 	wire := []model.Point{{X: 11.5, Y: 3}, {X: 11.5, Y: 9}}
 	h := Rect{9, -1, 5, 14}
 	placeIn := func(home *Rect) Placed {
-		got := Place(context.Background(), nodes, make([]bool, 2), []Rect{h}, []Edge{{ID: "e", Points: wire, Label: Size{5, 1}, Home: home}}, text(model.Down))
+		got := Place(context.Background(), nodes, make([]bool, 2), []Rect{h}, []Edge{{ID: "e", Points: wire, Label: Size{W: 5, H: 1}, Home: home}}, text(model.Down))
 		return got[0]
 	}
 	free := placeIn(nil)
@@ -223,7 +223,7 @@ func TestPlace_TextANestedGroupsSideIsNoHomeFrame(t *testing.T) {
 	wire := []model.Point{{X: 11.5, Y: 3}, {X: 11.5, Y: 9}}
 	h := Rect{1, -1, 24, 14}
 	n := Rect{3, 1, 7, 10}
-	got := Place(context.Background(), nodes, make([]bool, 3), []Rect{h, n}, []Edge{{ID: "e", Points: wire, Label: Size{5, 1}, Home: &h}}, text(model.Down))
+	got := Place(context.Background(), nodes, make([]bool, 3), []Rect{h, n}, []Edge{{ID: "e", Points: wire, Label: Size{W: 5, H: 1}, Home: &h}}, text(model.Down))
 	assert.Equal(t, &Rect{5, 5, 5, 1}, got[0].Label, "over n's right side, inside h")
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -232,7 +232,7 @@ func TestPlace_ScreenIgnoresHomes(t *testing.T) {
 	// on screen a home group binds nothing: the label sits a gap right of
 	// the wire, outside the home's box, as with none (S10)
 	o := Options{Gap: 1, CardStep: 1, EnvDepth: 1, EnvHalf: 1}
-	got := Place(context.Background(), cellBoxes, make([]bool, 2), nil, []Edge{{ID: "e", Points: cellDown, Label: Size{5, 1}, Home: &Rect{0, 0, 12, 12}}}, o)
+	got := Place(context.Background(), cellBoxes, make([]bool, 2), nil, []Edge{{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}, Home: &Rect{0, 0, 12, 12}}}, o)
 	assert.Equal(t, &Rect{11.5, 5.5, 5, 1}, got[0].Label)
 }
 
@@ -240,7 +240,7 @@ func TestPlace_ScreenALabelKeepsOffAFrameWhenItsRingHoldsAClearSpot(t *testing.T
 	// g's left side runs down x = 60, through the spot right of the run's
 	// middle; the spot left of it is clear and wins (S10)
 	g := []Rect{{60, -20, 100, 180}}
-	got := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{30, 10}}}, screen)
+	got := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{W: 30, H: 10}}}, screen)
 	assert.Equal(t, &Rect{4, 65, 30, 10}, got[0].Label, "left of the wire, clear of g")
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -253,7 +253,7 @@ func TestPlace_ScreenALabelCrossesAFrameOnlyWhenItsRingHoldsNoClearSpot(t *testi
 	// sends a label neither a ring out nor to the least overlap (S10)
 	nodes := append(boxes[:2:2], Rect{0, 44, 36, 52})
 	ctx, buf := layoutdbgtest.Capture()
-	got := Place(ctx, nodes, make([]bool, 3), []Rect{{50, -20, 100, 180}}, []Edge{{ID: "e", Points: down, Label: Size{30, 10}}}, screen)
+	got := Place(ctx, nodes, make([]bool, 3), []Rect{{50, -20, 100, 180}}, []Edge{{ID: "e", Points: down, Label: Size{W: 30, H: 10}}}, screen)
 	assert.Equal(t, &Rect{46, 65, 30, 10}, got[0].Label, "the first ring's first spot, across g's side")
 	assert.False(t, got[0].LabelUnresolved)
 	out := buf.String()
@@ -267,7 +267,7 @@ func TestPlace_ScreenAFrameItsOwnWireCrossesCountsToo(t *testing.T) {
 	// the label's own wire enters counts as any other: the first clear
 	// spot of the ring, right of the run near its top end, wins (S10)
 	g := []Rect{{-20, 70, 200, 120}}
-	got := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{30, 10}}}, screen)
+	got := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{W: 30, H: 10}}}, screen)
 	assert.Equal(t, &Rect{46, 46, 30, 10}, got[0].Label, "near the run's top end, above g")
 	assert.False(t, got[0].LabelUnresolved)
 }
@@ -278,9 +278,9 @@ func TestPlace_ScreenAMultiLineLabelKeepsItsWholeBoxOffAFrame(t *testing.T) {
 	// it, and takes the spot near the run's top end, its box of both lines
 	// clear of g (S10)
 	g := []Rect{{-20, 80, 200, 120}}
-	one := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{30, 10}}}, screen)
+	one := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{W: 30, H: 10}}}, screen)
 	assert.Equal(t, &Rect{46, 65, 30, 10}, one[0].Label, "one line: beside the middle")
-	two := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{30, 31.2}}}, screen)
+	two := Place(context.Background(), boxes, make([]bool, 2), g, []Edge{{ID: "e", Points: down, Label: Size{W: 30, H: 31.2}}}, screen)
 	assert.Equal(t, &Rect{46, 46, 30, 31.2}, two[0].Label, "two lines: near the top end, above g")
 	assert.False(t, two[0].LabelUnresolved)
 }
@@ -289,7 +289,7 @@ func TestPlace_ScreenACardinalityKeepsOffAFrameToo(t *testing.T) {
 	// g's left side runs down x = 54, through the spot right of the wire
 	// one step from its From end; the spot left of it is clear and wins
 	// (S10)
-	got := Place(context.Background(), boxes, make([]bool, 2), []Rect{{54, -20, 100, 180}}, []Edge{{ID: "e", Points: down, From: Size{8, 10}}}, screen)
+	got := Place(context.Background(), boxes, make([]bool, 2), []Rect{{54, -20, 100, 180}}, []Edge{{ID: "e", Points: down, From: Size{W: 8, H: 10}}}, screen)
 	assert.Equal(t, &Rect{22, 45, 8, 10}, got[0].From, "left of the wire, clear of g")
 	assert.False(t, got[0].FromUnresolved)
 }
@@ -297,7 +297,7 @@ func TestPlace_ScreenACardinalityKeepsOffAFrameToo(t *testing.T) {
 func TestPlace_LogsALabelOnABorder(t *testing.T) {
 	ctx, buf := layoutdbgtest.Capture()
 	nodes := append(cellBoxes[:2:2], Rect{2, 3, 4, 6})
-	Place(ctx, nodes, make([]bool, 3), []Rect{{13, 1, 10, 10}}, []Edge{{ID: "e", Points: cellDown, Label: Size{5, 1}}}, text(model.Down))
+	Place(ctx, nodes, make([]bool, 3), []Rect{{13, 1, 10, 10}}, []Edge{{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}}, text(model.Down))
 	out := buf.String()
 	assert.Contains(t, out, `"decision":"label_on_border"`)
 	assert.Contains(t, out, `"spec_ref":"S10"`)
@@ -312,7 +312,7 @@ func TestPlace_TextWithoutALabelGapEnds(t *testing.T) {
 	o.Gap = 0
 	done := make(chan []Placed, 1)
 	go func() {
-		done <- Place(context.Background(), cellBoxes, make([]bool, 2), nil, []Edge{{ID: "e", Points: cellDown, Label: Size{5, 1}}}, o)
+		done <- Place(context.Background(), cellBoxes, make([]bool, 2), nil, []Edge{{ID: "e", Points: cellDown, Label: Size{W: 5, H: 1}}}, o)
 	}()
 	select {
 	case got := <-done:

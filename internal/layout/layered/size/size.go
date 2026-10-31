@@ -266,6 +266,21 @@ func Label(text string, o Options) (w, h float64) {
 	return o.Measure(text, o.LabelFont.Size, o.LabelFont.Family)
 }
 
+// LabelLines is, in cells, the display width of each line of an edge
+// label or a cardinality, the lines its "\n" break it into, a blank one
+// included, top to bottom: the cells S10 measures its nearest wire from
+// (S10 Text cells). Nil on screen, where S10 measures from its box.
+func LabelLines(text string, o Options) []float64 {
+	if !o.Cells {
+		return nil
+	}
+	var out []float64
+	for l := range strings.SplitSeq(text, "\n") {
+		out = append(out, cellWidth(l))
+	}
+	return out
+}
+
 // Title measures a group title as the block of lines its "\n" break it
 // into, never wrapped (S1, S9): on screen in the group font, the widest
 // line by one line height per line (Measure's block); in cells, the
