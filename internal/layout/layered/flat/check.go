@@ -27,10 +27,37 @@ func (s *scene) check(c candidate) string {
 	if retraces(pts) {
 		return "C10"
 	}
+	if r := s.obstacles(pts, s.a, s.b); r != "" {
+		return r
+	}
+	if !s.stub(pts[0], pts[1], c.from) || !s.stub(pts[last+1], pts[last], c.to) {
+		return "C7"
+	}
+	if r := s.shapePorts(c); r != "" {
+		return r
+	}
+	f := model.PositionedEdge{ID: s.id, From: s.pg.Nodes[s.a].ID, To: s.pg.Nodes[s.b].ID, Points: pts}
+	for _, j := range s.wires {
+		if r := s.spacing(f, s.pg.Edges[j]); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// obstacles returns the first of C4, C5, C6.1 and C6.2 that the route
+// along pts breaks against the scene's node and group boxes, as check
+// names it, or "": from and to are the nodes its first segment leaves and
+// its last enters, -1 for none. A segment that breaks one of them still
+// breaks it grown longer on its own line, so a terminal run that breaks
+// one breaks it at every cross run farther from its node (S9, Flat edges;
+// reach).
+func (s *scene) obstacles(pts []model.Point, from, to int) string {
+	last := len(pts) - 2
 	// the terminal segment at its own end starts on the outline, inside
 	// the box for some shapes, and C7 sends it outward: C4 and C5 leave it
 	// alone there, and bind every other segment at the edge's own nodes too
-	own := func(i, n int) bool { return (i == 0 && n == s.a) || (i == last && n == s.b) }
+	own := func(i, n int) bool { return (i == 0 && n == from) || (i == last && n == to) }
 	for n, nd := range s.pg.Nodes {
 		b := s.box(n)
 		for i := 0; i <= last; i++ {
@@ -62,18 +89,6 @@ func (s *scene) check(c candidate) string {
 	for g, gr := range s.pg.Groups {
 		if !s.free[g] && s.alongSide(pts, bounds{gr.X, gr.Y, gr.X + gr.Width, gr.Y + gr.Height}) {
 			return "C6.2 group " + gr.ID
-		}
-	}
-	if !s.stub(pts[0], pts[1], c.from) || !s.stub(pts[last+1], pts[last], c.to) {
-		return "C7"
-	}
-	if r := s.shapePorts(c); r != "" {
-		return r
-	}
-	f := model.PositionedEdge{ID: s.id, From: s.pg.Nodes[s.a].ID, To: s.pg.Nodes[s.b].ID, Points: pts}
-	for _, j := range s.wires {
-		if r := s.spacing(f, s.pg.Edges[j]); r != "" {
-			return r
 		}
 	}
 	return ""

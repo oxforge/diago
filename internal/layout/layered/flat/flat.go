@@ -106,45 +106,69 @@ func Route(ctx context.Context, pg *model.PositionedGraph, e int, o Options) Res
 	var res Result
 	refused := 0 // the positions refused so far, over every candidate
 	for _, k := range []Kind{Straight, StraightAlong, L, Z} {
-		tried, first := 0, ""
-		var kept *candidate
-		try := func(c candidate) bool {
-			if r := s.check(c); r != "" {
-				tried++
-				if first == "" {
-					first = r
-				}
-				return false
-			}
-			kept = &c
-			return true
-		}
+		t := &trial{s: s}
 		var why string
 		switch k {
 		case Straight:
-			why = s.straight(try)
+			why = s.straight(t.try)
 		case StraightAlong:
-			why = s.along(try)
+			why = s.along(t.try)
 		case L:
-			why = s.l(try)
+			why = s.l(t.try)
 		default:
-			why = s.z(try)
+			why = s.z(t.try, t.refuse)
 		}
-		refused += tried
-		if kept != nil {
-			res.Kind, res.Points, res.Skipped = k, kept.pts, tried
+		refused += t.tried
+		if t.kept != nil {
+			res.Kind, res.Points, res.Skipped = k, t.kept.pts, t.tried
 			layoutdbg.Decision(ctx, "flat_edge_routed",
 				"phase", "flat", "module", "diago", "spec_ref", "S9",
 				"edge", s.id, "kind", k.String(), "refused", refused)
 			return res
 		}
-		if tried == 0 {
-			first = why
+		reason := t.first
+		if t.tried == 0 {
+			reason = why
 		}
-		res.Refused = append(res.Refused, Refusal{Kind: k, Tried: tried, Reason: first})
+		res.Refused = append(res.Refused, Refusal{Kind: k, Tried: t.tried, Reason: reason})
 	}
 	unrouted(ctx, s.id, res)
 	return res
+}
+
+// trial is one candidate's walk over its positions, in order: the first
+// position that meets every check, kept, and the positions refused before
+// it, with the rule the first of them breaks.
+type trial struct {
+	s     *scene
+	kept  *candidate
+	tried int
+	first string
+}
+
+// try checks position c (check) and keeps it when it meets every rule,
+// reporting whether it did.
+func (t *trial) try(c candidate) bool {
+	if r := t.s.check(c); r != "" {
+		t.tried++
+		if t.first == "" {
+			t.first = r
+		}
+		return false
+	}
+	t.kept = &c
+	return true
+}
+
+// refuse counts n positions refused, from c on, with no check of their
+// own: a check made once for all of them refuses each (a Z's terminal
+// runs, reach). When c is the first position refused, its own check names
+// the rule, as try would.
+func (t *trial) refuse(c candidate, n int) {
+	if t.first == "" {
+		t.first = t.s.check(c)
+	}
+	t.tried += n
 }
 
 // unrouted records a flat edge no candidate routes, with each candidate's

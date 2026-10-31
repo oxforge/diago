@@ -2,6 +2,8 @@ package flat
 
 import (
 	"math"
+	"slices"
+	"sort"
 
 	"github.com/oxforge/diago/internal/layout/layered/ports"
 	"github.com/oxforge/diago/internal/model"
@@ -16,7 +18,8 @@ type candidate struct {
 
 // The candidates below each call try with their positions in order,
 // until try keeps one (returns true), and return why the candidate does
-// not apply when they call it with none (S9, Flat edges).
+// not apply when they have no position (S9, Flat edges); the Z refuses
+// the positions its terminal runs do not reach with refuse instead.
 
 // facing returns A's and B's facing side faces when their boxes are
 // disjoint on x: the right face of the one on the left, the left face of
@@ -96,8 +99,12 @@ func (s *scene) along(try func(candidate) bool) string {
 // gap between the two boxes, into B's facing side face: A's side port,
 // then, for each, B's, then, for each pair at least the node clearance
 // apart on the flow axis (a nearer pair's cross run would be a micro-jog,
-// Q2), the cross run's x over the gap less the stub beside each box.
-func (s *scene) z(try func(candidate) bool) string {
+// Q2), the cross run's x over the gap less the stub beside each box. Each
+// side port's terminal run is checked against the boxes once, before the
+// pairs (reach): a position whose cross run one of its two terminal runs
+// does not reach is refused with no check of its own (refuse), a pair's
+// positions all at once when its runs share no x.
+func (s *scene) z(try func(candidate) bool, refuse func(candidate, int)) string {
 	fa, fb, ok := s.facing()
 	if !ok {
 		return "not side by side"
@@ -111,18 +118,37 @@ func (s *scene) z(try func(candidate) bool) string {
 	if len(xs) == 0 {
 		return "no room for the cross run"
 	}
+	asc := slices.Sorted(slices.Values(xs))
 	aLo, aHi := s.sideRange(s.a, fa)
 	bLo, bHi := s.sideRange(s.b, fb)
+	ybs := ladder(bLo, bHi, (bLo+bHi)/2, s.o.TrackGap.Y, s.o.Text)
+	bReach := make([][2]float64, len(ybs))
+	for j, yb := range ybs {
+		bReach[j][0], bReach[j][1] = s.reach(s.b, fb, yb, asc)
+	}
 	yielded := false
 	for _, ya := range ladder(aLo, aHi, (aLo+aHi)/2, s.o.TrackGap.Y, s.o.Text) {
-		for _, yb := range ladder(bLo, bHi, (bLo+bHi)/2, s.o.TrackGap.Y, s.o.Text) {
+		aFrom, aTo := s.reach(s.a, fa, ya, asc)
+		for j, yb := range ybs {
 			if math.Abs(yb-ya) < s.o.Clearance.Y-noise {
 				continue
 			}
-			for _, x := range xs {
-				yielded = true
+			yielded = true
+			at := func(x float64) candidate {
 				pts := []model.Point{s.sidePoint(s.a, fa, ya), {X: x, Y: ya}, {X: x, Y: yb}, s.sidePoint(s.b, fb, yb)}
-				if try(candidate{pts: pts, from: fa, to: fb}) {
+				return candidate{pts: pts, from: fa, to: fb}
+			}
+			from, to := max(aFrom, bReach[j][0]), min(aTo, bReach[j][1])
+			if from > to {
+				refuse(at(xs[0]), len(xs))
+				continue
+			}
+			for _, x := range xs {
+				if x < from || x > to {
+					refuse(at(x), 1)
+					continue
+				}
+				if try(at(x)) {
 					return ""
 				}
 			}
@@ -132,6 +158,33 @@ func (s *scene) z(try func(candidate) bool) string {
 		return "no side ports a clearance apart"
 	}
 	return ""
+}
+
+// reach returns the stretch [lo, hi] of a Z's cross-run xs asc, sorted
+// from left to right, that the terminal run between node n's side port at
+// y on its side face f and the cross run reaches without breaking C4, C5,
+// C6.1 or C6.2 (obstacles), or lo > hi when it reaches none. A run that
+// breaks one of them still breaks it grown longer, so it reaches the xs
+// nearest n up to the first it does not, found by bisection (S9, Flat
+// edges).
+func (s *scene) reach(n int, f ports.Face, y float64, asc []float64) (lo, hi float64) {
+	p := s.sidePoint(n, f, y)
+	out := func(i int) float64 { return asc[i] } // the i-th x out from n, rightward from its right face
+	if f == ports.FaceLeft {
+		out = func(i int) float64 { return asc[len(asc)-1-i] }
+	}
+	run := func(x float64) []model.Point { return []model.Point{p, {X: x, Y: y}} }
+	if n == s.b {
+		run = func(x float64) []model.Point { return []model.Point{{X: x, Y: y}, p} } // B's run ends the route
+	}
+	k := sort.Search(len(asc), func(i int) bool { return s.obstacles(run(out(i)), n, n) != "" })
+	switch {
+	case k == 0:
+		return math.Inf(1), math.Inf(-1)
+	case f == ports.FaceLeft:
+		return asc[len(asc)-k], asc[len(asc)-1]
+	}
+	return asc[0], asc[k-1]
 }
 
 // l tries a route between a side face of one node and the facing face of
