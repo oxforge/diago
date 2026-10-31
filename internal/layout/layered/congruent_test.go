@@ -3,7 +3,12 @@ package layered
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
 	"math"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +21,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/size"
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
 	"github.com/oxforge/diago/internal/model"
+	"github.com/oxforge/diago/internal/schema"
 )
 
 // datacenters is the flow-datacenter-align example pared down: a load balancer feeds two data centers, each of a PCI and a
@@ -210,6 +216,71 @@ func TestCongruences_ASetWhoseGroupsCopyApartDegrades(t *testing.T) {
 	}
 }
 
+// TestCongruences_ACopyMismatchDegradesTheSet pins S12's guard on Rule
+// A's copy: a member's level that cannot copy its counterpart, its node
+// count another or a node or an edge of the representative's without a
+// counterpart on it, degrades the set (copy_mismatch) before anything
+// copies or takes its reversals. correspond pairs every node and edge,
+// so the mismatch is made by hand, on b's level once a and b are found
+// congruent.
+func TestCongruences_ACopyMismatchDegradesTheSet(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(l *scope)
+	}{
+		{"a node more on the member's level", func(l *scope) {
+			l.lv.Nodes = append(l.lv.Nodes, lgraph.Node{ID: "extra", Shape: model.ShapeRect, W: 80, H: 40})
+		}},
+		{"a node missing from the member's level", func(l *scope) { delete(l.nodeAt, 5) }},  // b_app
+		{"an edge missing from the member's level", func(l *scope) { delete(l.edgeAt, 4) }}, // b_in->b_app
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := nestingOf(t, context.Background(), twoDCs(t), screen())
+			require.Len(t, n.cgs, 1)
+			b := n.levels[n.cgs[0].members[0]]
+			tc.change(b)
+			for i := range b.reversed {
+				b.reversed[i] = !b.reversed[i]
+			}
+			turned := slices.Clone(b.reversed)
+
+			ctx, buf := layoutdbgtest.Capture()
+			assert.Empty(t, n.congruences(ctx))
+			assert.Empty(t, n.copies, "nothing copies")
+			assert.Equal(t, turned, b.reversed, "b takes none of a's reversals")
+			type record struct{ Decision, Reason, Representative, Member, Error string }
+			recs := layoutdbgtest.Decode[record](t, buf)
+			require.Len(t, recs, 1)
+			assert.Equal(t, record{"congruence_degraded", "copy_mismatch", "a", "b", recs[0].Error}, recs[0])
+			assert.NotEmpty(t, recs[0].Error)
+		})
+	}
+}
+
+// TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn pins S12's guard on
+// Rule A's copy where the level is copied: a level that cannot copy its
+// counterpart, a's edge without one in b, is laid out on its own and
+// degrades its set (copy_mismatch), never failing the layout; the set
+// joins the degraded sets, whose fans a stand-in keeps on the source's
+// ports (Rule C).
+func TestArrange_ALevelThatCannotCopyIsLaidOutOnItsOwn(t *testing.T) {
+	n := nestingOf(t, context.Background(), twoDCs(t), screen())
+	require.Len(t, n.cgs, 1)
+	b := n.cgs[0].members[0]
+	require.Contains(t, n.copies, b)
+	delete(n.cgs[0].maps[0].edges, 1) // a_in->a_app
+
+	ctx, buf := layoutdbgtest.Capture()
+	require.NoError(t, n.arrange(ctx, b))
+	assert.Empty(t, n.cgs, "the set is not applied")
+	require.Len(t, n.degraded, 1, "the set degrades")
+	assert.Equal(t, b, n.degraded[0].members[0])
+	assert.NotContains(t, n.copies, b, "b copies nothing")
+	assert.Equal(t, []string{"congruence_degraded copy_mismatch"}, decisions(t, buf, "congruence"), "b's level is not copied")
+	assert.Equal(t, []string{"level_arranged"}, decisions(t, buf, "nest"))
+	assert.Len(t, n.levels[b].out.Route.Edges, len(n.levels[b].lv.Edges), "b's level is laid out")
+}
+
 // decisions lists the decision records of phase in buf, each as its
 // decision and its reason when it has one.
 func decisions(t *testing.T, buf *bytes.Buffer, phase string) []string {
@@ -281,6 +352,154 @@ func TestCongruences_ACopyingLevelTakesItsOriginsReversals(t *testing.T) {
 	prev.Reversed = []string{"a2->x2#0", "x1->a1#0", "y1->b1#0", "y2->b2#0"}
 	again, _ := anchored(t, cyclesInside(t, false), screen(), &prev)
 	assert.Equal(t, layoutJSON(t, fresh), layoutJSON(t, again), "anchored")
+}
+
+// threeLevels is testdata/three-levels-of-congruent-groups.json: lb feeds
+// two congruent groups, o1 and o2, each a node p feeding two congruent
+// groups, a and b, each a node s feeding two congruent groups of one
+// node, ca and cb, beside a cycle (S12). o1b and o2b declare s's edges
+// into ca and x the other way round, so their own searches (S2) reverse
+// a->x where o1a's and o2a's reverse x->a; asA declares them as o1a is,
+// and every search agrees.
+func threeLevels(t *testing.T, asA bool) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/three-levels-of-congruent-groups.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	if asA {
+		at := func(from, to string) int {
+			i := slices.IndexFunc(g.Edges, func(e model.Edge) bool { return e.From == from && e.To == to })
+			require.GreaterOrEqual(t, i, 0, "%s->%s", from, to)
+			return i
+		}
+		for _, o := range []string{"o1b", "o2b"} {
+			i, j := at("s_"+o, "x_"+o), at("s_"+o, "a_"+o)
+			g.Edges[i], g.Edges[j] = g.Edges[j], g.Edges[i]
+		}
+	}
+	return *g
+}
+
+// TestCongruences_AChainedCopyTakesTheReversalsItCopies pins S12's Rule A
+// along a chain of copies, three levels deep (threeLevels): o2 copies o1
+// when the outer set is found, o2b with it o1b, reversals included; the
+// set inside o1 then makes o1b copy o1a, whose reversals o1b takes, and
+// o2b, which copies o1b, takes them too before the next set is sought.
+// So every copy reverses an edge exactly when the level it copies
+// reverses its counterpart, whatever its own search made of it. The outer
+// set, found before o1b's reversals changed, is not sought again: it
+// keeps the map it was found with, which its levels as built give.
+func TestCongruences_AChainedCopyTakesTheReversalsItCopies(t *testing.T) {
+	ctx := context.Background()
+	n := nestingOf(t, ctx, threeLevels(t, false), screen())
+	require.Len(t, n.cgs, 7)
+	named := map[string]int{}
+	for c := 1; c < len(n.tree.Containers); c++ {
+		named[n.name(c)] = c
+	}
+	// reversed lists the graph edges at home on container c's level that
+	// the level reverses.
+	reversed := func(c int) []string {
+		l := n.levels[c]
+		var out []string
+		for le, r := range l.reversed {
+			if e := l.carries[le]; r && n.tree.Home[e] == c {
+				out = append(out, n.g.Edges[e].ID)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, o := range []string{"o1a", "o1b", "o2a", "o2b"} {
+		assert.Equal(t, []string{"x_" + o + "->a_" + o + "#0", "y_" + o + "->b_" + o + "#0"}, reversed(named[o]), o)
+	}
+	for c, cp := range n.copies {
+		_, edgeOf, err := n.copyMap(cp.from, c, cp.m)
+		require.NoError(t, err)
+		for le, me := range edgeOf {
+			assert.Equal(t, n.levels[cp.from].reversed[le], n.levels[c].reversed[me],
+				"%s copies %s: %s", n.name(c), n.name(cp.from), n.levels[c].lv.Edges[me].ID)
+		}
+	}
+
+	outer := n.cgs[0]
+	require.Equal(t, [2]string{"o1", "o2"}, [2]string{n.name(outer.rep), n.name(outer.members[0])})
+	assert.Same(t, &outer.maps[0], n.copies[named["o2b"]].m, "o2b copies o1b under the outer set's map")
+	for _, c := range n.tree.Preorder(0) {
+		n.build(ctx, c) // the levels as built, before any set is found
+	}
+	m, why := n.correspond(outer.rep, outer.members[0])
+	require.Empty(t, why)
+	assert.Equal(t, m, outer.maps[0], "the outer set keeps its map")
+}
+
+// TestCopyMembers_AChainThatCannotTakeTheReversalsChangesNothing pins
+// S12's guard on Rule A along a chain of copies: when a container that
+// copies one the set makes copy cannot be mapped onto it, copyMembers
+// returns the member that starts the chain, having made nothing copy and
+// changed no reversal, for congruences to degrade the set (copy_mismatch).
+// correspond pairs every edge, so the map o2b copies o1b under loses one
+// by hand, on threeLevels' levels as built.
+func TestCopyMembers_AChainThatCannotTakeTheReversalsChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	n := nestingOf(t, ctx, threeLevels(t, false), screen())
+	outer, inner := n.cgs[0], n.cgs[1]
+	require.Equal(t, [2]string{"o1a", "o1b"}, [2]string{n.name(inner.rep), n.name(inner.members[0])})
+	o1b := inner.members[0]
+	o2b := outer.maps[0].containers[o1b]
+	for _, c := range n.tree.Preorder(0) {
+		n.build(ctx, c) // the levels as built, before any set is found
+	}
+	broken := outer.maps[0]
+	broken.edges = maps.Clone(broken.edges)
+	ax := slices.IndexFunc(n.g.Edges, func(e model.Edge) bool { return e.ID == "a_o1b->x_o1b#0" })
+	require.Contains(t, broken.edges, ax)
+	delete(broken.edges, ax)
+	n.copies = map[int]copying{o2b: {from: o1b, m: &broken}}
+	before := [2][]bool{slices.Clone(n.levels[o1b].reversed), slices.Clone(n.levels[o2b].reversed)}
+
+	k, err := n.copyMembers(&inner)
+	require.Error(t, err)
+	assert.Equal(t, "o1b", n.name(k))
+	assert.Equal(t, map[int]copying{o2b: {from: o1b, m: &broken}}, n.copies, "nothing more copies")
+	assert.Equal(t, before, [2][]bool{n.levels[o1b].reversed, n.levels[o2b].reversed}, "no reversal changes")
+}
+
+// TestLayout_AChainedCopyReadsTheReversalsItDraws pins S12's Rule A on the
+// layout of threeLevels: o2b copies o1b, which copies o1a, so the set
+// inside o2b reads its terminals' rows off the reversals its copy draws,
+// o1a's, and applies as the sets inside o1a, o1b and o2a do: seven sets,
+// none degraded and none breaking C17, in every direction and both
+// profiles, as when o1b and o2b are declared as o1a is.
+func TestLayout_AChainedCopyReadsTheReversalsItDraws(t *testing.T) {
+	for _, asA := range []bool{false, true} {
+		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+			for _, text := range []bool{false, true} {
+				name := fmt.Sprintf("%s/text=%v/as_a=%v", dir, text, asA)
+				t.Run(name, func(t *testing.T) {
+					g := threeLevels(t, asA)
+					g.Direction = dir
+					cfg, lim := screen(), contract.ScreenLimits()
+					if text {
+						cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+					}
+					ctx, buf := layoutdbgtest.Capture()
+					pg, err := Layout(ctx, g, cfg, nil)
+					require.NoError(t, err)
+					assert.Len(t, pg.AppliedCongruences, 7)
+					for _, d := range decisions(t, buf, "congruence") {
+						assert.False(t, strings.HasPrefix(d, "congruence_degraded"), d)
+					}
+					for _, v := range contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}) {
+						if strings.HasPrefix(v.Rule, "C17") {
+							t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
+						}
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestCongruences_ParallelEdgesPairInDeclarationOrder(t *testing.T) {
@@ -474,6 +693,30 @@ func TestLayout_AFansRanksShareTheirLanes(t *testing.T) {
 	}
 }
 
+// TestLayout_ACongruenceNamesItsGroups pins S12's Out: each applied
+// congruence names its representative's group and each member's, the
+// groups its fan-out's runs enter (C17.2), in both profiles: the outer
+// set of data centers, then the set of clusters inside each.
+func TestLayout_ACongruenceNamesItsGroups(t *testing.T) {
+	for _, text := range []bool{false, true} {
+		cfg := screen()
+		if text {
+			cfg = TextConfig(model.Down)
+		}
+		pg, err := Layout(context.Background(), datacenters(t), cfg, nil)
+		require.NoError(t, err)
+		var got [][]string
+		for _, ac := range pg.AppliedCongruences {
+			names := []string{ac.RepGroup}
+			for _, m := range ac.Members {
+				names = append(names, m.Group)
+			}
+			got = append(got, names)
+		}
+		assert.Equal(t, [][]string{{"d1", "d2"}, {"d1p", "d1q"}, {"d2p", "d2q"}}, got, "text=%v", text)
+	}
+}
+
 // fourDCs is a load balancer feeding four congruent data centers, a fan
 // of two ranks (S12, Rule C): a and d, then b and c.
 func fourDCs(t *testing.T) model.Graph {
@@ -552,11 +795,6 @@ func TestLayout_TheFanOutIsSkippedWhenItIsNotOneFan(t *testing.T) {
 		name, reason string
 		g            func(t *testing.T) model.Graph
 	}{
-		{"the source in a group of its own", "source_outside", func(t *testing.T) model.Graph {
-			g := twoDCs(t)
-			g.Groups = append(g.Groups, model.Group{ID: "edge", Contains: []string{"lb"}})
-			return g
-		}},
 		{"a member a layer lower", "layers", func(t *testing.T) model.Graph {
 			g := twoDCs(t)
 			more := graph(t, nil, "z->a_in", "y1->y2", "y2->b_in")
@@ -594,6 +832,269 @@ func TestLayout_TheFanOutIsSkippedWhenItIsNotOneFan(t *testing.T) {
 			assert.Empty(t, pg.AppliedCongruences[0].FanOut)
 			assert.Contains(t, decisions(t, buf, "congruence"), "congruence_fanout_skipped "+tc.reason)
 		})
+	}
+}
+
+// notOneFan is testdata/a-fan-that-is-not-one-fan.json: three groups, A,
+// B and C, each an In over an Out; s feeds A's and C's In once and B's
+// twice, and t feeds A's and C's once. The groups correspond, A the
+// representative, but B holds more edges from s than A does, so the fan
+// is not one fan (S12, fan_edges).
+func notOneFan(t *testing.T) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/a-fan-that-is-not-one-fan.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	return *g
+}
+
+// TestNesting_AFanThatIsNotOneFanGetsNoLanes pins S12's Rule C: route
+// pairs the spread runs only of a fan whose fan-out can be reported, its
+// members in one layer and each member's edges from the source the
+// counterparts of the representative's. The root level of notOneFan hands
+// route no fan (fan_edges), nor does twoDCs with b a layer lower than a
+// (layers), once the root's layers are known: the test reads what the
+// root's arrangement handed route (levelLayout.Fans). Controls: with t
+// feeding B's In in place of s's second edge, the root hands route s's
+// three edges; twoDCs as it is, lb's two.
+func TestNesting_AFanThatIsNotOneFanGetsNoLanes(t *testing.T) {
+	routed := func(t *testing.T, g model.Graph) [][]string {
+		n := nestingOf(t, context.Background(), g, screen())
+		l := n.levels[0]
+		var out [][]string
+		for _, fan := range l.out.Fans {
+			var ids []string
+			for _, le := range fan {
+				ids = append(ids, n.g.Edges[l.carries[le]].ID)
+			}
+			out = append(out, ids)
+		}
+		return out
+	}
+	g := notOneFan(t)
+	ctx, buf := layoutdbgtest.Capture()
+	_, err := Layout(ctx, g, screen(), nil)
+	require.NoError(t, err)
+	require.Contains(t, decisions(t, buf, "congruence"), "congruence_fanout_skipped fan_edges")
+	assert.Empty(t, routed(t, g), "fan_edges: s's fan gets no lanes")
+
+	one := notOneFan(t)
+	i := slices.IndexFunc(one.Edges, func(e model.Edge) bool { return e.ID == "s->b_in#1" })
+	one.Edges[i].From, one.Edges[i].ID = "t", "t->b_in#0"
+	assert.Equal(t, [][]string{{"s->a_in#0", "s->b_in#0", "s->c_in#0"}}, routed(t, one), "control: one fan, s's three edges")
+
+	lower := twoDCs(t)
+	more := graph(t, nil, "z->a_in", "y1->y2", "y2->b_in")
+	lower.Nodes = append(lower.Nodes, more.Nodes[0], more.Nodes[2], more.Nodes[3])
+	lower.Edges = append(lower.Edges, more.Edges...)
+	assert.Empty(t, routed(t, lower), "layers: lb's fan gets no lanes")
+	assert.Equal(t, [][]string{{"lb->a_in#0", "lb->b_in#0"}}, routed(t, twoDCs(t)), "control: lb's two edges")
+}
+
+// TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource pins S12's
+// stand-in (Rule C): a source's group stands in for it only when it is a
+// child of the members' parent that holds no set's group and copies no
+// level. Each of these fans keeps its fan-out unreported, with
+// source_outside: lb in a group inside a group of its own, a level too
+// deep; lb in a group of its own beside a region that holds the members,
+// outside their parent; two balancers, each in a group of its own, whose
+// groups are themselves a set fed by t, the representative e1 and its
+// member e2; and the proxy of a region that copies another (regions),
+// whose group is a copy, where the proxy of the region it copies, the
+// control, has its fan-out reported.
+func TestLayout_OnlyAGroupBesideTheMembersStandsInForTheSource(t *testing.T) {
+	cases := []struct {
+		name, source string
+		g            func(t *testing.T) model.Graph
+		reported     string // a source whose fan-out is reported, the control; "" for none
+	}{
+		{"a source a level deeper", "lb", func(t *testing.T) model.Graph {
+			g := twoDCs(t)
+			return grouped(g, append(g.Groups,
+				model.Group{ID: "inner", Contains: []string{"lb"}},
+				model.Group{ID: "edge", Children: []string{"inner"}})...)
+		}, ""},
+		{"a source outside the members' parent", "lb", func(t *testing.T) model.Graph {
+			g := twoDCs(t)
+			return grouped(g, append(g.Groups,
+				model.Group{ID: "edge", Contains: []string{"lb"}},
+				model.Group{ID: "region", Children: []string{"a", "b"}})...)
+		}, ""},
+		{"a source whose group is a set's representative", "lb1", setsOfBalancers, ""},
+		{"a source whose group is a set's member", "lb2", setsOfBalancers, ""},
+		{"a source whose group is a copy", "p2", regions, "p1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, tc.g(t), screen(), nil)
+			require.NoError(t, err)
+			skipped := false
+			for _, rec := range layoutdbgtest.Decode[struct{ Decision, Source, Reason string }](t, buf) {
+				if rec.Decision == "congruence_fanout_skipped" && rec.Source == tc.source {
+					assert.Equal(t, "source_outside", rec.Reason)
+					skipped = true
+				}
+			}
+			assert.True(t, skipped, "%s's fan-out skipped", tc.source)
+			reported := false
+			for _, ac := range pg.AppliedCongruences {
+				for _, e := range ac.FanOut {
+					assert.NotEqual(t, tc.source, pg.Edges[e].From, "%s's fan-out reported", tc.source)
+					reported = reported || pg.Edges[e].From == tc.reported
+				}
+			}
+			if tc.reported != "" {
+				assert.True(t, reported, "control: %s's fan-out reported", tc.reported)
+			}
+		})
+	}
+}
+
+// regions is lb feeding two congruent regions, o1 and o2 (S12), each a
+// proxy p in a group of its own, pg, beside two groups it feeds, a and b,
+// each an ingress over an app server: o2 copies o1, pg2 included (Rule A),
+// and p1's group stands in for it beside a1 and b1.
+func regions(t *testing.T) model.Graph {
+	t.Helper()
+	specs := []string{"lb->p1", "lb->p2"}
+	labels := map[string]string{}
+	var groups []model.Group
+	for _, r := range []string{"1", "2"} {
+		p, a, b := "p"+r, "a"+r, "b"+r
+		specs = append(specs, p+"->"+a+"_in", a+"_in->"+a+"_app", p+"->"+b+"_in", b+"_in->"+b+"_app")
+		labels[p], labels[a+"_in"], labels[b+"_in"], labels[a+"_app"], labels[b+"_app"] = "Proxy", "Ingress", "Ingress", "App", "App"
+		groups = append(groups,
+			model.Group{ID: "pg" + r, Label: "Edge", Contains: []string{p}},
+			model.Group{ID: a, Label: "A", Contains: []string{a + "_in", a + "_app"}},
+			model.Group{ID: b, Label: "B", Contains: []string{b + "_in", b + "_app"}},
+			model.Group{ID: "o" + r, Label: "Region", Children: []string{"pg" + r, a, b}})
+	}
+	return grouped(graph(t, labels, specs...), groups...)
+}
+
+// setsOfBalancers is t feeding two balancers, lb1 in group e1 and lb2 in
+// group e2, which are congruent (S12); lb1 feeds the congruent a and b,
+// lb2 the congruent c and d, each an ingress over an app server.
+func setsOfBalancers(t *testing.T) model.Graph {
+	t.Helper()
+	specs := []string{"t->lb1", "t->lb2"}
+	var groups []model.Group
+	for _, dc := range []string{"a", "b", "c", "d"} {
+		lb := "lb1"
+		if dc == "c" || dc == "d" {
+			lb = "lb2"
+		}
+		specs = append(specs, lb+"->"+dc+"_in", dc+"_in->"+dc+"_app")
+		groups = append(groups, model.Group{ID: dc, Label: strings.ToUpper(dc), Contains: []string{dc + "_in", dc + "_app"}})
+	}
+	g := graph(t, nil, specs...)
+	return grouped(g, append(groups, model.Group{ID: "e1", Contains: []string{"lb1"}}, model.Group{ID: "e2", Contains: []string{"lb2"}})...)
+}
+
+// TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup pins S12's stand-in
+// (Rule C) and S7's fan terminals (Separation) on
+// testdata/a-fan-from-a-grouped-source.json: a load balancer in a group
+// of its own, Edge, a child of the root, fans out to four congruent
+// members, A to D. In every direction and both profiles each wire of the
+// fan bends as often as with Edge removed, and under RIGHT and LEFT on
+// screen lb->a_in and lb->d_in twice each, where the terminal gap set
+// Edge's terminals wider than lb's face and both jogged inside Edge, four
+// bends each. The fan-out is reported, with no congruence_fanout_skipped
+// record, and the layout meets the output contract.
+func TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup(t *testing.T) {
+	g := groupedSource(t, nil)
+	fanBendsAsWithoutEdge(t, g, func(t *testing.T, name string, pg *model.PositionedGraph, buf *bytes.Buffer) {
+		require.Len(t, pg.AppliedCongruences, 1, name)
+		assert.Len(t, pg.AppliedCongruences[0].FanOut, 4, "%s: the fan-out is reported", name)
+		for _, d := range decisions(t, buf, "congruence") {
+			assert.NotContains(t, d, "congruence_fanout_skipped", name)
+		}
+	})
+}
+
+// TestLayout_ADegradedSetsFanFromAGroupedSourceBendsAsWithoutItsGroup pins
+// S12's stand-in for a set that degrades (Rule C) and S7's fan terminals
+// (Separation): the grouped source's example with a database in C and in
+// D, so that C does not correspond to A (node_count) and the set degrades.
+// In every direction and both profiles each wire of lb's fan bends as
+// often as with Edge removed, and under RIGHT and LEFT on screen lb->a_in
+// and lb->d_in twice each, where the terminal gap set Edge's terminals
+// wider than lb's face and both jogged inside Edge, four bends each. No
+// congruence applies, and the layout meets the output contract.
+func TestLayout_ADegradedSetsFanFromAGroupedSourceBendsAsWithoutItsGroup(t *testing.T) {
+	g := groupedSource(t, func(spec map[string]any) {
+		for _, dc := range []string{"c", "d"} {
+			spec["nodes"] = append(spec["nodes"].([]any), map[string]any{"id": dc + "_db", "label": "DB"})
+			spec["edges"] = append(spec["edges"].([]any), map[string]any{"from": dc + "_app", "to": dc + "_db"})
+			for _, gr := range spec["groups"].([]any) {
+				if m := gr.(map[string]any); m["id"] == dc {
+					m["contains"] = append(m["contains"].([]any), dc+"_db")
+				}
+			}
+		}
+	})
+	fanBendsAsWithoutEdge(t, g, func(t *testing.T, name string, pg *model.PositionedGraph, buf *bytes.Buffer) {
+		assert.Empty(t, pg.AppliedCongruences, name)
+		assert.Contains(t, decisions(t, buf, "congruence"), "congruence_degraded node_count", name)
+	})
+}
+
+// groupedSource is testdata/a-fan-from-a-grouped-source.json, edited by
+// edit when it is not nil: lb in a group of its own, Edge, the first
+// group, feeds four groups, A to D, each an ingress over an app server.
+func groupedSource(t *testing.T, edit func(spec map[string]any)) model.Graph {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/a-fan-from-a-grouped-source.json")
+	require.NoError(t, err)
+	if edit != nil {
+		var spec map[string]any
+		require.NoError(t, json.Unmarshal(raw, &spec))
+		edit(spec)
+		raw, err = json.Marshal(spec)
+		require.NoError(t, err)
+	}
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	require.Equal(t, "edge", g.Groups[0].ID)
+	return *g
+}
+
+// fanBendsAsWithoutEdge lays g, a grouped source's fan (groupedSource), out
+// in every direction and both profiles, and asserts that each of lb's four
+// wires bends as often as with Edge removed, that under RIGHT and LEFT on
+// screen lb->a_in and lb->d_in bend twice, and that the layout meets the
+// output contract; then check, given the layout and its debug records.
+func fanBendsAsWithoutEdge(t *testing.T, g model.Graph, check func(t *testing.T, name string, pg *model.PositionedGraph, buf *bytes.Buffer)) {
+	t.Helper()
+	bare := g
+	bare.Groups = g.Groups[1:]
+	fan := []string{"lb->a_in#0", "lb->b_in#0", "lb->c_in#0", "lb->d_in#0"}
+	for _, dir := range textDirs {
+		for _, text := range []bool{false, true} {
+			name := fmt.Sprintf("%s text=%v", dir, text)
+			cfg, lim := screen(), contract.ScreenLimits()
+			if text {
+				cfg, lim = TextConfig(dir), contract.TextLimits(dir)
+			}
+			g.Direction, bare.Direction = dir, dir
+			ctx, buf := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, g, cfg, nil)
+			require.NoError(t, err, name)
+			pb, err := Layout(context.Background(), bare, cfg, nil)
+			require.NoError(t, err, name)
+			for _, id := range fan {
+				assert.Len(t, edge(t, pg, id).Points, len(edge(t, pb, id).Points), "%s: %s bends as without Edge", name, id)
+			}
+			if !text && (dir == model.Right || dir == model.Left) {
+				for _, id := range []string{"lb->a_in#0", "lb->d_in#0"} {
+					assert.Len(t, edge(t, pg, id).Points, 4, "%s: %s bends twice", name, id)
+				}
+			}
+			check(t, name, pg, buf)
+			assert.Empty(t, contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}), name)
+		}
 	}
 }
 
@@ -643,21 +1144,28 @@ func TestFanShape(t *testing.T) {
 			{From: "s", To: "m2", Points: []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}},
 		},
 	}
-	index := map[string]int{"s": 0, "m1": 1, "m2": 2}
-	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "a pair on one lane")
+	box := [2]float64{0, 40} // s's top and bottom
+	assert.Empty(t, fanShape(pg, []int{0, 1}, box), "a pair on one lane")
 
 	pg.Edges[1].Points[1].Y, pg.Edges[1].Points[2].Y = 108, 108
-	assert.Equal(t, "lanes", fanShape(pg, index, []int{0, 1}), "a pair on two lanes")
+	assert.Equal(t, "lanes", fanShape(pg, []int{0, 1}, box), "a pair on two lanes")
 
 	// Side exits: the first run across the flow axis lies inside the
 	// source's box, the spread run below it.
 	pg.Edges[0].Points = []model.Point{{X: 160, Y: 20}, {X: 140, Y: 20}, {X: 140, Y: 100}, {X: 100, Y: 100}, {X: 100, Y: 180}}
 	pg.Edges[1].Points = []model.Point{{X: 240, Y: 20}, {X: 260, Y: 20}, {X: 260, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
-	assert.Empty(t, fanShape(pg, index, []int{0, 1}), "side exits spreading on one lane")
+	assert.Empty(t, fanShape(pg, []int{0, 1}, box), "side exits spreading on one lane")
+
+	// A run across the flow axis less than congruentTol beyond the
+	// source's box is no spread run, as C17.3 finds it: m1's spreads at
+	// 100, on m2's lane.
+	pg.Edges[0].Points = []model.Point{{X: 190, Y: 40}, {X: 190, Y: 40.005}, {X: 180, Y: 40.005}, {X: 180, Y: 100}, {X: 100, Y: 100}, {X: 100, Y: 180}}
+	pg.Edges[1].Points = []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
+	assert.Empty(t, fanShape(pg, []int{0, 1}, box), "a run within congruentTol of the box")
 
 	pg.Edges[0].Points = []model.Point{{X: 190, Y: 40}, {X: 190, Y: 100}, {X: 320, Y: 100}, {X: 320, Y: 150}, {X: 100, Y: 150}, {X: 100, Y: 180}}
 	pg.Edges[1].Points = []model.Point{{X: 210, Y: 40}, {X: 210, Y: 100}, {X: 300, Y: 100}, {X: 300, Y: 180}}
-	assert.Equal(t, "crossing", fanShape(pg, index, []int{0, 1}), "a fan that crosses itself")
+	assert.Equal(t, "crossing", fanShape(pg, []int{0, 1}, box), "a fan that crosses itself")
 }
 
 // TestCopyGraph turns a representative's layered graph onto a member's

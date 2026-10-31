@@ -1,6 +1,8 @@
 package layered
 
 import (
+	"context"
+	"fmt"
 	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
@@ -11,30 +13,177 @@ import (
 
 // copyMembers makes every container of cg's members' subtrees copy its
 // counterpart in the representative's (S12, Rule A), reversals included,
-// unless a set found earlier already makes it copy.
-func (n *nesting) copyMembers(cg *congruence) {
-	for j := range cg.maps {
+// unless a set found earlier already makes it copy; every container that
+// already copies one of those, directly or along a chain of copies, then
+// takes the reversals of the one it copies again (chained), so that every
+// set sought later reads the reversals its copy draws. It first maps each
+// of those levels onto its copy (copyMap), and when one cannot be,
+// returns the member whose subtree holds it or starts its chain, with the
+// error, having made nothing copy and changed no reversal.
+func (n *nesting) copyMembers(cg *congruence) (int, error) {
+	var takes []taking
+	reps := n.tree.Preorder(cg.rep)
+	for j, k := range cg.members {
 		m := &cg.maps[j]
-		// Each write reads a container of the representative's subtree and
-		// writes one of a member's, so the map's order reaches nothing.
-		for from, to := range m.containers {
-			if _, ok := n.copies[to]; !ok {
-				n.copies[to] = copying{from: from, m: m}
-				n.copyReversals(from, to, m)
+		for _, from := range reps {
+			to, ok := m.containers[from]
+			if !ok {
+				return k, fmt.Errorf("group %s has no counterpart in %s", n.name(from), n.name(k))
 			}
+			if _, copied := n.copies[to]; copied {
+				continue
+			}
+			takes = append(takes, taking{c: to, k: k, cp: copying{from: from, m: m}})
 		}
 	}
+	takes = n.chained(takes)
+	for _, tk := range takes {
+		if _, _, err := n.copyMap(tk.cp.from, tk.c, tk.cp.m); err != nil {
+			return tk.k, err
+		}
+	}
+	// Every level maps now, so no copyReversals below fails.
+	for _, tk := range takes {
+		n.copies[tk.c] = tk.cp
+		if err := n.copyReversals(tk.cp.from, tk.c, tk.cp.m); err != nil {
+			return tk.k, err
+		}
+	}
+	return -1, nil
+}
+
+// taking is a container that takes the reversals of the level it copies
+// (S12, Rule A; copyMembers): the container, the member of the set just
+// found whose subtree holds it or starts its chain of copies, and what it
+// copies.
+type taking struct {
+	c, k int
+	cp   copying
+}
+
+// chained is takes, the containers a set makes copy, followed by every
+// container that already copies one of them, directly or along a chain of
+// copies, in preorder (S12, Rule A): the reversals of the one it copies
+// change, so it takes them again. A container copies one before it in
+// preorder (origin), so one pass in preorder reaches the whole chain,
+// each container after the one it copies.
+func (n *nesting) chained(takes []taking) []taking {
+	member := map[int]int{}
+	for _, tk := range takes {
+		member[tk.c] = tk.k
+	}
+	for _, c := range n.tree.Preorder(0) {
+		cp, ok := n.copies[c]
+		if !ok {
+			continue
+		}
+		if k, ok := member[cp.from]; ok {
+			takes = append(takes, taking{c: c, k: k, cp: cp})
+			member[c] = k
+		}
+	}
+	return takes
 }
 
 // copyReversals gives container to's level the reversals of from's, the
-// level it copies (S12, Rule A): each edge reversed exactly when its
-// counterpart is, whatever to's own search or a carrier's flips made of it
-// (S2, S13). Every later reader, the rows of a set found among to's
-// groups and the carrier, then reads the reversals the copy draws.
-func (n *nesting) copyReversals(from, to int, m *correspondence) {
+// level it copies, as they stand (S12, Rule A): each edge reversed exactly
+// when its counterpart is, whatever to's own search or a carrier's flips
+// made of it (S2, S13). Every later reader, the rows of a set found among
+// to's groups and the carrier, then reads the reversals the copy draws.
+// An error when from's level cannot be mapped onto to's (copyMap), with
+// no reversal changed.
+func (n *nesting) copyReversals(from, to int, m *correspondence) error {
+	_, edgeOf, err := n.copyMap(from, to, m)
+	if err != nil {
+		return err
+	}
 	rl, ml := n.levels[from], n.levels[to]
+	for le, me := range edgeOf {
+		ml.reversed[me] = rl.reversed[le]
+	}
+	return nil
+}
+
+// copyMap maps the level of container from onto the level of container
+// to, which copies it under m (S12, Rule A): per level node of from's, the
+// level node of to's that stands for its counterpart, a terminal's that
+// ends its edge's counterpart, and per level edge of from's, the level
+// edge that carries its counterpart. An error when the two levels hold
+// different numbers of nodes or edges, or a node, a group or an edge of
+// from's has no counterpart under m or none on to's level; correspond
+// pairs every one, so that is a broken invariant.
+func (n *nesting) copyMap(from, to int, m *correspondence) (nodeOf, edgeOf []int, err error) {
+	rl, ml := n.levels[from], n.levels[to]
+	if len(rl.lv.Nodes) != len(ml.lv.Nodes) || len(rl.lv.Edges) != len(ml.lv.Edges) {
+		return nil, nil, fmt.Errorf("level %s holds %d nodes and %d edges, its copy %s %d and %d",
+			n.name(from), len(rl.lv.Nodes), len(rl.lv.Edges), n.name(to), len(ml.lv.Nodes), len(ml.lv.Edges))
+	}
+	missing := func(what string, id string) error {
+		return fmt.Errorf("%s %s of level %s has no counterpart on level %s", what, id, n.name(from), n.name(to))
+	}
+	nodeOf = make([]int, len(rl.lv.Nodes))
+	for v, ch := range rl.stands {
+		var ok bool
+		switch {
+		case ch.Node >= 0:
+			if nodeOf[v], ok = counterpart(m.nodes, ml.nodeAt, ch.Node); !ok {
+				return nil, nil, missing("node", n.g.Nodes[ch.Node].ID)
+			}
+		case ch.Container >= 0:
+			if nodeOf[v], ok = counterpart(m.containers, ml.groupAt, ch.Container); !ok {
+				return nil, nil, missing("group", n.name(ch.Container))
+			}
+		}
+	}
+	edgeOf = make([]int, len(rl.lv.Edges))
 	for le, e := range rl.carries {
-		ml.reversed[ml.edgeAt[m.edges[e]]] = rl.reversed[le]
+		me, ok := counterpart(m.edges, ml.edgeAt, e)
+		if !ok {
+			return nil, nil, missing("edge", n.g.Edges[e].ID)
+		}
+		edgeOf[le] = me
+		re, mm := rl.lv.Edges[le], ml.lv.Edges[me]
+		if rl.lv.Nodes[re.From].Terminal {
+			nodeOf[re.From] = mm.From
+		}
+		if rl.lv.Nodes[re.To].Terminal {
+			nodeOf[re.To] = mm.To
+		}
+	}
+	return nodeOf, edgeOf, nil
+}
+
+// counterpart is the level index at of x's counterpart under m, false
+// when m or at lacks its key.
+func counterpart(m, at map[int]int, x int) (int, bool) {
+	y, ok := m[x]
+	if !ok {
+		return 0, false
+	}
+	v, ok := at[y]
+	return v, ok
+}
+
+// uncopy lays container c's level out on its own after copyLevel could
+// not copy the level cp names (S12, Rule A): c copies nothing more, and
+// the set that made it copy degrades (copy_mismatch), neither reported
+// nor fanned (applied, fans), and joins n.degraded, whose fans a stand-in
+// still keeps on the source's ports (sourceFans). Levels copied already
+// keep their copies, and so do other containers that copy along the
+// set's map; a level arranged later reads n.cgs without the set
+// (standIn). No layout reaches this: copyMembers maps every level a set
+// copies before the set is kept, so copyLevel finds every counterpart.
+func (n *nesting) uncopy(ctx context.Context, c int, cp copying, err error) {
+	delete(n.copies, c)
+	for i, cg := range n.cgs {
+		for j := range cg.maps {
+			if &cg.maps[j] == cp.m {
+				n.degrade(ctx, cg.source, cg.rep, cg.members[j], "copy_mismatch", err)
+				n.cgs = slices.Delete(n.cgs, i, i+1)
+				n.degraded = append(n.degraded, congruence{source: cg.source, parent: cg.parent, rep: cg.rep, members: cg.members})
+				return
+			}
+		}
 	}
 }
 
@@ -54,31 +203,14 @@ func (n *nesting) origin(c int) int {
 
 // copyLevel is container c's level laid out as a copy of the level it
 // copies (S12, Rule A): every node where its counterpart is, with its
-// extents, and every edge along its counterpart's route.
-func (n *nesting) copyLevel(c int, cp copying) *levelLayout {
+// extents, and every edge along its counterpart's route; an error when
+// that level cannot be mapped onto c's (copyMap).
+func (n *nesting) copyLevel(c int, cp copying) (*levelLayout, error) {
+	nodeOf, edgeOf, err := n.copyMap(cp.from, c, cp.m)
+	if err != nil {
+		return nil, err
+	}
 	rl, ml := n.levels[cp.from], n.levels[c]
-	m := cp.m
-	nodeOf := make([]int, len(rl.lv.Nodes))
-	for v, ch := range rl.stands {
-		switch {
-		case ch.Node >= 0:
-			nodeOf[v] = ml.nodeAt[m.nodes[ch.Node]]
-		case ch.Container >= 0:
-			nodeOf[v] = ml.groupAt[m.containers[ch.Container]]
-		}
-	}
-	edgeOf := make([]int, len(rl.lv.Edges))
-	for le, e := range rl.carries {
-		me := ml.edgeAt[m.edges[e]]
-		edgeOf[le] = me
-		re, mm := rl.lv.Edges[le], ml.lv.Edges[me]
-		if rl.lv.Nodes[re.From].Terminal {
-			nodeOf[re.From] = mm.From
-		}
-		if rl.lv.Nodes[re.To].Terminal {
-			nodeOf[re.To] = mm.To
-		}
-	}
 	ro := rl.out
 	lv := &lgraph.Level{Nodes: slices.Clone(ml.lv.Nodes), Edges: ml.lv.Edges}
 	x := make([]float64, len(lv.Nodes))
@@ -93,7 +225,7 @@ func (n *nesting) copyLevel(c int, cp copying) *levelLayout {
 	}
 	return &levelLayout{Level: lv, Layers: layers, X: x, Graph: copyGraph(ro.Graph, lv, nodeOf, edgeOf), Route: &route.Result{
 		RowTop: ro.Route.RowTop, RowH: ro.Route.RowH, Lanes: ro.Route.Lanes, Edges: edges,
-	}}
+	}}, nil
 }
 
 // copyGraph is the layered graph rg of the level a container copies,

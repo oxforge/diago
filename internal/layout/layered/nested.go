@@ -25,6 +25,7 @@ type nesting struct {
 	flat       []float64          // per node: its cross-axis position in the whole-graph seed (S9); nil without groups
 	index      map[string]int     // per node id: its index
 	cgs        []congruence       // the congruent sibling groups (S12)
+	degraded   []congruence       // the sets of sibling groups that degraded (S12), their members unmapped: a stand-in still keeps their fans' terminals on the source's ports (S7; S12, Rule C)
 	copies     map[int]copying    // per container whose level copies another's: where from (S12, Rule A)
 	titleW     []float64          // per container: the width of the title its box makes room for (S9, S12)
 	titleBelow []float64          // per container: the reach of the title band its box makes room for below TitleMid (S9, S12)
@@ -96,41 +97,18 @@ func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Co
 			return nil, err
 		}
 	}
-	for _, c := range n.preorder(0, nil) {
+	for _, c := range n.tree.Preorder(0) {
 		n.build(ctx, c)
 	}
 	n.cgs = n.congruences(ctx)
 	n.titleExtents()
-	for _, c := range n.postorder(0, nil) {
+	for _, c := range n.tree.Postorder(0) {
 		if err := n.arrange(ctx, c); err != nil {
 			return nil, err
 		}
 	}
 	n.compose(0)
 	return n, nil
-}
-
-// preorder lists container c and every container inside it, each before
-// the containers it holds, children in declaration order.
-func (n *nesting) preorder(c int, out []int) []int {
-	out = append(out, c)
-	for _, ch := range n.tree.Containers[c].Children {
-		if ch.Container >= 0 {
-			out = n.preorder(ch.Container, out)
-		}
-	}
-	return out
-}
-
-// postorder lists container c and every container inside it, each after
-// the containers it holds, children in declaration order.
-func (n *nesting) postorder(c int, out []int) []int {
-	for _, ch := range n.tree.Containers[c].Children {
-		if ch.Container >= 0 {
-			out = n.postorder(ch.Container, out)
-		}
-	}
-	return append(out, c)
 }
 
 // build makes container c's level and orients its edges (S2, S9): its
@@ -215,7 +193,7 @@ func (n *nesting) build(ctx context.Context, c int) {
 			return w, ok
 		}
 		stand := func(v int) int {
-			if !n.within(v, c) {
+			if !n.tree.Within(v, c) {
 				return -1
 			}
 			return rep(v)
@@ -349,19 +327,26 @@ func inside(t *nest.Tree, c, home, node int) bool {
 }
 
 // arrange lays out container c's level (S2 to S8), or copies the level it
-// copies (S12, Rule A): its child groups, laid out already, enter as boxes
-// whose ports anchor on their terminals, and a group's box then wraps the
-// content in its padding and title band. Its level_arranged record logs a
-// group's box and the root's content extents (bounds), in the engine's
-// frame.
+// copies (S12, Rule A), laying it out on its own when it cannot (uncopy):
+// its child groups, laid out already, enter as boxes whose ports anchor
+// on their terminals, and a group's box then wraps the content in its
+// padding and title band. Its level_arranged record logs a group's box
+// and the root's content extents (bounds), in the engine's frame.
 func (n *nesting) arrange(ctx context.Context, c int) error {
 	l := n.levels[c]
+	copied := false
 	if cp, ok := n.copies[c]; ok {
-		l.out = n.copyLevel(c, cp)
-		layoutdbg.Decision(ctx, "level_copied",
-			"phase", "congruence", "module", "diago", "spec_ref", "S12",
-			"container", n.name(c), "from", n.name(cp.from))
-	} else {
+		out, err := n.copyLevel(c, cp)
+		if err != nil {
+			n.uncopy(ctx, c, cp, err)
+		} else {
+			l.out, copied = out, true
+			layoutdbg.Decision(ctx, "level_copied",
+				"phase", "congruence", "module", "diago", "spec_ref", "S12",
+				"container", n.name(c), "from", n.name(cp.from))
+		}
+	}
+	if !copied {
 		for v, ch := range l.stands {
 			if ch.Container >= 0 {
 				l.lv.Nodes[v].W, l.lv.Nodes[v].H = n.levels[ch.Container].w, n.levels[ch.Container].h
@@ -378,7 +363,7 @@ func (n *nesting) arrange(ctx context.Context, c int) error {
 				ed.Anchor[end] = lgraph.Anchor{On: true, At: k.at[l.carries[le]] - k.lo.X + k.in.X - k.w/2, Slide: k.slide[l.carries[le]]}
 			}
 		}
-		out, err := arrangeLevel(ctx, l.lv, l.reversed, n.cfg, n.dir, n.keys(c), n.fans(c), n.scopePrevious(c))
+		out, err := arrangeLevel(ctx, l.lv, l.reversed, n.cfg, n.dir, n.keys(c), n.fans(c), n.sourceFans(c), n.scopePrevious(c))
 		if err != nil {
 			return err
 		}

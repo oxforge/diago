@@ -1,17 +1,16 @@
 package layered
 
 import (
-	"cmp"
 	"context"
 	"math"
-	"slices"
 
 	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
 
-// congruentTol is how far two sizes may differ and still match (S12): the
-// route tolerance of C17.1.
+// congruentTol is how far two sizes may differ and still match (S12), and
+// how far beyond its source's box a fan's spread run lies at least
+// (fanShape): C17's tolerance for routes, slots and spread runs.
 const congruentTol = 0.01
 
 // congruence is one set of congruent sibling groups (S12): the node that
@@ -53,13 +52,17 @@ type copying struct {
 // two, the first in the level's order is the representative, and every
 // other must correspond to it and, when a set found earlier already makes
 // it copy, trace its copy back to the representative's origin (Rule A);
-// one that does not degrades the whole set. Each set kept makes its
-// members copy (n.copies) before the next is sought.
+// one that does not degrades the whole set, and so does a level of a
+// member's subtree that cannot copy its counterpart (copy_mismatch). Each
+// set kept makes its members copy (n.copies) before the next is sought;
+// each set that degrades joins n.degraded, its members unmapped, whose
+// fans a stand-in still keeps on the source's ports (Rule C, sourceFans).
 func (n *nesting) congruences(ctx context.Context) []congruence {
 	var out []congruence
 	held := map[int]bool{}
 	n.copies = map[int]copying{}
-	for _, c := range n.preorder(0, nil) {
+	n.degraded = nil
+	for _, c := range n.tree.Preorder(0) {
 		for s := range n.g.Nodes {
 			fed := n.fed(c, s, held)
 			if len(fed) < 2 {
@@ -72,22 +75,26 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 					why = "copied_apart"
 				}
 				if why != "" {
-					layoutdbg.Decision(ctx, "congruence_degraded",
-						"phase", "congruence", "module", "diago", "spec_ref", "S12",
-						"source", n.g.Nodes[s].ID, "representative", n.name(fed[0]), "member", n.name(k), "reason", why)
+					n.degrade(ctx, s, fed[0], k, why, nil)
 					cg.members = nil
 					break
 				}
 				cg.members = append(cg.members, k)
 				cg.maps = append(cg.maps, m)
 			}
+			degraded := congruence{source: s, parent: c, rep: fed[0], members: fed[1:]}
 			if cg.members == nil {
+				n.degraded = append(n.degraded, degraded)
+				continue
+			}
+			if k, err := n.copyMembers(&cg); err != nil {
+				n.degrade(ctx, s, cg.rep, k, "copy_mismatch", err)
+				n.degraded = append(n.degraded, degraded)
 				continue
 			}
 			for _, k := range fed {
 				held[k] = true
 			}
-			n.copyMembers(&cg)
 			out = append(out, cg)
 			names := make([]string, len(cg.members))
 			for i, k := range cg.members {
@@ -101,6 +108,18 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 	return out
 }
 
+// degrade records that the set of congruent groups node s feeds, rep its
+// representative, is not applied (S12, congruence_degraded): member k
+// fails it for reason why, err saying how when it is not nil.
+func (n *nesting) degrade(ctx context.Context, s, rep, k int, why string, err error) {
+	attrs := []any{"phase", "congruence", "module", "diago", "spec_ref", "S12",
+		"source", n.g.Nodes[s].ID, "representative", n.name(rep), "member", n.name(k), "reason", why}
+	if err != nil {
+		attrs = append(attrs, "error", err.Error())
+	}
+	layoutdbg.Decision(ctx, "congruence_degraded", attrs...)
+}
+
 // fed is the child groups of container c, in the level's order, that node
 // s feeds and no set holds yet: s lies outside each, and an edge runs
 // from s to a node inside it.
@@ -108,37 +127,14 @@ func (n *nesting) fed(c, s int, held map[int]bool) []int {
 	var out []int
 	for _, ch := range n.tree.Containers[c].Children {
 		k := ch.Container
-		if k < 0 || held[k] || n.within(s, k) {
+		if k < 0 || held[k] || n.tree.Within(s, k) {
 			continue
 		}
 		for _, e := range n.g.Edges {
-			if n.index[e.From] == s && n.within(n.index[e.To], k) {
+			if n.index[e.From] == s && n.tree.Within(n.index[e.To], k) {
 				out = append(out, k)
 				break
 			}
-		}
-	}
-	return out
-}
-
-// within reports whether graph node v lies inside container k, at any
-// depth.
-func (n *nesting) within(v, k int) bool {
-	for x := n.tree.In[v]; x != -1; x = n.tree.Containers[x].Parent {
-		if x == k {
-			return true
-		}
-	}
-	return false
-}
-
-// nodesIn lists the graph nodes inside container k, at any depth, in
-// declaration order.
-func (n *nesting) nodesIn(k int) []int {
-	var out []int
-	for v := range n.g.Nodes {
-		if n.within(v, k) {
-			out = append(out, v)
 		}
 	}
 	return out
@@ -196,7 +192,7 @@ func (n *nesting) sameRooms(r int, m correspondence) string {
 	}
 	same := func(v int) int { return v }
 	mapped := func(v int) int { return m.containers[v] }
-	for _, c := range n.preorder(r, nil) {
+	for _, c := range n.tree.Preorder(r) {
 		want, got := rooms(c, mapped), rooms(m.containers[c], same)
 		if len(want) != len(got) {
 			return "flat_rooms"
@@ -217,7 +213,7 @@ func (n *nesting) sameRooms(r int, m correspondence) string {
 // one of a pair is titled and the other not (title).
 func (n *nesting) pairContainers(r, k int, m correspondence) string {
 	t := n.tree
-	rc, kc := n.preorder(r, nil), n.preorder(k, nil)
+	rc, kc := n.tree.Preorder(r), n.tree.Preorder(k)
 	if len(rc) != len(kc) {
 		return "group_count"
 	}
@@ -244,7 +240,7 @@ func (n *nesting) pairContainers(r, k int, m correspondence) string {
 // congruentTol (node_size).
 func (n *nesting) pairNodes(r, k int, m correspondence) string {
 	t := n.tree
-	rn, kn := n.nodesIn(r), n.nodesIn(k)
+	rn, kn := n.tree.NodesIn(r), n.tree.NodesIn(k)
 	if len(rn) != len(kn) {
 		return "node_count"
 	}
@@ -316,7 +312,7 @@ func (n *nesting) keyOf(c, e int, nodes func(int) int) (edgeKey, bool) {
 	t := n.tree
 	ed := n.g.Edges[e]
 	f, to := n.index[ed.From], n.index[ed.To]
-	in := [2]bool{n.within(f, c), n.within(to, c)}
+	in := [2]bool{n.tree.Within(f, c), n.tree.Within(to, c)}
 	if !in[0] && !in[1] {
 		return edgeKey{}, false
 	}
@@ -342,22 +338,19 @@ func (n *nesting) keyOf(c, e int, nodes func(int) int) (edgeKey, bool) {
 }
 
 // applied is every congruence as the layout reports it (C17, S12), in the
-// engine's frame: the representative's internal edges in edge order, each
-// member's counterparts and its translation from the representative, and
-// the fan-out: the source's edges into the members, in cross-axis order
-// of their last point, when the source is a node of the members' level,
-// they sit in one of its layers, and each member's edges from the source
-// are the counterparts of the representative's.
+// engine's frame: the representative's group and internal edges in edge
+// order, each member's group, counterparts and translation from the
+// representative, and the fan-out (reportedFan).
 func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []model.AppliedCongruence {
 	var out []model.AppliedCongruence
 	for _, cg := range n.cgs {
-		ac := model.AppliedCongruence{}
+		rb := pg.Groups[n.tree.Containers[cg.rep].Group]
+		ac := model.AppliedCongruence{RepGroup: rb.ID}
 		for e, ed := range n.g.Edges {
-			if n.within(n.index[ed.From], cg.rep) && n.within(n.index[ed.To], cg.rep) {
+			if n.tree.Within(n.index[ed.From], cg.rep) && n.tree.Within(n.index[ed.To], cg.rep) {
 				ac.RepEdges = append(ac.RepEdges, e)
 			}
 		}
-		rb := pg.Groups[n.tree.Containers[cg.rep].Group]
 		for i, k := range cg.members {
 			m := cg.maps[i]
 			edges := make([]int, len(ac.RepEdges))
@@ -365,25 +358,9 @@ func (n *nesting) applied(ctx context.Context, pg *model.PositionedGraph) []mode
 				edges[j] = m.edges[e]
 			}
 			mb := pg.Groups[n.tree.Containers[k].Group]
-			ac.Members = append(ac.Members, model.AppliedCongruenceMember{Edges: edges, Dx: mb.X - rb.X, Dy: mb.Y - rb.Y})
+			ac.Members = append(ac.Members, model.AppliedCongruenceMember{Group: mb.ID, Edges: edges, Dx: mb.X - rb.X, Dy: mb.Y - rb.Y})
 		}
-		if why := n.fanOut(cg); why != "" {
-			layoutdbg.Decision(ctx, "congruence_fanout_skipped",
-				"phase", "congruence", "module", "diago", "spec_ref", "S12",
-				"source", n.g.Nodes[cg.source].ID, "representative", n.name(cg.rep), "reason", why)
-		} else {
-			ac.FanOut = n.fanEdges(cg, cg.groups()...)
-			slices.SortStableFunc(ac.FanOut, func(a, b int) int {
-				pa, pb := pg.Edges[a].Points, pg.Edges[b].Points
-				return cmp.Compare(pa[len(pa)-1].X, pb[len(pb)-1].X)
-			})
-			if why := fanShape(pg, n.index, ac.FanOut); why != "" {
-				layoutdbg.Decision(ctx, "congruence_fanout_skipped",
-					"phase", "congruence", "module", "diago", "spec_ref", "S12",
-					"source", n.g.Nodes[cg.source].ID, "representative", n.name(cg.rep), "reason", why)
-				ac.FanOut = nil
-			}
-		}
+		ac.FanOut = n.reportedFan(ctx, pg, cg)
 		out = append(out, ac)
 	}
 	return out

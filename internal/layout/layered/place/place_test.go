@@ -313,6 +313,42 @@ func TestPlace_TerminalsKeepTheTerminalGap(t *testing.T) {
 	assert.InDelta(t, x("n")+40.0/3, x("tb"), 1e-6, "on n's second in-port")
 }
 
+// TestPlace_AStandInsFanTerminalsKeepTheirPortsDistance pins S7
+// (Separation; S12, Rule C): the four terminals of a fan whose source's
+// group stands in for it, each one hop below the source, keep only the
+// distance between the source's ports, 8.44 px on a face 42.2 px across,
+// so each sits on its port and every wire runs straight. The controls:
+// the same terminals outside a fan keep the terminal gap, 16 px, and the
+// outer two miss their ports; ports 6 px apart, under the track gap, and
+// a diamond's exits, which share its bottom vertex, keep the terminal gap
+// too.
+func TestPlace_AStandInsFanTerminalsKeepTheirPortsDistance(t *testing.T) {
+	fanOf := func(shape model.Shape, w float64, fans [][]int) func(id string) float64 {
+		lv := lgraphtest.Level(t, "s", "ta", "tb", "tc", "td", "s->ta", "s->tb", "s->tc", "s->td")
+		lv.Nodes[0].Shape, lv.Nodes[0].W = shape, w
+		for i := 1; i <= 4; i++ {
+			lv.Nodes[i].Terminal, lv.Nodes[i].W, lv.Nodes[i].H = true, 8, 0
+		}
+		o := screen
+		o.TerminalGap, o.InLaneGap, o.Fans = 16, 8, fans
+		_, x := laid(t, lv, o)
+		return x
+	}
+	fan := [][]int{{0, 1, 2, 3}}
+	x := fanOf(model.ShapeRect, 42.2, fan)
+	for k, id := range []string{"ta", "tb", "tc", "td"} {
+		assert.InDelta(t, x("s")-21.1+42.2*float64(k+1)/5, x(id), 1e-6, "%s on its port", id)
+	}
+	x = fanOf(model.ShapeRect, 42.2, nil)
+	assert.InDelta(t, 48, x("td")-x("ta"), 1e-6, "control: no fan, the terminal gap")
+	x = fanOf(model.ShapeRect, 30, fan)
+	assert.InDelta(t, 48, x("td")-x("ta"), 1e-6, "control: ports under the track gap apart, the terminal gap")
+	x = fanOf(model.ShapeDiamond, 42.2, fan)
+	for _, p := range [][2]string{{"ta", "tb"}, {"tb", "tc"}, {"tc", "td"}} {
+		assert.GreaterOrEqual(t, x(p[1])-x(p[0]), 16-1e-6, "control: a diamond's shared vertex, %s and %s the terminal gap apart", p[0], p[1])
+	}
+}
+
 // TestPlace_TwoGroupsKeepAFlatLabelsRoomBetweenThem pins S7 (Separation;
 // S9, Flat edges, Room for its label): two neighbors of a layer, sibling
 // groups a labelled flat edge joins, keep at least its room across

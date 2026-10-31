@@ -1,0 +1,32 @@
+{
+  "type": "flow",
+  "direction": "RIGHT",
+  "nodes": [
+    {"id": "lb", "label": "Load Balancer"},
+    {"id": "a_in", "label": "Ingress"},
+    {"id": "a_app", "label": "App Server"},
+    {"id": "b_in", "label": "Ingress"},
+    {"id": "b_app", "label": "App Server"},
+    {"id": "c_in", "label": "Ingress"},
+    {"id": "c_app", "label": "App Server"},
+    {"id": "d_in", "label": "Ingress"},
+    {"id": "d_app", "label": "App Server"}
+  ],
+  "edges": [
+    {"from": "lb", "to": "a_in"},
+    {"from": "a_in", "to": "a_app"},
+    {"from": "lb", "to": "b_in"},
+    {"from": "b_in", "to": "b_app"},
+    {"from": "lb", "to": "c_in"},
+    {"from": "c_in", "to": "c_app"},
+    {"from": "lb", "to": "d_in"},
+    {"from": "d_in", "to": "d_app"}
+  ],
+  "groups": [
+    {"id": "edge", "label": "Edge", "contains": ["lb"]},
+    {"id": "a", "label": "A", "contains": ["a_in", "a_app"]},
+    {"id": "b", "label": "B", "contains": ["b_in", "b_app"]},
+    {"id": "c", "label": "C", "contains": ["c_in", "c_app"]},
+    {"id": "d", "label": "D", "contains": ["d_in", "d_app"]}
+  ]
+}

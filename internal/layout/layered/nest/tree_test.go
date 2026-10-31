@@ -69,3 +69,36 @@ func TestBuild_Errors(t *testing.T) {
 	_, err := Build(graph([]string{"a"}, []string{"a->zz"}))
 	assert.ErrorContains(t, err, "not both nodes")
 }
+
+func TestTree_Walks(t *testing.T) {
+	// Groups declared inner first, so their containers' indices run
+	// against their order in the tree: s=1 holds c, r=2 holds b, q=3
+	// holds a, and p=4 holds q and r. p enters the root where a was
+	// declared, before s, and q enters p before r.
+	tr, err := Build(graph([]string{"x", "a", "b", "c", "y"}, []string{"x->a", "b->c", "c->y"},
+		model.Group{ID: "s", Contains: []string{"c"}},
+		model.Group{ID: "r", Contains: []string{"b"}},
+		model.Group{ID: "q", Contains: []string{"a"}},
+		model.Group{ID: "p", Children: []string{"q", "r"}},
+	))
+	require.NoError(t, err)
+
+	assert.Equal(t, []int{0, 4, 3, 2, 1}, tr.Preorder(0), "each container before those it holds, children in declaration order")
+	assert.Equal(t, []int{3, 2, 4, 1, 0}, tr.Postorder(0), "each container after those it holds, children in declaration order")
+	assert.Equal(t, []int{4, 3, 2}, tr.Preorder(4))
+	assert.Equal(t, []int{3, 2, 4}, tr.Postorder(4))
+	assert.Equal(t, []int{1}, tr.Preorder(1), "a container that holds none")
+	assert.Equal(t, []int{1}, tr.Postorder(1))
+
+	assert.True(t, tr.Within(1, 3), "a in q")
+	assert.True(t, tr.Within(1, 4), "a in p, at any depth")
+	assert.True(t, tr.Within(1, 0), "every node in the root")
+	assert.True(t, tr.Within(0, 0))
+	assert.False(t, tr.Within(1, 2), "a not in r, q's sibling")
+	assert.False(t, tr.Within(0, 4), "x not in p")
+	assert.False(t, tr.Within(3, 4), "c not in p")
+
+	assert.Equal(t, []int{1, 2}, tr.NodesIn(4), "a and b, at any depth, in declaration order")
+	assert.Equal(t, []int{3}, tr.NodesIn(1))
+	assert.Equal(t, []int{0, 1, 2, 3, 4}, tr.NodesIn(0))
+}
