@@ -13,19 +13,21 @@ import (
 // too. A box's cost stops adding terms once the sum reaches bound, where
 // the spot cannot win (cost), unless the placer is exact (scoring).
 // Without mis no box's misreading counts (misread): the spot's whole
-// overlap when every box reads as its own (ownAt).
-func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound float64, mis bool) float64 {
+// overlap when every box reads as its own (ownAt). It also returns the
+// misreadings it summed, read: when the cost is under bound every box's
+// was summed, and read is zero exactly when every box reads as its own.
+func (p *placer) spotCost(s spot, e int, all []int, size func(Edge) Size, bound float64, mis bool) (c, read float64) {
 	if p.exact {
 		bound = math.Inf(1)
 	}
-	c := 0.0
 	for j, k := range all {
-		c += p.cost(p.boxAt(s, e, k, size), size(p.edges[k]).Lines, k, c, bound, mis)
+		box, r := p.cost(p.boxAt(s, e, k, size), size(p.edges[k]).Lines, k, c, bound, mis)
+		c, read = c+box, read+r
 		for _, l := range all[j+1:] {
 			c += area(p.slack(p.boxAt(s, e, k, size)), p.boxAt(s, e, l, size))
 		}
 	}
-	return c
+	return c, read
 }
 
 // ownAt reports whether every box of the edges all placed at spot s
@@ -86,14 +88,14 @@ func (p *placer) bare(s spot, e int, all []int, size func(Edge) Size) bool {
 // it (hollows), placed labels and its own wire grown by the gap, plus
 // the length of other edges' wires inside it, plus, with mis, how much
 // nearer than its own wire another edge's lies to it, beyond the slack
-// (misread). Zero, with mis, is clear.
+// (misread), which it also returns apart, read, zero when it stopped
+// before it. Zero, with mis, is clear.
 // Every term is non-negative, so once base, what the spot has cost so far,
 // plus the terms summed here reaches bound, the least cost found, the spot
 // cannot win: cost returns what it has summed, and the rest is skipped. It
 // visits only the boxes near s (grid), and adds the terms in the order of
 // the full scan, which leaves every sum as that scan gives it.
-func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64, mis bool) float64 {
-	c := 0.0
+func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64, mis bool) (c, read float64) {
 	for _, i := range p.nodeGrid.nearBox(s) {
 		c += area(s, p.nodes[i])
 	}
@@ -105,7 +107,7 @@ func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64, mis b
 		c += area(s, p.placed[i])
 	}
 	if base+c >= bound {
-		return c
+		return c, 0
 	}
 	lo, hi := p.first[e], p.first[e+1]
 	near := p.segGrid.nearBox(s)
@@ -122,18 +124,19 @@ func (p *placer) cost(s Rect, lines []float64, e int, base, bound float64, mis b
 		}
 	}
 	if base+c >= bound {
-		return c
+		return c, 0
 	}
 	if p.o.Text {
 		c += p.ink(s) + p.away(s, e)
 		if base+c >= bound {
-			return c
+			return c, 0
 		}
 	}
 	if !mis {
-		return c
+		return c, 0
 	}
-	return c + p.misread(s, lines, e)
+	read = p.misread(s, lines, e)
+	return c + read, read
 }
 
 // grow is segment g of a label's own wire grown by the label gap, the

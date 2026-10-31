@@ -202,7 +202,8 @@ func TestLabelSpots_AMouthWiderThanItsStretchIsNeverClear(t *testing.T) {
 			if e.Label.W <= 0 {
 				continue
 			}
-			costs = append(costs, p.spotCost(spot{Rect: got[k], ring: mouthRing}, i, []int{i}, func(e Edge) Size { return e.Label }, math.Inf(1), true))
+			c, _ := p.spotCost(spot{Rect: got[k], ring: mouthRing}, i, []int{i}, func(e Edge) Size { return e.Label }, math.Inf(1), true)
+			costs = append(costs, c)
 			k++
 		}
 		return got, costs, p

@@ -355,7 +355,7 @@ func (p *placer) climb(spots iter.Seq[spot], e int, all []int, size func(Edge) S
 		if !math.IsInf(ownCost, 1) {
 			// only a spot that reads as its own can win now, whose
 			// overlap holds no misreading
-			c := p.spotCost(s, e, all, size, ownCost, false)
+			c, _ := p.spotCost(s, e, all, size, ownCost, false)
 			if c >= ownCost || !p.bare(s, e, all, size) || !p.ownAt(s, e, all, size) {
 				continue
 			}
@@ -363,14 +363,16 @@ func (p *placer) climb(spots iter.Seq[spot], e int, all []int, size func(Edge) S
 				ownBest, ownCost = s, c
 				continue
 			}
-		} else if c := p.spotCost(s, e, all, size, bestCost, true); c > 0 {
-			whole := c < bestCost // a cost under its bound is summed in full
+		} else if c, read := p.spotCost(s, e, all, size, bestCost, true); c > 0 {
+			// a cost under its bound is summed in full, every box's
+			// misreading too, so it tells whether the spot reads as its own
+			whole := c < bestCost
 			if whole {
 				best, bestCost = s, c
 			}
-			if p.bare(s, e, all, size) && p.ownAt(s, e, all, size) {
+			if p.bare(s, e, all, size) && (whole && read == 0 || !whole && p.ownAt(s, e, all, size)) {
 				if !whole {
-					c = p.spotCost(s, e, all, size, math.Inf(1), false)
+					c, _ = p.spotCost(s, e, all, size, math.Inf(1), false)
 				}
 				ownBest, ownCost = s, c
 			}
