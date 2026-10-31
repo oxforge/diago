@@ -25,6 +25,7 @@ type nesting struct {
 	flat       []float64          // per node: its cross-axis position in the whole-graph seed (S9); nil without groups
 	index      map[string]int     // per node id: its index
 	cgs        []congruence       // the congruent sibling groups (S12)
+	degraded   []congruence       // the sets of sibling groups that degraded (S12), their members unmapped: a stand-in still keeps their fans' terminals on the source's ports (S7; S12, Rule C)
 	copies     map[int]copying    // per container whose level copies another's: where from (S12, Rule A)
 	titleW     []float64          // per container: the width of the title its box makes room for (S9, S12)
 	titleBelow []float64          // per container: the reach of the title band its box makes room for below TitleMid (S9, S12)

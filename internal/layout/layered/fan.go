@@ -195,11 +195,12 @@ func (n *nesting) spreadBeyond(pg *model.PositionedGraph, cg congruence) [2]floa
 	return [2]float64{src.Y - src.Height/2, src.Y + src.Height/2}
 }
 
-// standIn is the group that stands in for congruence cg's source at the
-// members' level (S12, Rule C), or -1: the group the source lies in, when
-// that group is a child of the members' parent, is no set's group and
-// copies no level (Rule A). A source deeper inside, outside the members'
-// parent, or in a set's group or a copy has none.
+// standIn is the group that stands in for set cg's source at the members'
+// level (S12, Rule C), a congruence's or a degraded set's, or -1: the
+// group the source lies in, when that group is a child of the members'
+// parent, is no congruence's group and copies no level (Rule A). A source
+// deeper inside, outside the members' parent, or in a congruence's group
+// or a copy has none.
 func (n *nesting) standIn(cg congruence) int {
 	k := n.tree.In[cg.source]
 	if k == cg.parent || n.tree.Containers[k].Parent != cg.parent {
@@ -216,13 +217,14 @@ func (n *nesting) standIn(cg congruence) int {
 	return k
 }
 
-// sourceFans lists, per congruence whose source container c stands in for
-// (standIn), the level edges from the source to their terminals, which S7
-// keeps at the source's ports (Separation; S12, Rule C).
+// sourceFans lists, per set whose source container c stands in for
+// (standIn), a congruence or a set that degraded (n.degraded), the level
+// edges from the source into the set's groups, whose terminals S7 keeps on
+// the source's ports (Separation; S12, Rule C).
 func (n *nesting) sourceFans(c int) [][]int {
 	l := n.levels[c]
 	var out [][]int
-	for _, cg := range n.cgs {
+	for _, cg := range slices.Concat(n.cgs, n.degraded) {
 		if n.standIn(cg) != c {
 			continue
 		}

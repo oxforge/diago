@@ -54,11 +54,14 @@ type copying struct {
 // it copy, trace its copy back to the representative's origin (Rule A);
 // one that does not degrades the whole set, and so does a level of a
 // member's subtree that cannot copy its counterpart (copy_mismatch). Each
-// set kept makes its members copy (n.copies) before the next is sought.
+// set kept makes its members copy (n.copies) before the next is sought;
+// each set that degrades joins n.degraded, its members unmapped, whose
+// fans a stand-in still keeps on the source's ports (Rule C, sourceFans).
 func (n *nesting) congruences(ctx context.Context) []congruence {
 	var out []congruence
 	held := map[int]bool{}
 	n.copies = map[int]copying{}
+	n.degraded = nil
 	for _, c := range n.tree.Preorder(0) {
 		for s := range n.g.Nodes {
 			fed := n.fed(c, s, held)
@@ -79,11 +82,14 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 				cg.members = append(cg.members, k)
 				cg.maps = append(cg.maps, m)
 			}
+			degraded := congruence{source: s, parent: c, rep: fed[0], members: fed[1:]}
 			if cg.members == nil {
+				n.degraded = append(n.degraded, degraded)
 				continue
 			}
 			if k, err := n.copyMembers(&cg); err != nil {
 				n.degrade(ctx, s, cg.rep, k, "copy_mismatch", err)
+				n.degraded = append(n.degraded, degraded)
 				continue
 			}
 			for _, k := range fed {

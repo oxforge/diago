@@ -3,6 +3,7 @@ package layered
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -967,12 +968,71 @@ func setsOfBalancers(t *testing.T) model.Graph {
 // bends each. The fan-out is reported, with no congruence_fanout_skipped
 // record, and the layout meets the output contract.
 func TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup(t *testing.T) {
+	g := groupedSource(t, nil)
+	fanBendsAsWithoutEdge(t, g, func(t *testing.T, name string, pg *model.PositionedGraph, buf *bytes.Buffer) {
+		require.Len(t, pg.AppliedCongruences, 1, name)
+		assert.Len(t, pg.AppliedCongruences[0].FanOut, 4, "%s: the fan-out is reported", name)
+		for _, d := range decisions(t, buf, "congruence") {
+			assert.NotContains(t, d, "congruence_fanout_skipped", name)
+		}
+	})
+}
+
+// TestLayout_ADegradedSetsFanFromAGroupedSourceBendsAsWithoutItsGroup pins
+// S12's stand-in for a set that degrades (Rule C) and S7's fan terminals
+// (Separation): the grouped source's example with a database in C and in
+// D, so that C does not correspond to A (node_count) and the set degrades.
+// In every direction and both profiles each wire of lb's fan bends as
+// often as with Edge removed, and under RIGHT and LEFT on screen lb->a_in
+// and lb->d_in twice each, where the terminal gap set Edge's terminals
+// wider than lb's face and both jogged inside Edge, four bends each. No
+// congruence applies, and the layout meets the output contract.
+func TestLayout_ADegradedSetsFanFromAGroupedSourceBendsAsWithoutItsGroup(t *testing.T) {
+	g := groupedSource(t, func(spec map[string]any) {
+		for _, dc := range []string{"c", "d"} {
+			spec["nodes"] = append(spec["nodes"].([]any), map[string]any{"id": dc + "_db", "label": "DB"})
+			spec["edges"] = append(spec["edges"].([]any), map[string]any{"from": dc + "_app", "to": dc + "_db"})
+			for _, gr := range spec["groups"].([]any) {
+				if m := gr.(map[string]any); m["id"] == dc {
+					m["contains"] = append(m["contains"].([]any), dc+"_db")
+				}
+			}
+		}
+	})
+	fanBendsAsWithoutEdge(t, g, func(t *testing.T, name string, pg *model.PositionedGraph, buf *bytes.Buffer) {
+		assert.Empty(t, pg.AppliedCongruences, name)
+		assert.Contains(t, decisions(t, buf, "congruence"), "congruence_degraded node_count", name)
+	})
+}
+
+// groupedSource is testdata/a-fan-from-a-grouped-source.json, edited by
+// edit when it is not nil: lb in a group of its own, Edge, the first
+// group, feeds four groups, A to D, each an ingress over an app server.
+func groupedSource(t *testing.T, edit func(spec map[string]any)) model.Graph {
+	t.Helper()
 	raw, err := os.ReadFile("testdata/a-fan-from-a-grouped-source.json")
 	require.NoError(t, err)
+	if edit != nil {
+		var spec map[string]any
+		require.NoError(t, json.Unmarshal(raw, &spec))
+		edit(spec)
+		raw, err = json.Marshal(spec)
+		require.NoError(t, err)
+	}
 	g, err := schema.ParseFlow(raw)
 	require.NoError(t, err)
 	require.Equal(t, "edge", g.Groups[0].ID)
-	bare := *g
+	return *g
+}
+
+// fanBendsAsWithoutEdge lays g, a grouped source's fan (groupedSource), out
+// in every direction and both profiles, and asserts that each of lb's four
+// wires bends as often as with Edge removed, that under RIGHT and LEFT on
+// screen lb->a_in and lb->d_in bend twice, and that the layout meets the
+// output contract; then check, given the layout and its debug records.
+func fanBendsAsWithoutEdge(t *testing.T, g model.Graph, check func(t *testing.T, name string, pg *model.PositionedGraph, buf *bytes.Buffer)) {
+	t.Helper()
+	bare := g
 	bare.Groups = g.Groups[1:]
 	fan := []string{"lb->a_in#0", "lb->b_in#0", "lb->c_in#0", "lb->d_in#0"}
 	for _, dir := range textDirs {
@@ -984,7 +1044,7 @@ func TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup(t *testing.T) {
 			}
 			g.Direction, bare.Direction = dir, dir
 			ctx, buf := layoutdbgtest.Capture()
-			pg, err := Layout(ctx, *g, cfg, nil)
+			pg, err := Layout(ctx, g, cfg, nil)
 			require.NoError(t, err, name)
 			pb, err := Layout(context.Background(), bare, cfg, nil)
 			require.NoError(t, err, name)
@@ -996,12 +1056,8 @@ func TestLayout_AGroupedSourcesFanBendsAsWithoutItsGroup(t *testing.T) {
 					assert.Len(t, edge(t, pg, id).Points, 4, "%s: %s bends twice", name, id)
 				}
 			}
-			require.Len(t, pg.AppliedCongruences, 1, name)
-			assert.Len(t, pg.AppliedCongruences[0].FanOut, 4, "%s: the fan-out is reported", name)
-			for _, d := range decisions(t, buf, "congruence") {
-				assert.NotContains(t, d, "congruence_fanout_skipped", name)
-			}
-			assert.Empty(t, contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(*g), Text: text}), name)
+			check(t, name, pg, buf)
+			assert.Empty(t, contract.Check(pg, contract.Options{Limits: lim, Direction: dir, EdgeIDs: ids(g), Text: text}), name)
 		}
 	}
 }
