@@ -28,7 +28,7 @@ func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config,
 	}
 	keepRanked(ctx, g, prev, ranked)
 	if !flats {
-		return nested(ctx, g, sizes, cfg, dir, prev, held)
+		return nested(ctx, g, sizes, cfg, dir, prev, held, nil)
 	}
 	pg, err := settle(ctx, g, sizes, cfg, dir, prev, held, ranked)
 	if err != nil {
@@ -84,13 +84,16 @@ func nestedRanked(ctx context.Context, g model.Graph, sizes []size.Size, cfg Con
 	rg := g
 	rg.Edges = make([]model.Edge, 0, len(g.Edges))
 	var at []int // per edge of rg: its index in g
+	var flats []model.Edge
 	for i, e := range g.Edges {
 		if ranked[i] {
 			rg.Edges = append(rg.Edges, e)
 			at = append(at, i)
+		} else {
+			flats = append(flats, e)
 		}
 	}
-	pg, err := nested(ctx, rg, sizes, cfg, dir, prev, held)
+	pg, err := nested(ctx, rg, sizes, cfg, dir, prev, held, flats)
 	if err != nil {
 		return nil, err
 	}

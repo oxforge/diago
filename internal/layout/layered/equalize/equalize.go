@@ -17,9 +17,9 @@ import (
 // its height gain: twice the 0.3 slant in a DOWN or UP screen layout,
 // where the parallelogram's sides lean with its height and the stretch its
 // top and bottom edges share keeps its width, and 0 otherwise. The edges
-// are shared with lv; the nodes are copied.
+// and the flat partners (Follow) are shared with lv; the nodes are copied.
 func Apply(ctx context.Context, lv *lgraph.Level, layers []int, slant float64) *lgraph.Level {
-	out := &lgraph.Level{Nodes: slices.Clone(lv.Nodes), Edges: lv.Edges}
+	out := &lgraph.Level{Nodes: slices.Clone(lv.Nodes), Edges: lv.Edges, Follow: lv.Follow}
 	// Nodes and groups stretch apart: a row's nodes take its tallest node's
 	// extent, its groups its tallest group's (S4, S9).
 	rows := make([][]int, 2*lgraph.LayerCount(layers))

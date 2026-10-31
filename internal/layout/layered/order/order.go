@@ -59,11 +59,86 @@ type Options struct {
 // replacement seeding the next round, until none replaces it, so the
 // ordering is its own anchored ordering (S13), or until maxReplacements
 // did. A vertex in a band (lgraph.Graph.Bands) stays in it (S6, Bands).
-// A done ctx stops it at the next sweep, transposition round, side move,
-// loop transposition pass or cascade move, with the best ordering so
-// far: every vertex once, on its own layer.
+// A node that follows a flat partner on its layer (lgraph.Level.Follow)
+// takes no part: the layers are ordered without it, from the seed without
+// it, and it is then put beside its partner (beside). A done ctx stops it
+// at the next sweep, transposition round, side move, loop transposition
+// pass or cascade move, with the best ordering so far: every vertex once,
+// on its own layer.
 func Minimize(ctx context.Context, g *lgraph.Graph, o Options) [][]int {
-	return settle(ctx, g, o, maxReplacements)
+	follow := followers(g)
+	if follow == nil {
+		return settle(ctx, g, o, maxReplacements)
+	}
+	work := *g
+	work.Layers = snapshot(g.Layers)
+	for l, layer := range work.Layers {
+		work.Layers[l] = slices.DeleteFunc(layer, func(v int) bool { return follow[v] >= 0 })
+	}
+	return beside(ctx, g, settle(ctx, &work, o, maxReplacements), follow)
+}
+
+// followers returns, per vertex of g, the vertex it follows (S6, Flat
+// partners): for a node that follows a flat partner on its own layer
+// (lgraph.Level.Follow), that partner, and -1 for every other vertex; nil
+// when no vertex follows one.
+func followers(g *lgraph.Graph) []int {
+	var out []int
+	for v, vx := range g.Vertices {
+		if vx.Node < 0 {
+			continue
+		}
+		p := g.Level.Follows(vx.Node)
+		if p < 0 || g.Vertices[p].Layer != vx.Layer {
+			continue
+		}
+		if out == nil {
+			out = make([]int, len(g.Vertices))
+			for w := range out {
+				out[w] = -1
+			}
+		}
+		out[v] = p
+	}
+	return out
+}
+
+// beside puts every vertex that follows a partner (follow) next to it in
+// layers, the order of the others (S6, Flat partners): on the side of the
+// partner it lies on in g's order, the seed, just left of the partner or
+// just right of it, several on one side in their seed order. Each
+// follower_ordered record names the node, its partner and the side.
+func beside(ctx context.Context, g *lgraph.Graph, layers [][]int, follow []int) [][]int {
+	seed := g.Index()
+	left, right := map[int][]int{}, map[int][]int{}
+	for _, layer := range g.Layers {
+		for _, v := range layer {
+			p := follow[v]
+			if p < 0 {
+				continue
+			}
+			side := "right"
+			if seed[v] < seed[p] {
+				left[p] = append(left[p], v)
+				side = "left"
+			} else {
+				right[p] = append(right[p], v)
+			}
+			layoutdbg.Decision(ctx, "follower_ordered",
+				"phase", "order", "module", "diago", "spec_ref", "S6",
+				"node", g.Vertices[v].ID, "partner", g.Vertices[p].ID, "side", side)
+		}
+	}
+	out := make([][]int, len(layers))
+	for l, layer := range layers {
+		out[l] = make([]int, 0, len(g.Layers[l]))
+		for _, v := range layer {
+			out[l] = append(out[l], left[v]...)
+			out[l] = append(out[l], v)
+			out[l] = append(out[l], right[v]...)
+		}
+	}
+	return out
 }
 
 // settle is Minimize with at most most orderings replacing the best.

@@ -30,6 +30,7 @@ type nesting struct {
 	prev       *model.LayoutHints // the previous layout's carrier (S13); nil for a fresh layout
 	prevR      map[string]bool    // the edges it reversed that the graph has
 	held       holds              // the edges that keep room for their labels (S8, Label room); nil for none
+	follow     []int              // per node: the flat partner it follows (S3 and S6, Flat partners; followers), -1 for none; nil for none
 }
 
 // scope is one container's level: its nodes stand for its direct
@@ -59,10 +60,13 @@ type scope struct {
 
 // nested lays g out level by level (S9), anchored on prev when it is not
 // nil (S13), keeping room for the labels of the edges held names (S8,
-// Label room), and returns the positioned graph in the engine's
-// top-to-bottom frame, labels not yet placed, with its carrier.
-func nested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds) (*model.PositionedGraph, error) {
-	n, err := arrangeNested(ctx, g, sizes, cfg, dir, prev, held)
+// Label room), each node whose only edges are flat placed beside the
+// flat partner it follows (S3 and S6, Flat partners; followers), and
+// returns the positioned graph in the engine's top-to-bottom frame,
+// labels not yet placed, with its carrier. flats are the flat edges g
+// leaves out, in edge order: on no level (S9, Flat edges).
+func nested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds, flats []model.Edge) (*model.PositionedGraph, error) {
+	n, err := arrangeNested(ctx, g, sizes, cfg, dir, prev, held, flats)
 	if err != nil {
 		return nil, err
 	}
@@ -75,13 +79,15 @@ func nested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, d
 // arrangeNested builds g's levels and orients them top-down, seeds them
 // when g has groups, lays them out bottom-up and composes them (S9),
 // anchored on prev when it is not nil (S13), each edge held names keeping
-// room for its label in every level that carries it (S8, Label room).
-func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds) (*nesting, error) {
+// room for its label in every level that carries it (S8, Label room), and
+// each node that follows a flat partner among flats (followers) beside it.
+func arrangeNested(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds, flats []model.Edge) (*nesting, error) {
 	t, err := nest.Build(g)
 	if err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
 	}
-	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: nodeIndex(g), prev: prev, held: held}
+	index := nodeIndex(g)
+	n := &nesting{g: g, cfg: cfg, dir: dir, sizes: sizes, tree: t, levels: make([]*scope, len(t.Containers)), index: index, prev: prev, held: held, follow: followers(g, t, index, flats)}
 	n.prevR = n.readPrevious(ctx)
 	if len(g.Groups) > 0 {
 		if n.flat, err = n.seed(ctx); err != nil {
@@ -190,8 +196,57 @@ func (n *nesting) build(ctx context.Context, c int) {
 			flips = append(flips, (bottom && end == 1) || (!bottom && end == 0))
 		}
 	}
+	if n.follow != nil {
+		for node, v := range l.nodeAt {
+			if p := n.follow[node]; p >= 0 {
+				if l.lv.Follow == nil {
+					l.lv.Follow = make([]int, len(l.lv.Nodes))
+					for w := range l.lv.Follow {
+						l.lv.Follow[w] = -1
+					}
+				}
+				l.lv.Follow[v] = l.nodeAt[p]
+			}
+		}
+	}
 	l.reversed = cycle.Break(ctx, l.lv, flips)
 	n.levels[c] = l
+}
+
+// followers returns, per node of g, the node it follows (S3, Flat
+// partners): for a node that no edge of g touches, not even a self-loop, the
+// first other end, in edge order of flats, that lies in the node's own
+// container and that an edge of g touches, -1 when none does or for a
+// node an edge touches; nil when no node follows one. g's edges are the
+// ordinary ones, a node they leave alone is isolated in its level, and
+// one they touch is not; flats are the flat edges g leaves out, so a node
+// follows a partner of its own level, never one that follows.
+func followers(g model.Graph, t *nest.Tree, index map[string]int, flats []model.Edge) []int {
+	if len(flats) == 0 {
+		return nil
+	}
+	touched := make([]bool, len(g.Nodes))
+	for _, e := range g.Edges {
+		touched[index[e.From]], touched[index[e.To]] = true, true
+	}
+	var out []int
+	for _, e := range flats {
+		a, b := index[e.From], index[e.To]
+		for _, end := range [2][2]int{{a, b}, {b, a}} {
+			v, p := end[0], end[1]
+			if touched[v] || !touched[p] || t.In[v] != t.In[p] || (out != nil && out[v] >= 0) {
+				continue
+			}
+			if out == nil {
+				out = make([]int, len(g.Nodes))
+				for w := range out {
+					out[w] = -1
+				}
+			}
+			out[v] = p
+		}
+	}
+	return out
 }
 
 // inside reports whether node lies inside container c, which lies inside

@@ -134,13 +134,15 @@ The line style carries meaning, and it survives in text art:
   own traffic, a sync between two services at one level); diago puts its ends
   side by side when it can. It is independent of `direction`: a flat edge
   keeps the arrowheads its `direction` gives it. A node whose only edges are
-  flat is placed as an unconnected node, not beside its partner, so keep one
-  of its links ordinary: a standby database with nothing else attached keeps
-  its replication edge from the primary ordinary, which places it after the
-  primary in the flow's direction. Do not mark a link flat when it is part of
-  the flow (a request, a dependency, a pipeline step), and never on a
-  self-loop. With no clean side route, diago lays it out as an ordinary edge
-  and warns `flat-edge-ranked`.
+  flat sits beside the first of its flat partners that other edges place in
+  its own group, on that partner's row: a standby database with nothing else
+  attached sits beside the primary it replicates from. A flat pair or chain
+  with no ordinary edge, or a node whose flat partners all lie in other
+  groups, has nothing to sit beside and is placed as an unconnected node, so
+  keep one of its links ordinary there. Do not mark a link flat when it is
+  part of the flow (a request, a dependency, a pipeline step), and never on
+  a self-loop. With no clean side route, diago lays it out as an ordinary
+  edge and warns `flat-edge-ranked`.
 
 ## Color
 

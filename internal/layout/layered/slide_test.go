@@ -126,7 +126,7 @@ func TestLayout_NoAnchorSlidesInACongruentGroup(t *testing.T) {
 		t.Helper()
 		g.Direction = model.Right
 		ctx := context.Background()
-		n, err := arrangeNested(ctx, g, size.Measure(ctx, g, cfg.Size), cfg, model.Right, nil, nil)
+		n, err := arrangeNested(ctx, g, size.Measure(ctx, g, cfg.Size), cfg, model.Right, nil, nil, nil)
 		require.NoError(t, err)
 		return n
 	}

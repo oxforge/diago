@@ -67,6 +67,18 @@ type Anchor struct {
 type Level struct {
 	Nodes []Node
 	Edges []Edge
+	// Follow gives, per node, the node of the level it follows: for a node
+	// whose only edges are flat, the flat partner whose layer it takes and
+	// beside which it is ordered (S3, S6), -1 for none; nil for none.
+	Follow []int
+}
+
+// Follows returns the node that node v follows (Follow), or -1 for none.
+func (lv *Level) Follows(v int) int {
+	if lv.Follow == nil {
+		return -1
+	}
+	return lv.Follow[v]
 }
 
 // SelfLoop reports whether edge e joins a node to itself.

@@ -703,3 +703,85 @@ func TestSides_SkipsAMoveThatLeavesTheOrderUnchanged(t *testing.T) {
 	assert.Zero(t, c)
 	assert.Zero(t, ran, "the left move runs no sweep")
 }
+
+// follow builds specs on the given layers, each node of follows by id
+// following its partner by id (lgraph.Level.Follow).
+func follow(t *testing.T, layers []int, follows map[string]string, specs ...string) *lgraph.Graph {
+	t.Helper()
+	g := build(t, layers, nil, nil, specs...)
+	lv := g.Level
+	index := func(id string) int {
+		i := slices.IndexFunc(lv.Nodes, func(n lgraph.Node) bool { return n.ID == id })
+		require.GreaterOrEqual(t, i, 0, id)
+		return i
+	}
+	lv.Follow = make([]int, len(lv.Nodes))
+	for i := range lv.Follow {
+		lv.Follow[i] = -1
+	}
+	for f, p := range follows {
+		lv.Follow[index(f)] = index(p)
+	}
+	return g
+}
+
+// TestMinimize_PutsAFollowerBesideItsPartner pins S6's flat partners: a
+// node that follows a partner on its layer is left out of the order and
+// put next to the partner, on the partner's side it lies on in the seed,
+// several on one side in seed order; the other vertices take the order
+// the level has without it. Each graph crosses a -> d and b -> c, which
+// the order untangles to d c, moving c away from where the seed has f.
+func TestMinimize_PutsAFollowerBesideItsPartner(t *testing.T) {
+	ctx := context.Background()
+	t.Run("on the right, as in the seed", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "c", "d", "f", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "c", "f"}}, ids(g))
+	})
+	t.Run("on the left, as in the seed", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "c"}, "a", "b", "f", "c", "d", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f", "c"}}, ids(g))
+	})
+	t.Run("two followers, one on each side", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "f1", "c", "d", "f2", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "f1", "c", "f2"}}, ids(g))
+	})
+	t.Run("two followers on one side keep their seed order", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "c", "f2", "d", "f1", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"d", "c", "f2", "f1"}}, ids(g))
+	})
+	t.Run("the control: without the partner, a lone vertex", func(t *testing.T) {
+		g := build(t, []int{0, 0, 1, 1, 1}, nil, nil, "a", "b", "f", "c", "d", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"f", "d", "c"}}, ids(g), "f targets its own index, 0, and d ties it later in the seed")
+	})
+	t.Run("a partner on another layer is not followed", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1}, map[string]string{"f": "a"}, "a", "b", "f", "c", "d", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		assert.Equal(t, [][]string{{"a", "b"}, {"f", "d", "c"}}, ids(g))
+	})
+	t.Run("seeded from it, it keeps it", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "f1", "c", "d", "f2", "a->d", "b->c")
+		g.Layers = Minimize(ctx, g, Options{})
+		want := snapshot(g.Layers)
+		assert.Equal(t, want, Minimize(ctx, g, Options{Anchored: true}))
+	})
+	t.Run("the record names the node, its partner and the side", func(t *testing.T) {
+		g := follow(t, []int{0, 0, 1, 1, 1, 1}, map[string]string{"f1": "c", "f2": "c"}, "a", "b", "f1", "c", "d", "f2", "a->d", "b->c")
+		dbg, buf := layoutdbgtest.Capture()
+		Minimize(dbg, g, Options{})
+		var got []map[string]any
+		for _, entry := range layoutdbgtest.Records(t, buf) {
+			if entry["decision"] == "follower_ordered" {
+				got = append(got, map[string]any{"node": entry["node"], "partner": entry["partner"], "side": entry["side"]})
+			}
+		}
+		assert.Equal(t, []map[string]any{
+			{"node": "f1", "partner": "c", "side": "left"},
+			{"node": "f2", "partner": "c", "side": "right"},
+		}, got)
+	})
+}

@@ -1068,6 +1068,53 @@ func TestLayout_DeterministicFewestCrossings(t *testing.T) {
 	}
 }
 
+// TestLayout_DeterministicFlatPartners is C1 for S3's and S6's flat
+// partners: the partner a flat-only node follows, the first in edge order
+// of those an edge of its level touches, and the side of it the node
+// takes, the one it lies on in the seed, several on one side in seed
+// order. The graph is testdata/a-flat-only-node-beside-its-partner.json
+// with Standby's twin Replica declared before Primary, each flat-only
+// with flat edges from API and from Primary, Replica's to Primary first.
+// It confirms under DOWN on screen that Standby follows API and Replica
+// Primary, Replica on Primary's left and Standby on API's right
+// (follower_ordered), then that the layout repeats byte-identically, 50
+// times, in every direction, in both profiles.
+func TestLayout_DeterministicFlatPartners(t *testing.T) {
+	raw, err := os.ReadFile("testdata/a-flat-only-node-beside-its-partner.json")
+	require.NoError(t, err)
+	g, err := schema.ParseFlow(raw)
+	require.NoError(t, err)
+	g.Nodes = slices.Insert(g.Nodes, 2, model.Node{ID: "replica", Label: "Replica", Shape: model.ShapeCylinder})
+	g.Edges = append(g.Edges[:2:2],
+		model.Edge{ID: "api->standby#0", From: "api", To: "standby", Flat: true},
+		model.Edge{ID: "primary->replica#0", From: "primary", To: "replica", Flat: true},
+		model.Edge{ID: "api->replica#0", From: "api", To: "replica", Flat: true},
+		model.Edge{ID: "primary->standby#0", From: "primary", To: "standby", Flat: true})
+	ctx, buf := layoutdbgtest.Capture()
+	_, err = Layout(ctx, *g, screen(), nil)
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, r := range layoutdbgtest.Records(t, buf) {
+		if r["decision"] == "follower_ordered" {
+			got[r["node"].(string)] = fmt.Sprint(r["partner"], " ", r["side"])
+		}
+	}
+	require.Equal(t, map[string]string{"standby": "api right", "replica": "primary left"}, got)
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		for _, text := range []bool{false, true} {
+			g.Direction = dir
+			cfg := screen()
+			if text {
+				cfg = TextConfig(dir)
+			}
+			first := runLayout(t, *g, cfg)
+			for range 49 {
+				require.Equal(t, first, runLayout(t, *g, cfg), "%s text=%v", dir, text)
+			}
+		}
+	}
+}
+
 // TestLayout_DeterministicTextFaces is C1 for S8's room for a text face's
 // ports: the corners a node grows at, in place or before placement, in
 // node order and low corner first, before placement once at each corner;

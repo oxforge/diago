@@ -122,27 +122,145 @@ func TestLayout_AFlatEdgeRanksNothing(t *testing.T) {
 	}
 }
 
-// TestLayout_ANodeWithOnlyFlatEdgesIsIsolated pins S9's Flat edges with
-// S3's isolated nodes: n, whose only edge is flat, is placed as an
-// isolated node, exactly where it lies with no edge at all, and the flat
-// edge is routed on that layout.
-func TestLayout_ANodeWithOnlyFlatEdgesIsIsolated(t *testing.T) {
-	for _, text := range []bool{false, true} {
-		pg, recs := layLogged(t, flatten(graph(t, nil, "a->b", "a->c", "b->d", "n->d"), "n->d#0"), model.Down, text)
-		alone, _ := layFlat(t, graph(t, nil, "a->b", "a->c", "b->d", "n"), model.Down, text)
-		assert.Equal(t, alone.Nodes, pg.Nodes, "text=%v: every node where it lies without the flat edge", text)
-		assert.GreaterOrEqual(t, len(edge(t, pg, "n->d#0").Points), 2)
-		isolated, routed := 0, 0
-		for _, rec := range recs {
-			switch {
-			case rec["decision"] == "isolated_placed" && rec["node"] == "n":
-				isolated++
-			case rec["decision"] == "flat_edge_routed" && rec["edge"] == "n->d#0":
-				routed++
+// partnerFile is the public remake of a flat-only node beside its
+// partner: Web -> API -> Primary, and Standby, whose only edge is the
+// flat replication edge from Primary.
+const partnerFile = "a-flat-only-node-beside-its-partner.json"
+
+// besides reports where node id lies against node partner in pg's root
+// scope, read off the carrier (C18): on partner's layer, and next to it
+// in that layer's order.
+func besides(t *testing.T, pg *model.PositionedGraph, id, partner string) (onLayer, next bool) {
+	t.Helper()
+	sc := pg.LayoutHints.Scopes[""]
+	l, ok := sc.Layers[id]
+	require.True(t, ok, "%s in the root scope", id)
+	return l == sc.Layers[partner], l == sc.Layers[partner] && (sc.Order[id] == sc.Order[partner]+1 || sc.Order[id] == sc.Order[partner]-1)
+}
+
+// follows is the partner the isolated_placed records among recs name for
+// node id, the last run's, or "" when none does.
+func follows(recs []map[string]any, id string) string {
+	out := ""
+	for _, rec := range recs {
+		if rec["decision"] == "isolated_placed" && rec["node"] == id {
+			out, _ = rec["follows"].(string)
+		}
+	}
+	return out
+}
+
+// TestLayout_AFlatOnlyNodeSitsBesideItsPartner pins S3's and S6's flat
+// partners on testdata/a-flat-only-node-beside-its-partner.json, in every
+// direction and both profiles: Standby, whose only edge is Primary's
+// flat replication edge, follows Primary (isolated_placed), takes its
+// layer (S3) and its place next to it in the layer (S6), and the
+// replication runs straight across the flow between their facing sides
+// (S9, Flat edges); anchored on its own carrier the layout repeats
+// (C18.1). The subtests: of two ranked partners Standby follows the first
+// in edge order; inside a group with its partner it follows it there,
+// through the whole-graph seed (S9) and the group's level; a node that
+// only a deletion leaves with flat edges
+// (Monitor's edge into Standby gone) follows its partner at once,
+// anchored on the layout before it, leaving the layer it adopted, and the
+// layout anchored on that one repeats it (C18.5); and the controls, a
+// flat pair with no ordinary edge and a partner in another group, place
+// the flat-only node as any isolated node, exactly where it lies without
+// the flat edge.
+func TestLayout_AFlatOnlyNodeSitsBesideItsPartner(t *testing.T) {
+	dirs := []model.Direction{model.Down, model.Up, model.Right, model.Left}
+	for _, dir := range dirs {
+		for _, text := range []bool{false, true} {
+			pg, recs := layLogged(t, readFlow(t, partnerFile, dir), dir, text)
+			onLayer, next := besides(t, pg, "standby", "primary")
+			assert.True(t, onLayer, "%s text=%v: Standby on Primary's layer", dir, text)
+			assert.True(t, next, "%s text=%v: Standby next to Primary", dir, text)
+			assert.Equal(t, "primary", follows(recs, "standby"), "%s text=%v", dir, text)
+			rep := edge(t, pg, "primary->standby#0")
+			require.False(t, rep.FlatRanked, "%s text=%v: the replication routed flat", dir, text)
+			assert.Equal(t, "straight", routed(t, recs, "primary->standby#0")["kind"], "%s text=%v", dir, text)
+			require.Len(t, rep.Points, 2, "%s text=%v: one run", dir, text)
+			assert.InDelta(t, along(rep.Points[0], dir), along(rep.Points[1], dir), 1e-6, "%s text=%v: across the flow", dir, text)
+
+			cfg := screen()
+			if text {
+				cfg = TextConfig(dir)
+			}
+			again, _ := anchored(t, readFlow(t, partnerFile, dir), cfg, pg.LayoutHints)
+			assert.Equal(t, layoutJSON(t, pg), layoutJSON(t, again), "%s text=%v: anchored on its own carrier", dir, text)
+		}
+	}
+	t.Run("of two ranked partners, the first in edge order", func(t *testing.T) {
+		for _, first := range []string{"api", "primary"} {
+			second := map[string]string{"api": "primary", "primary": "api"}[first]
+			for _, dir := range dirs {
+				for _, text := range []bool{false, true} {
+					g := readFlow(t, partnerFile, dir)
+					g.Edges = append(g.Edges[:2:2],
+						model.Edge{ID: first + "->standby#0", From: first, To: "standby", Flat: true},
+						model.Edge{ID: second + "->standby#0", From: second, To: "standby", Flat: true})
+					pg, recs := layLogged(t, g, dir, text)
+					onLayer, next := besides(t, pg, "standby", first)
+					assert.True(t, onLayer && next, "%s text=%v: Standby beside %s", dir, text, first)
+					assert.Equal(t, first, follows(recs, "standby"), "%s text=%v", dir, text)
+					assert.Equal(t, "straight", routed(t, recs, first+"->standby#0")["kind"], "%s text=%v", dir, text)
+				}
 			}
 		}
-		assert.Equal(t, [2]int{1, 1}, [2]int{isolated, routed}, "text=%v: n placed as an isolated node, then n -> d routed", text)
-	}
+	})
+	t.Run("a partner in the node's own group", func(t *testing.T) {
+		for _, dir := range dirs {
+			for _, text := range []bool{false, true} {
+				g := grouped(readFlow(t, partnerFile, dir), model.Group{ID: "site", Label: "Site", Contains: []string{"primary", "standby"}})
+				pg, recs := layLogged(t, g, dir, text)
+				sc := pg.LayoutHints.Scopes["site"]
+				assert.Equal(t, sc.Layers["primary"], sc.Layers["standby"], "%s text=%v: Standby on Primary's layer in Site", dir, text)
+				assert.Contains(t, []int{-1, 1}, sc.Order["standby"]-sc.Order["primary"], "%s text=%v: Standby next to Primary in Site", dir, text)
+				assert.Equal(t, "primary", follows(recs, "standby"), "%s text=%v", dir, text)
+				assert.Equal(t, "straight", routed(t, recs, "primary->standby#0")["kind"], "%s text=%v", dir, text)
+			}
+		}
+	})
+	t.Run("a node a deletion leaves with flat edges only", func(t *testing.T) {
+		for _, text := range []bool{false, true} {
+			cfg := screen()
+			if text {
+				cfg = TextConfig(model.Down)
+			}
+			g := readFlow(t, partnerFile, model.Down)
+			g.Nodes = append(g.Nodes, model.Node{ID: "monitor", Label: "Monitor"})
+			g.Edges = append(g.Edges, model.Edge{ID: "monitor->standby#0", From: "monitor", To: "standby"})
+			before, _ := anchored(t, g, cfg, nil)
+			onLayer, _ := besides(t, before, "standby", "api")
+			require.True(t, onLayer, "text=%v: Monitor ranks Standby on API's layer", text)
+			require.Empty(t, before.LayoutHints.Ranked, "text=%v: the replication routed flat", text)
+			once, _ := anchored(t, without(g, "monitor"), cfg, before.LayoutHints)
+			onLayer, next := besides(t, once, "standby", "primary")
+			assert.True(t, onLayer && next, "text=%v: Standby beside Primary once Monitor is gone, its adopted layer left", text)
+			twice, _ := anchored(t, without(g, "monitor"), cfg, once.LayoutHints)
+			assert.Equal(t, layoutJSON(t, once), layoutJSON(t, twice), "text=%v", text)
+		}
+	})
+	t.Run("the control: a flat pair with no ordinary edge", func(t *testing.T) {
+		for _, text := range []bool{false, true} {
+			pg, recs := layLogged(t, flatten(graph(t, nil, "a->b", "a->c", "b->d", "m->n"), "m->n#0"), model.Down, text)
+			alone, _ := layFlat(t, graph(t, nil, "a->b", "a->c", "b->d", "m", "n"), model.Down, text)
+			assert.Equal(t, alone.Nodes, pg.Nodes, "text=%v: every node where it lies without the flat edge", text)
+			assert.Empty(t, follows(recs, "m")+follows(recs, "n"), "text=%v", text)
+			assert.False(t, edge(t, pg, "m->n#0").FlatRanked, "text=%v", text)
+		}
+	})
+	t.Run("the control: a partner in another group", func(t *testing.T) {
+		for _, text := range []bool{false, true} {
+			g := grouped(readFlow(t, partnerFile, model.Down), model.Group{ID: "site", Label: "Site", Contains: []string{"primary"}})
+			pg, recs := layLogged(t, g, model.Down, text)
+			cut := g
+			cut.Edges = g.Edges[:2]
+			alone, _ := layFlat(t, cut, model.Down, text)
+			assert.Equal(t, alone.Nodes, pg.Nodes, "text=%v: every node where it lies without the flat edge", text)
+			assert.Empty(t, follows(recs, "standby"), "text=%v", text)
+		}
+	})
 }
 
 // twoSites is twoDCs with a flat edge, a -> b's replication between the
