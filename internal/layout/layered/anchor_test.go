@@ -559,6 +559,40 @@ func TestAnchoring_AFirstRowOneLayoutLacksShiftsNothing(t *testing.T) {
 	assert.NotContains(t, strs(inG["missing"]), "a->c#0@2")
 }
 
+// TestAnchoring_ZeroIsTheCarriersFirstLayer: S13, rank. On a tie the
+// amount nearest zero wins, and zero puts the carrier's first layer, the
+// lowest its scope holds, on the longest-path layering's first. a, b and
+// d sat side by side on the top row, and a now feeds d. Unshifted, a, b,
+// c and e keep their layers and d moves below a; shifted one down, b, c,
+// d and e keep theirs and a, which would sit beside d, keeps none. Each
+// keeps four. At the root the carrier counts from 0; in group g, which x
+// feeds, from 1, below its first terminal row. Either way the unshifted
+// amount is the one nearest zero, so g's nodes keep the root's rows, one
+// lower.
+func TestAnchoring_ZeroIsTheCarriersFirstLayer(t *testing.T) {
+	was := map[string]int{"a": 0, "b": 0, "c": 1, "d": 0, "e": 1}
+	want := map[string]int{"a": 0, "b": 0, "c": 1, "d": 1, "e": 1}
+	specs := []string{"b->e", "b->c", "a->d"}
+
+	prev := model.NewLayoutHints()
+	maps.Copy(prev.Scope("").Layers, was)
+	pg, _ := anchored(t, graph(t, nil, specs...), screen(), prev)
+	assert.Equal(t, want, pg.LayoutHints.Scopes[""].Layers, "the control: at the root, the carrier counts from 0")
+
+	g := grouped(graph(t, nil, append([]string{"x->a"}, specs...)...),
+		model.Group{ID: "g", Label: "G", Contains: []string{"a", "b", "c", "d", "e"}})
+	prev = model.NewLayoutHints()
+	for id, l := range was {
+		prev.Scope("g").Layers[id] = l + 1
+	}
+	pg, _ = anchored(t, g, screen(), prev)
+	lower := map[string]int{}
+	for id, l := range want {
+		lower[id] = l + 1
+	}
+	assert.Equal(t, lower, pg.LayoutHints.Scopes["g"].Layers, "in g, below its first terminal row")
+}
+
 func TestAnchoring_AFlatEdgeInTheCarrier(t *testing.T) {
 	// S13 with S9's Flat edges: a flat edge is on no level, so the carrier
 	// is the one the graph without it writes (bare), with no slot and no

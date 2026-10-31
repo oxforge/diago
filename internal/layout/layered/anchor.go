@@ -137,13 +137,16 @@ func (n *nesting) scopePrevious(c int) *prevScope {
 
 // layers gives each node of lv its previous layer as the scope holds it,
 // or -1: a terminal, a node the scope does not hold, and a negative value
-// take none. rank aligns them with the level (S13).
+// take none. rank aligns them with the level (S13), its tie-break
+// measuring each amount from zero, so they count from the carrier's first
+// layer, the lowest the scope holds, as the longest-path layering counts
+// from its own: a first terminal row above that layer changes no tie.
 func (p *prevScope) layers(lv *lgraph.Level) []int {
 	out := make([]int, len(lv.Nodes))
 	for v, nd := range lv.Nodes {
 		out[v] = -1
 		if l, ok := p.sh.Layers[nd.ID]; ok && !nd.Terminal && l >= 0 {
-			out[v] = l
+			out[v] = l - p.lowest
 		}
 	}
 	return out

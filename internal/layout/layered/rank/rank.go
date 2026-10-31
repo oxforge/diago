@@ -18,9 +18,10 @@ import (
 // (S9) take rows of their own: the other nodes are layered without them,
 // a terminal whose edge leaves it takes a first row above them and one
 // whose edge enters it a last row below them. previous gives each node's
-// layer in a previous layout (S13), -1 for none, and nil gives none: a
-// node adopts it, aligned with the level, where the level still allows it
-// (Adopt) and then never moves.
+// layer in a previous layout (S13), counted from that layout's first
+// layer, -1 for none, and nil gives none: a node adopts it, aligned with
+// the level, where the level still allows it (Adopt) and then never
+// moves.
 func Assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []int) []int {
 	layers, _, _ := assign(ctx, lv, reversed, previous)
 	return layers
@@ -64,24 +65,24 @@ func assign(ctx context.Context, lv *lgraph.Level, reversed []bool, previous []i
 // Adopt returns layers, the longest-path layering, with the previous
 // layers adopted wherever the level still allows them (S13), and which
 // nodes adopted theirs; layers is not modified. previous holds one entry
-// per node of lv, as layers does: the node's layer in the previous
-// layout, or -1 for none. The previous layers are
-// first aligned with layers: shifted alike, by the amount under which the
-// most of them are adopted, among those that put one of them exactly on
-// its node's layer in layers, the highest the node can take; on a tie,
-// the one nearest zero, and of two as near the upward one. The nodes
-// previous gives a layer (previous[v] >= 0) are visited by descending
-// layer in layers, then in declaration order, so a node's successors are
-// settled before it. A node adopts its aligned previous layer when every
-// predecessor sits at least one layer above it and every successor can
-// sit at least one layer below it: a successor with a previous layer
-// where it now is, and one without as deep as its own successors let it
-// go. Then every node is pushed below its predecessors, which moves only
-// nodes without a previous layer, since adopting left them the room.
-// Tighten renumbers the result. An aligned layer past the int range
-// saturates at its end. S2 leaves lv acyclic; on a cyclic level, which
-// none is, the checks still end, and the push stops after one pass per
-// node and logs layer_cascade_bounded.
+// per node of lv, as layers does: the node's layer in the previous layout,
+// counted from that layout's first layer as layers counts from its own, or
+// -1 for none. The previous layers are first aligned with layers: shifted
+// alike, by the amount under which the most of them are adopted, among
+// those that put one of them exactly on its node's layer in layers, the
+// highest the node can take; on a tie, the one nearest zero, and of two as
+// near the upward one. The nodes previous gives a layer (previous[v] >= 0)
+// are visited by descending layer in layers, then in declaration order, so
+// a node's successors are settled before it. A node adopts its aligned
+// previous layer when every predecessor sits at least one layer above it
+// and every successor can sit at least one layer below it: a successor
+// with a previous layer where it now is, and one without as deep as its
+// own successors let it go. Then every node is pushed below its
+// predecessors, which moves only nodes without a previous layer, since
+// adopting left them the room. Tighten renumbers the result. An aligned
+// layer past the int range saturates at its end. S2 leaves lv acyclic; on
+// a cyclic level, which none is, the checks still end, and the push stops
+// after one pass per node and logs layer_cascade_bounded.
 func Adopt(ctx context.Context, lv *lgraph.Level, reversed []bool, layers, previous []int) ([]int, []bool) {
 	adj := adjacent(lv, reversed)
 	var visit, shifts []int
