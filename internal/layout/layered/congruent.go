@@ -87,7 +87,7 @@ func (n *nesting) congruences(ctx context.Context) []congruence {
 				n.degraded = append(n.degraded, degraded)
 				continue
 			}
-			if k, err := n.copyMembers(&cg); err != nil {
+			if k, err := n.copyMembers(ctx, &cg); err != nil {
 				n.degrade(ctx, s, cg.rep, k, "copy_mismatch", err)
 				n.degraded = append(n.degraded, degraded)
 				continue

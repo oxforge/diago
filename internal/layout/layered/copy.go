@@ -8,6 +8,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/route"
 	"github.com/oxforge/diago/internal/layout/layered/size"
+	"github.com/oxforge/diago/internal/layoutdbg"
 	"github.com/oxforge/diago/internal/model"
 )
 
@@ -20,7 +21,7 @@ import (
 // of those levels onto its copy (copyMap), and when one cannot be,
 // returns the member whose subtree holds it or starts its chain, with the
 // error, having made nothing copy and changed no reversal.
-func (n *nesting) copyMembers(cg *congruence) (int, error) {
+func (n *nesting) copyMembers(ctx context.Context, cg *congruence) (int, error) {
 	var takes []taking
 	reps := n.tree.Preorder(cg.rep)
 	for j, k := range cg.members {
@@ -45,7 +46,7 @@ func (n *nesting) copyMembers(cg *congruence) (int, error) {
 	// Every level maps now, so no copyReversals below fails.
 	for _, tk := range takes {
 		n.copies[tk.c] = tk.cp
-		if err := n.copyReversals(tk.cp.from, tk.c, tk.cp.m); err != nil {
+		if err := n.copyReversals(ctx, tk.cp.from, tk.c, tk.cp.m); err != nil {
 			return tk.k, err
 		}
 	}
@@ -90,16 +91,25 @@ func (n *nesting) chained(takes []taking) []taking {
 // when its counterpart is, whatever to's own search or a carrier's flips
 // made of it (S2, S13). Every later reader, the rows of a set found among
 // to's groups and the carrier, then reads the reversals the copy draws.
-// An error when from's level cannot be mapped onto to's (copyMap), with
-// no reversal changed.
-func (n *nesting) copyReversals(from, to int, m *correspondence) error {
+// Each reversal it changes has a reversal_overridden record: one to's own
+// search or a carrier's flips made, which S2's edge_reversed logged and
+// the copy drops, or one the copy adds. An error when from's level cannot
+// be mapped onto to's (copyMap), with no reversal changed.
+func (n *nesting) copyReversals(ctx context.Context, from, to int, m *correspondence) error {
 	_, edgeOf, err := n.copyMap(from, to, m)
 	if err != nil {
 		return err
 	}
 	rl, ml := n.levels[from], n.levels[to]
 	for le, me := range edgeOf {
+		if ml.reversed[me] == rl.reversed[le] {
+			continue
+		}
 		ml.reversed[me] = rl.reversed[le]
+		layoutdbg.Decision(ctx, "reversal_overridden",
+			"phase", "congruence", "module", "diago", "spec_ref", "S12",
+			"container", n.name(to), "edge", ml.lv.Edges[me].ID, "reversed", ml.reversed[me],
+			"from", n.name(from), "counterpart", rl.lv.Edges[le].ID)
 	}
 	return nil
 }
