@@ -117,14 +117,15 @@ func (p *placer) out(v float64, ring int, step, ext float64, high, rows bool) fl
 // length of their sides that runs through its box, which holds all of its
 // lines; in the text profile the cells of their sides that cross its row
 // (ink counts those along it). A spot clear but for them is taken only
-// when no spot of its ring is clear outright (S10).
+// when no spot of its ring is clear outright (S10). A side covers the box
+// only strictly inside it: the box-side rule of through covers wires only.
 func (p *placer) border(s Rect) float64 {
 	c := 0.0
 	for _, r := range p.cross {
 		c += area(s, r)
 	}
 	for _, g := range p.sides {
-		c += through(s, g)
+		c += inside(s, g, 0)
 	}
 	return c
 }
@@ -178,16 +179,24 @@ func area(a, b Rect) float64 {
 	return w * h
 }
 
-// through is the length of the axis-aligned segment seg (a box with one
-// zero extent) strictly inside box a.
-func through(a, seg Rect) float64 {
+// through is the length of another edge's axis-aligned segment seg (a box
+// with one zero extent) that runs through label box a (S10, C14.2): a
+// segment within noise of a side it runs along lies on that side and runs
+// through nothing, so that a box rebuilt from its center, whose side
+// rounding can move by a step, reads as a's.
+func through(a, seg Rect) float64 { return inside(a, seg, noise) }
+
+// inside is the length of the axis-aligned segment seg (a box with one
+// zero extent) inside box a, farther than tol from each side of a it runs
+// along.
+func inside(a, seg Rect, tol float64) float64 {
 	if seg.W == 0 {
-		if seg.X <= a.X || seg.X >= a.X+a.W {
+		if seg.X <= a.X+tol || seg.X >= a.X+a.W-tol {
 			return 0
 		}
 		return max(0, min(a.Y+a.H, seg.Y+seg.H)-max(a.Y, seg.Y))
 	}
-	if seg.Y <= a.Y || seg.Y >= a.Y+a.H {
+	if seg.Y <= a.Y+tol || seg.Y >= a.Y+a.H-tol {
 		return 0
 	}
 	return max(0, min(a.X+a.W, seg.X+seg.W)-max(a.X, seg.X))
