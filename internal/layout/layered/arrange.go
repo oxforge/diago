@@ -87,6 +87,11 @@ func pass(ctx context.Context, pl *plan) error {
 	}
 	if anySide(routed.Side) {
 		po.Side, ro.Side = routed.Side, routed.Side
+		if pl.text != nil {
+			// the ends attached at a side hold no slot: the gaps are the
+			// face's ends' alone (S8, Shape ports)
+			fanGaps(ctx, lg, *pl.text, routed.Side)
+		}
 		x = place.Place(ctx, lg, po)
 		routed = route.Route(ctx, lg, x, ro)
 		if err := ctx.Err(); err != nil {
@@ -102,6 +107,7 @@ type plan struct {
 	levelLayout
 	place place.Options
 	route route.Options
+	text  *Config // the text profile's Config, for its labelled fans' gaps (S8, Shape ports); nil on screen
 }
 
 // planLevel runs S3 to S6 over lv: the room self-loops and crowded faces
@@ -141,6 +147,11 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 	}
 	lg.Layers = order.Minimize(ctx, lg, order.Options{Anchored: anchored, Text: cfg.Text})
 	holdRoom(ctx, lg, cfg, dir)
+	var text *Config
+	if cfg.Text {
+		text = &cfg
+		fanGaps(ctx, lg, cfg, nil)
+	}
 	return &plan{
 		levelLayout: levelLayout{Level: lv, Layers: layers, Graph: lg},
 		place: place.Options{
@@ -152,6 +163,7 @@ func planLevel(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Confi
 			BaseGap: cfg.BaseGap, LaneGap: cfg.LaneGap, InLaneGap: cfg.InLaneGap, Snap: cfg.Snap,
 			Dir: dir, Text: cfg.Text,
 		},
+		text: text,
 	}, nil
 }
 
@@ -324,36 +336,16 @@ func loopLeg(cfg Config) float64 {
 // screen to the width whose usable span spreads them InLaneGap / 2 apart,
 // a rake's port gap (C9.2). A face's ends are every edge's end on it but a
 // self-loop's, a counter-flow end counted even where the router later
-// attaches it at a side. In the text profile a labelled fan, a face of two
-// or more ends one of which is a labelled edge's, also keeps its labels
-// room: the node widens to n + 1 pitches for its n ends (fanPitch, the
-// widest of its labels'), rounded up to even under DOWN and UP, so that
-// its ports spread at least a pitch apart, however narrow its own label
-// makes it; and each labelled edge with an end on it keeps its label's
-// room along the flow in the channel its hop crosses (fanChannel,
-// lgraph.LabelRoom.Along). Each node that grows is logged, with the pitch
-// that widened it (0 for its ends alone).
+// attaches it at a side. Each node that grows is logged.
 func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config, dir model.Direction) {
 	ends := make([][2]int, len(lv.Nodes))
-	widest := make([][2]float64, len(lv.Nodes)) // per node and face: its labels' widest extent across the flow
-	for e, ed := range lv.Edges {
+	for e := range lv.Edges {
 		if lv.SelfLoop(e) {
 			continue
 		}
 		upper, lower := lv.Oriented(e, reversed)
 		ends[upper][ports.Head]++
 		ends[lower][ports.Tail]++
-		widest[upper][ports.Head] = max(widest[upper][ports.Head], ed.TextLabel[0])
-		widest[lower][ports.Tail] = max(widest[lower][ports.Tail], ed.TextLabel[0])
-	}
-	fan := func(node, face int) bool { return cfg.Text && ends[node][face] >= 2 && widest[node][face] > 0 }
-	for e, ed := range lv.Edges {
-		if lv.SelfLoop(e) || ed.TextLabel[0] == 0 {
-			continue
-		}
-		if upper, lower := lv.Oriented(e, reversed); fan(upper, ports.Head) || fan(lower, ports.Tail) {
-			lv.Edges[e].Hold.Along = max(ed.Hold.Along, fanChannel(ed.TextLabel[1], cfg))
-		}
 	}
 	for i, n := range ends {
 		node := &lv.Nodes[i]
@@ -365,17 +357,8 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 		}
 		busier := max(n[0], n[1])
 		w := ports.Room(node.Shape, float64(busier+1)*cfg.InLaneGap/2, node.H, dir)
-		pitch := 0.0
 		if cfg.Text {
 			w = float64(busier + 2)
-			for face, k := range n {
-				if fan(i, face) {
-					p := fanPitch(widest[i][face], cfg)
-					if float64(k+1)*p > w {
-						w, pitch = float64(k+1)*p, p
-					}
-				}
-			}
 			if !sideways(cfg.Dir) {
 				w += math.Mod(w, 2)
 			}
@@ -385,7 +368,7 @@ func faceRoom(ctx context.Context, lv *lgraph.Level, reversed []bool, cfg Config
 		}
 		layoutdbg.Decision(ctx, "face_widened",
 			"phase", "route", "module", "diago", "spec_ref", "S8",
-			"node", node.ID, "ends", busier, "pitch", pitch, "from", node.W, "to", w)
+			"node", node.ID, "ends", busier, "from", node.W, "to", w)
 		node.W = w
 	}
 }
@@ -423,13 +406,158 @@ func fanPitch(across float64, cfg Config) float64 {
 
 // fanChannel is the least height of the channel a labelled fan's hop
 // crosses, in cells, for a label of extent along along the flow (S8,
-// Shape ports): the label, and under RIGHT and LEFT, where its row runs
-// along the flow, the blank it keeps at each end of it (LabelPad).
+// Shape ports): the label and a blank (LabelPad) at each end of it.
 func fanChannel(along float64, cfg Config) float64 {
-	if sideways(cfg.Dir) {
-		return along + 2*cfg.LabelPad
+	return along + 2*cfg.LabelPad
+}
+
+// fanGaps keeps, in the text profile, room for the labels of every
+// labelled fan of lg (S8, Shape ports), where the order puts the slots
+// and side the ends the router attached at a side, which hold none (nil
+// for none). On a node's face of two or more slots, the gap right of the
+// port of each one-hop edge between two nodes, neither a group nor a
+// terminal, that carries a label grows to the label's pitch (fanPitch)
+// where it is narrower (lgraph.Edge.Gap); the other gaps keep the spread
+// of the face's ends. The gaps of a bundle of such edges between two
+// nodes, one of them labelled, grow alike on both faces, each to the
+// wider, so that its wires can run straight. The node grows by its busier
+// face's growth, rounded up to even under DOWN and UP, which its ports do
+// not spread over (lgraph.Node.Gaps; ports.Rank.Shift hands it out), and
+// each such labelled edge's channel holds its label along the flow
+// (fanChannel, lgraph.LabelRoom.Along). It first undoes what it kept
+// before, so the second pass, which knows the side attachments, keeps it
+// afresh. Each node that grows is logged.
+func fanGaps(ctx context.Context, lg *lgraph.Graph, cfg Config, side [][2]ports.Vertex) {
+	lv := lg.Level
+	for v, vx := range lg.Vertices {
+		if vx.Node < 0 {
+			continue
+		}
+		node := &lv.Nodes[vx.Node]
+		node.W -= node.Gaps
+		node.Gaps = 0
+		lg.Vertices[v].W = node.W
 	}
-	return along
+	labelled := false
+	for e := range lv.Edges {
+		lv.Edges[e].Gap = [2]float64{}
+		lv.Edges[e].Hold.Along = 0
+		labelled = labelled || lv.Edges[e].TextLabel[0] > 0
+	}
+	if !labelled {
+		return
+	}
+	plain := func(v int) bool {
+		n := lg.Vertices[v].Node
+		return n >= 0 && !lv.Nodes[n].Group && !lv.Nodes[n].Terminal
+	}
+	hop := func(e int) bool {
+		chain := lg.Chains[e]
+		return len(chain) == 2 && plain(chain[0]) && plain(chain[1]) && lv.Edges[e].TextLabel[0] > 0
+	}
+	ranks := ports.Ranks(lg, side)
+	slots := make([][2][]int, len(lg.Vertices)) // per vertex and face: its ends' edges in slot order
+	for e, chain := range lg.Chains {
+		if len(chain) < 2 {
+			continue
+		}
+		for which, v := range [2]int{chain[0], chain[len(chain)-1]} {
+			if r := ranks[e][which]; !r.Anchored && r.Of > 0 {
+				if slots[v][which] == nil {
+					slots[v][which] = make([]int, r.Of)
+				}
+				slots[v][which][r.At] = e
+			}
+		}
+	}
+	// spacing returns the gap right of slot k on face which of vertex v as
+	// the face's ends spread there.
+	spacing := func(v, which, k int) float64 {
+		in, out := ports.FacesOf(lv.Nodes[lg.Vertices[v].Node], cfg.Dir, true)
+		span := [2]ports.Span{out, in}[which]
+		n := len(slots[v][which])
+		return span.At(k+1, n) - span.At(k, n)
+	}
+	for v := range lg.Vertices {
+		if !plain(v) {
+			continue
+		}
+		for which, ends := range slots[v] {
+			for k := 0; k+1 < len(ends); k++ {
+				if e := ends[k]; hop(e) {
+					lv.Edges[e].Gap[which] = max(0, fanPitch(lv.Edges[e].TextLabel[0], cfg)-spacing(v, which, k))
+				}
+			}
+		}
+	}
+	// a bundle's gaps grow alike on its two faces
+	for u := range lg.Vertices {
+		ends := slots[u][ports.Head]
+		for k := 0; k+1 < len(ends); {
+			if len(lg.Chains[ends[k]]) != 2 {
+				k++
+				continue
+			}
+			w := lg.Chains[ends[k]][1]
+			run := k + 1
+			for run < len(ends) && len(lg.Chains[ends[run]]) == 2 && lg.Chains[ends[run]][1] == w {
+				run++
+			}
+			if !plain(u) || !plain(w) || !slices.ContainsFunc(ends[k:run], hop) {
+				k = run
+				continue
+			}
+			for j := k; j+1 < run; j++ {
+				e1, e2 := ends[j], ends[j+1]
+				at := ranks[e1][ports.Tail].At
+				if ranks[e2][ports.Tail].At != at+1 {
+					continue
+				}
+				du, dw := spacing(u, ports.Head, j), spacing(w, ports.Tail, at)
+				target := max(du+lv.Edges[e1].Gap[ports.Head], dw+lv.Edges[e1].Gap[ports.Tail])
+				lv.Edges[e1].Gap = [2]float64{target - du, target - dw}
+			}
+			k = run
+		}
+	}
+	for v, vx := range lg.Vertices {
+		if !plain(v) {
+			continue
+		}
+		var grow [2]float64
+		var edges []string
+		for which, ends := range slots[v] {
+			for _, e := range ends {
+				if g := lv.Edges[e].Gap[which]; g > 0 {
+					grow[which] += g
+					edges = append(edges, lv.Edges[e].ID)
+				}
+			}
+		}
+		g := max(grow[0], grow[1])
+		if g == 0 {
+			continue
+		}
+		if !sideways(cfg.Dir) {
+			g += math.Mod(g, 2)
+		}
+		node := &lv.Nodes[vx.Node]
+		layoutdbg.Decision(ctx, "fan_gaps_widened",
+			"phase", "route", "module", "diago", "spec_ref", "S8",
+			"node", node.ID, "head", grow[ports.Head], "tail", grow[ports.Tail], "edges", edges,
+			"replay", side != nil, "from", node.W, "to", node.W+g)
+		node.Gaps = g
+		node.W += g
+		lg.Vertices[v].W = node.W
+	}
+	for e, chain := range lg.Chains {
+		if !hop(e) {
+			continue
+		}
+		if len(slots[chain[0]][ports.Head]) >= 2 || len(slots[chain[1]][ports.Tail]) >= 2 {
+			lv.Edges[e].Hold.Along = fanChannel(lv.Edges[e].TextLabel[1], cfg)
+		}
+	}
 }
 
 // holdRoom widens, after S6, each node with faces whose face holds the

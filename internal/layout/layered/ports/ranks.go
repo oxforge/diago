@@ -2,6 +2,7 @@ package ports
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
@@ -19,17 +20,22 @@ const (
 // ends there. Of is 0 for an end without a slot: a self-loop's, or one the
 // router attached at a side. An anchored end (S9) takes no slot: its
 // port sits at Fixed from its group's center. Past marks a slot right of
-// the end whose gap a label's room widens (S8, Label room).
+// the end whose gap a label's room widens (S8, Label room). Shift is, in
+// the text profile, how far right of its spread position a labelled fan's
+// gaps move the port (S8, Shape ports): the growth of every gap left of it
+// on its face, plus half of what its node grew by for them beyond that
+// face's gaps, rounded down to a whole cell, so the face stays centered.
 type Rank struct {
 	At, Of   int
 	Anchored bool
 	Fixed    float64
 	Past     bool
+	Shift    float64
 }
 
 // Offset is the end's port position on span s, its anchor when anchored,
 // or 0 without a slot; past a gap a label's room widens, the gap's growth
-// (Span.Held) further right.
+// (Span.Held) further right, and its Shift further right still.
 func (r Rank) Offset(s Span) float64 {
 	if r.Anchored {
 		return r.Fixed
@@ -38,9 +44,9 @@ func (r Rank) Offset(s Span) float64 {
 		return 0
 	}
 	if r.Past {
-		return s.At(r.At, r.Of) + s.Held
+		return s.At(r.At, r.Of) + s.Held + r.Shift
 	}
-	return s.At(r.At, r.Of)
+	return s.At(r.At, r.Of) + r.Shift
 }
 
 // Reach is how far a side column sits outside its side (S8): reach, and in
@@ -134,8 +140,9 @@ func Ranks(g *lgraph.Graph, side [][2]Vertex) [][2]Rank {
 			})
 			ends = slices.DeleteFunc(ends, func(en end) bool { return ranks[en.edge][which].Anchored })
 			gap := HeldGap(g, v, which, len(ends), func(k int) int { return ends[k].edge })
+			shift := gapShift(g, v, which, len(ends), func(k int) int { return ends[k].edge })
 			for k, en := range ends {
-				ranks[en.edge][which] = Rank{At: k, Of: len(ends), Past: gap >= 0 && k > gap}
+				ranks[en.edge][which] = Rank{At: k, Of: len(ends), Past: gap >= 0 && k > gap, Shift: shift[k]}
 			}
 		}
 	}
@@ -158,6 +165,30 @@ func HeldGap(g *lgraph.Graph, v, which, n int, edge func(k int) int) int {
 		}
 	}
 	return -1
+}
+
+// gapShift is, per slot of the n ends on face which of vertex v (edge
+// gives each slot's edge), its Rank.Shift: in the text profile, where its
+// node grew for a labelled fan's gaps (lgraph.Node.Gaps, S8 Shape ports),
+// the growth of the gaps right of every port left of it (lgraph.Edge.Gap),
+// plus half of what the node grew by beyond the face's own gaps, rounded
+// down to a whole cell. Zeros elsewhere.
+func gapShift(g *lgraph.Graph, v, which, n int, edge func(k int) int) []float64 {
+	shift := make([]float64, n)
+	nd := g.Vertices[v].Node
+	if nd < 0 || g.Level.Nodes[nd].Gaps == 0 {
+		return shift
+	}
+	sum := 0.0
+	for k := range n {
+		shift[k] = sum
+		sum += g.Level.Edges[edge(k)].Gap[which]
+	}
+	base := math.Floor((g.Level.Nodes[nd].Gaps - sum) / 2)
+	for k := range shift {
+		shift[k] += base
+	}
+	return shift
 }
 
 // sideOrder ranks a far end's side among the ends of a bundle (Ranks): an

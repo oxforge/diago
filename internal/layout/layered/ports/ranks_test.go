@@ -11,6 +11,7 @@ import (
 	"github.com/oxforge/diago/internal/layout/layered/lgraph"
 	"github.com/oxforge/diago/internal/layout/layered/lgraph/lgraphtest"
 	"github.com/oxforge/diago/internal/layout/layered/rank"
+	"github.com/oxforge/diago/internal/model"
 )
 
 // graph duplicates order_test's helper because it cannot move into lgraphtest (cycle and rank's internal tests import lgraphtest: an import cycle).
@@ -202,4 +203,39 @@ func TestRanks_PortsPastAHeldGapMovePastIt(t *testing.T) {
 	g.Level.Edges[2].Hold.Across = [2]float64{}
 	r = Ranks(g, nil)
 	assert.False(t, r[0][Head].Past || r[1][Head].Past || r[2][Head].Past, "control: no end keeps room")
+}
+
+// TestRanks_ALabelledFansGapsShiftThePortsPastThem pins S8 (Shape ports)
+// in the text profile: on a face whose node grew for a labelled fan's
+// gaps (lgraph.Node.Gaps), each port moves right by the growth of the gaps
+// right of every port left of it (lgraph.Edge.Gap), plus half of what the
+// node grew by beyond the face's own gaps, rounded down to a whole cell,
+// and spreads over the span less that growth: a's out-face grew 5 cells,
+// 3 right of a->b's port and 2 right of a->c's, so its three ports keep
+// the spread of a 9-cell face, 2 cells apart, plus 0, 3 and 5; b's
+// in-face, whose node grew 5 cells for no gap of its own, centers its lone
+// port on the node (2 cells right of the 9-cell face's middle cell,
+// rounded down). The control: no growth shifts nothing.
+func TestRanks_ALabelledFansGapsShiftThePortsPastThem(t *testing.T) {
+	g := graph(t, "a->b", "a->c", "a->d")
+	g.Level.Nodes[0].W, g.Level.Nodes[0].Gaps = 14, 5
+	g.Level.Edges[0].Gap[Head], g.Level.Edges[1].Gap[Head] = 3, 2
+	r := Ranks(g, nil)
+	assert.Equal(t, []float64{0, 3, 5}, []float64{r[0][Head].Shift, r[1][Head].Shift, r[2][Head].Shift})
+	_, out := FacesOf(g.Level.Nodes[0], model.Down, true)
+	var at []float64
+	for e := range 3 {
+		at = append(at, r[e][Head].Offset(out))
+	}
+	plain, _ := Faces(model.ShapeRect, 9, 3, model.Down, true)
+	want := []float64{-7 + 4.5 + plain.At(0, 3), -7 + 4.5 + plain.At(1, 3) + 3, -7 + 4.5 + plain.At(2, 3) + 5}
+	assert.InDeltaSlice(t, want, at, 1e-9, "the 9-cell spread, then the gaps")
+
+	g.Level.Nodes[1].W, g.Level.Nodes[1].Gaps = 14, 5
+	r = Ranks(g, nil)
+	assert.Equal(t, 2.0, r[0][Tail].Shift, "a face with no gap of its own centers on its node")
+
+	g.Level.Nodes[0].Gaps, g.Level.Nodes[1].Gaps = 0, 0
+	r = Ranks(g, nil)
+	assert.Equal(t, 0.0, r[0][Head].Shift+r[1][Head].Shift+r[2][Head].Shift+r[0][Tail].Shift, "control: no growth")
 }

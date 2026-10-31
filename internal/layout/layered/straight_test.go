@@ -19,10 +19,7 @@ import (
 // it, one bend, as on screen (under RIGHT and LEFT, the control, it takes
 // one already). A port anchored on a group's face slides within its
 // anchor's slide, the wire inside the group following it, however far: in
-// testdata/hops-between-groups.json, unlabelled so that each face spreads
-// for its ends alone (its two labelled back edges make labelled fans of
-// QueueControl's face and the Counters', S8 Shape ports, and with them
-// slow->c2 takes two bends under RIGHT and LEFT), each Sleep's wire runs straight into
+// testdata/hops-between-groups.json each Sleep's wire runs straight into
 // its Counter under RIGHT and LEFT, fast->c1 with its wire inside channel1
 // a run across a lane's channel, slow->c2 with its wire inside channel2 a
 // single point beside a closed channel, where c2, its out-port to asm2
@@ -50,24 +47,19 @@ func TestLayout_TextTakesTheRouteWithFewerBends(t *testing.T) {
 		bends      map[model.Direction]int
 		node       string                      // a node whose width in columns width pins, if any
 		width      map[model.Direction]float64 // node's width in columns per direction
-		bare       bool                        // every edge label cleared
 	}{
-		{"a-back-edge-off-its-run.json", "fix->push#0", map[model.Direction]int{model.Down: 1, model.Up: 1, model.Right: 1, model.Left: 1}, "", nil, false},
-		{"hops-between-groups.json", "fast->c1#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil, true},
-		{"hops-between-groups.json", "slow->c2#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil, true},
-		{"a-wire-out-of-a-nested-group.json", "cache->db#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil, false},
-		{"a-wire-into-a-nested-group.json", "db->cache#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil, false},
+		{"a-back-edge-off-its-run.json", "fix->push#0", map[model.Direction]int{model.Down: 1, model.Up: 1, model.Right: 1, model.Left: 1}, "", nil},
+		{"hops-between-groups.json", "fast->c1#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"hops-between-groups.json", "slow->c2#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"a-wire-out-of-a-nested-group.json", "cache->db#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
+		{"a-wire-into-a-nested-group.json", "db->cache#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 0, model.Left: 0}, "", nil},
 		{"a-wire-from-a-nested-group-onto-a-corner.json", "n->p#0", map[model.Direction]int{model.Down: 0, model.Up: 0, model.Right: 2, model.Left: 2},
-			"p", map[model.Direction]float64{model.Down: 22, model.Up: 22, model.Right: 20, model.Left: 20}, false},
+			"p", map[model.Direction]float64{model.Down: 22, model.Up: 22, model.Right: 20, model.Left: 20}},
 	}
 	for _, tc := range cases {
 		for _, dir := range textDirs {
 			t.Run(fmt.Sprintf("%s/%s/%s", tc.file, tc.edge, dir), func(t *testing.T) {
-				var edit func(*model.Graph)
-				if tc.bare {
-					edit = func(g *model.Graph) { *g = unlabelled(*g) }
-				}
-				g, pg := example(t, tc.file, dir, edit)
+				g, pg := example(t, tc.file, dir, nil)
 				for _, v := range textCheck(g, pg, dir) {
 					t.Errorf("%s %s: %s", v.Rule, v.Subject, v.Detail)
 				}

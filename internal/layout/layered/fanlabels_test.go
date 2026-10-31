@@ -18,25 +18,28 @@ import (
 	"github.com/oxforge/diago/internal/schema"
 )
 
-// fanOutPath is a labelled fan in both faces of a bundle: four labelled
+// fanOutPath is a labelled fan on both faces of a bundle: four labelled
 // edges from a to b and two labelled ones back, so a's out-face and b's
-// in-face each hold six chain ends, every one labelled.
+// in-face each hold six chain ends, every one labelled; the two back
+// edges attach at the sides.
 const fanOutPath = "testdata/a-labelled-fan-out.json"
 
-// fanPitchPx is the pitch, in px, that the ports of a labelled text fan
-// whose labels are labels keep under dir (S8, Shape ports): under DOWN and
-// UP the widest display width and three columns, the wire's own and a
-// blank on each side of the label; under RIGHT and LEFT the most rows and
-// two, the wire's row and a blank before the next wire.
-func fanPitchPx(dir model.Direction, labels ...string) float64 {
-	wide, rows := 0, 0
-	for _, l := range labels {
-		lines := strings.Split(l, "\n")
-		rows = max(rows, len(lines))
-		for _, line := range lines {
-			wide = max(wide, cells.Width(line))
-		}
+// labelCells is a label's display width and its rows.
+func labelCells(label string) (wide, rows int) {
+	lines := strings.Split(label, "\n")
+	for _, line := range lines {
+		wide = max(wide, cells.Width(line))
 	}
+	return wide, len(lines)
+}
+
+// fanPitchPx is the pitch, in px, that the gap right of a labelled port of
+// a text fan keeps under dir for label (S8, Shape ports): under DOWN and
+// UP its display width and three columns, the wire's own and a blank on
+// each side of the label; under RIGHT and LEFT its rows and two, the
+// wire's row and a blank before the next wire.
+func fanPitchPx(dir model.Direction, label string) float64 {
+	wide, rows := labelCells(label)
 	if dir == model.Right || dir == model.Left {
 		return float64(rows+2) * cellH
 	}
@@ -44,20 +47,21 @@ func fanPitchPx(dir model.Direction, labels ...string) float64 {
 }
 
 // TestLayout_ATextFanOutsLabelsGetRoom pins S8 (Shape ports) for a
-// labelled fan in the text profile, in every direction: on
-// testdata/a-labelled-fan-out.json a's out-face and b's in-face spread
-// their ports at least a pitch apart, the widest label's extent across the
-// flow with its blanks and the wire's cell (fanPitchPx); a, a node as
-// narrow as its one-letter label, grows across the flow to seven pitches
-// for its six ends, as wide as the spread needs, with no cap; and the
-// channel between a and b holds the widest label along the
-// flow, under RIGHT and LEFT its display width and a blank at each end. So
-// every label resolves (S10), each between the two nodes beside its own
-// wire, no other wire nearer it, and the text renderer draws every one:
-// none is dropped (text-label-dropped). A label of two lines takes room
-// for its whole block. The control: the same graph unlabelled, whose
-// faces widen for their ends alone, to two cells more than them (S8,
-// Shape ports), and whose ports keep that spacing, closer than the pitch.
+// labelled fan in the text profile, in every direction, on
+// testdata/a-labelled-fan-out.json: the gap right of each labelled port of
+// a's out-face and of b's in-face grows to its own label's pitch
+// (fanPitchPx), exactly, the spread of the face's ends being narrower, and
+// no more: the least room. The ends the router attaches at a side, the
+// two back edges', hold no slot, so the gaps are the four wires' alone
+// (fan_gaps_widened on the second pass). The bundle's two faces spread
+// alike, so its four wires run straight; a, a node as narrow as its
+// one-letter label, grows by the gaps; and the channel between a and b
+// holds the widest label along the flow with a blank at each end. So every
+// label resolves (S10), each between the two nodes beside its own wire, no
+// other wire nearer it, and the text renderer draws every one: none is
+// dropped (text-label-dropped). A label of two lines takes room for its
+// whole block. The control: the same graph unlabelled keeps the spread of
+// its ends, and nothing grows for gaps.
 func TestLayout_ATextFanOutsLabelsGetRoom(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -70,46 +74,51 @@ func TestLayout_ATextFanOutsLabelsGetRoom(t *testing.T) {
 		for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 			t.Run(c.name+"_"+dir.String(), func(t *testing.T) {
 				g := hemmedGraph(t, fanOutPath, schema.ParseFlow, "", "", dir)
-				var labels []string
+				wide, rows := 0, 0
 				for i := range g.Edges {
 					if l, ok := c.relabel[g.Edges[i].ID]; ok {
 						g.Edges[i].Label = l
 					}
-					labels = append(labels, g.Edges[i].Label)
+					w, r := labelCells(g.Edges[i].Label)
+					wide, rows = max(wide, w), max(rows, r)
 				}
 				ctx, buf := layoutdbgtest.Capture()
 				pg, err := Layout(ctx, g, TextConfig(dir), nil)
 				require.NoError(t, err)
 				checkText(t, g, pg)
-				pitch := fanPitchPx(dir, labels...)
 
-				a, b := positioned(t, pg, "a"), positioned(t, pg, "b")
-				for _, face := range [][]float64{fanPorts(pg, dir, true), fanPorts(pg, dir, false)} {
+				for _, out := range []bool{true, false} {
+					face := fanPorts(pg, dir, out)
 					require.Len(t, face, 4)
-					for k := 1; k < len(face); k++ {
-						assert.GreaterOrEqual(t, face[k]-face[k-1], pitch-1e-6, "ports %d and %d a pitch apart: %v", k-1, k, face)
+					for k := 0; k+1 < len(face); k++ {
+						assert.InDelta(t, fanPitchPx(dir, face[k].label), face[k+1].at-face[k].at, 1e-6,
+							"out=%v: the gap right of %q is its pitch", out, face[k].label)
 					}
 				}
-				_, aw := flowAxis(model.Point{X: a.Width, Y: a.Height}, dir)
-				assert.GreaterOrEqual(t, aw, 7*pitch-1e-6, "a grows to seven pitches for its six ends")
-				widened := 0.0
+				for _, e := range pg.Edges {
+					if e.From == "a" {
+						assert.Len(t, e.Points, 2, "%s: the bundle's faces spread alike, its wire straight", e.ID)
+					}
+				}
+				var last map[string]any
 				for _, rec := range layoutdbgtest.Records(t, buf) {
-					if rec["decision"] == "face_widened" && rec["node"] == "a" {
-						widened, _ = rec["pitch"].(float64)
+					if rec["decision"] == "fan_gaps_widened" && rec["node"] == "a" {
+						last = rec
 					}
 				}
-				assert.InDelta(t, pitch/cellOf(dir), widened, 1e-6, "face_widened logs the pitch, in cells")
+				require.NotNil(t, last, "a grows for its gaps")
+				assert.Equal(t, true, last["replay"], "kept afresh once the back edges attach at the sides")
+				assert.Equal(t, []any{"one", "two", "three"}, last["edges"], "the gaps right of the labelled ports with a port right of them")
+				a, b := positioned(t, pg, "a"), positioned(t, pg, "b")
+				_, aw := flowAxis(model.Point{X: a.Width, Y: a.Height}, dir)
+				assert.InDelta(t, last["to"].(float64)*cellOf(dir), aw, 1e-6, "a, narrow as its label, grows by its gaps")
 
 				lo, hi := channel(a, b, dir)
-				wide := 0
-				for _, l := range labels {
-					for _, line := range strings.Split(l, "\n") {
-						wide = max(wide, cells.Width(line))
-					}
-				}
+				along := float64(rows+2) * cellH
 				if dir == model.Right || dir == model.Left {
-					assert.GreaterOrEqual(t, hi-lo, float64(wide+2)*cellW-1e-6, "the channel holds the widest label and its blanks")
+					along = float64(wide+2) * cellW
 				}
+				assert.GreaterOrEqual(t, hi-lo, along-1e-6, "the channel holds the widest label and a blank at each end")
 				for i, e := range pg.Edges {
 					require.NotNil(t, e.LabelPos, e.ID)
 					assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
@@ -118,39 +127,89 @@ func TestLayout_ATextFanOutsLabelsGetRoom(t *testing.T) {
 					if e.From != "a" {
 						continue // five and six run round the side
 					}
-					along := [2]float64{box[1], box[3]}
+					span := [2]float64{box[1], box[3]}
 					if dir == model.Right || dir == model.Left {
-						along = [2]float64{box[0], box[2]}
+						span = [2]float64{box[0], box[2]}
 					}
-					assert.GreaterOrEqual(t, along[0], lo-1e-6, "%s: between a and b", e.ID)
-					assert.LessOrEqual(t, along[1], hi+1e-6, "%s: between a and b", e.ID)
+					assert.GreaterOrEqual(t, span[0], lo-1e-6, "%s: between a and b", e.ID)
+					assert.LessOrEqual(t, span[1], hi+1e-6, "%s: between a and b", e.ID)
 				}
 				res, err := textrender.Render(pg)
 				require.NoError(t, err)
 				assert.Empty(t, res.DroppedLabels, "no label dropped")
 
-				// the control: unlabelled, the faces widen for their ends alone
-				for i := range g.Edges {
-					g.Edges[i].Label = ""
-				}
+				// the control: unlabelled, nothing grows for gaps
 				ctx, buf = layoutdbgtest.Capture()
-				plain, err := Layout(ctx, g, TextConfig(dir), nil)
+				plain, err := Layout(ctx, unlabelled(g), TextConfig(dir), nil)
 				require.NoError(t, err)
 				checkText(t, g, plain)
 				for _, rec := range layoutdbgtest.Records(t, buf) {
-					if rec["decision"] == "face_widened" {
-						assert.Equal(t, 8.0, rec["to"], "%s: two cells more than its six ends", rec["node"])
-						assert.Equal(t, 0.0, rec["pitch"], "%s: no labelled fan", rec["node"])
-					}
+					assert.NotEqual(t, "fan_gaps_widened", rec["decision"], "%v", rec["node"])
 				}
-				ports := fanPorts(plain, dir, true)
-				require.Len(t, ports, 4)
-				closest := math.Inf(1)
-				for k := 1; k < len(ports); k++ {
-					closest = min(closest, ports[k]-ports[k-1])
-				}
-				assert.Less(t, closest, pitch, "unlabelled, the ports keep the spread of their ends alone: %v", ports)
+				pa := positioned(t, plain, "a")
+				_, paw := flowAxis(model.Point{X: pa.Width, Y: pa.Height}, dir)
+				assert.Less(t, paw, aw, "unlabelled, a keeps the width of its ends")
 			})
+		}
+	}
+}
+
+// TestLayout_ABundlesTwoFacesSpreadAlike pins S8 (Shape ports): a's
+// three edges to b, a bundle whose first edge carries a label, share a's
+// out-face with an edge to c, and b is wider than a, so the two faces
+// spread their ends apart unlike: the bundle's gaps grow alike on both
+// faces, each to the wider, so in every direction its wires keep one
+// spacing at both ends, the labelled one's gap at least its pitch, and no
+// label falls back or is dropped. Without it, under DOWN and UP, a's gaps
+// are its spread's and b's the label's pitch and its own spread's.
+func TestLayout_ABundlesTwoFacesSpreadAlike(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := graph(t, map[string]string{"b": "B node wide label"}, "a->b", "a->b", "a->b", "a->c")
+			g.Direction = dir
+			g.Edges[0].Label = "x"
+			pg, err := Layout(context.Background(), g, TextConfig(dir), nil)
+			require.NoError(t, err)
+			checkText(t, g, pg)
+			var out, in []fanPort
+			for _, e := range pg.Edges[:3] {
+				_, at := flowAxis(e.Points[0], dir)
+				_, to := flowAxis(e.Points[len(e.Points)-1], dir)
+				out, in = append(out, fanPort{at, e.Label}), append(in, fanPort{to, e.Label})
+			}
+			for _, face := range [][]fanPort{out, in} {
+				slices.SortFunc(face, func(x, y fanPort) int { return int(math.Copysign(1, x.at-y.at)) })
+			}
+			require.Equal(t, "x", out[0].label, "the labelled edge leads the bundle")
+			for k := range 2 {
+				assert.InDelta(t, out[k+1].at-out[k].at, in[k+1].at-in[k].at, 1e-6, "gap %d alike on both faces: %v %v", k, out, in)
+			}
+			assert.GreaterOrEqual(t, out[1].at-out[0].at, fanPitchPx(dir, "x")-1e-6, "the labelled gap holds its pitch")
+			for _, e := range pg.Edges {
+				assert.False(t, e.LabelUnresolved, "%s: unresolved", e.ID)
+			}
+			res, err := textrender.Render(pg)
+			require.NoError(t, err)
+			assert.Empty(t, res.DroppedLabels)
+		})
+	}
+}
+
+// TestLayout_ALongEdgesLabelKeepsNoGap pins S8 (Shape ports): only a
+// one-hop edge's label keeps a gap beside its port. Two labelled edges
+// from a to b skip m's layer, so their labels lie beside their runs
+// between the layers they skip, and a's face, which they share with a's
+// edge to m, keeps its spread: nothing grows for gaps.
+func TestLayout_ALongEdgesLabelKeepsNoGap(t *testing.T) {
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		g := graph(t, nil, "a->m", "m->b", "a->b", "a->b")
+		g.Direction = dir
+		g.Edges[2].Label, g.Edges[3].Label = "skips", "skips too"
+		ctx, buf := layoutdbgtest.Capture()
+		_, err := Layout(ctx, g, TextConfig(dir), nil)
+		require.NoError(t, err)
+		for _, rec := range layoutdbgtest.Records(t, buf) {
+			assert.NotEqual(t, "fan_gaps_widened", rec["decision"], "%s: %v", dir, rec["node"])
 		}
 	}
 }
@@ -163,10 +222,16 @@ func checkText(t *testing.T, g model.Graph, pg *model.PositionedGraph) {
 	}
 }
 
-// fanPorts returns, sorted across the flow, the ports of a's four edges to
-// b on a's face (out) or on b's (not out).
-func fanPorts(pg *model.PositionedGraph, dir model.Direction, out bool) []float64 {
-	var ports []float64
+// fanPort is a port across the flow and its edge's label.
+type fanPort struct {
+	at    float64
+	label string
+}
+
+// fanPorts returns, sorted across the flow, the ports of a's edges to b
+// on a's face (out) or on b's (not out).
+func fanPorts(pg *model.PositionedGraph, dir model.Direction, out bool) []fanPort {
+	var ports []fanPort
 	for _, e := range pg.Edges {
 		if e.From != "a" {
 			continue
@@ -176,9 +241,9 @@ func fanPorts(pg *model.PositionedGraph, dir model.Direction, out bool) []float6
 			p = e.Points[0]
 		}
 		_, across := flowAxis(p, dir)
-		ports = append(ports, across)
+		ports = append(ports, fanPort{across, e.Label})
 	}
-	slices.Sort(ports)
+	slices.SortFunc(ports, func(x, y fanPort) int { return int(math.Copysign(1, x.at-y.at)) })
 	return ports
 }
 

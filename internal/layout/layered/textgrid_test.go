@@ -139,7 +139,7 @@ func TestLayout_TextLanesSitOnTheCellGrid(t *testing.T) {
 func TestLayout_TextPortsMirrorAboutTheirFace(t *testing.T) {
 	// The flow-loop example pared down, under RIGHT, its exits unlabelled
 	// so that the decision's out-face spreads for its ends alone (a
-	// labelled fan spreads by its labels, S8 Shape ports): the loop back
+	// labelled fan keeps gaps for its labels, S8 Shape ports): the loop back
 	// from inc counts on the decision's out-face, so
 	// the decision is five rows tall, and its two exits leave its right
 	// face. The face's two thirds fall on the lines between rows; each port

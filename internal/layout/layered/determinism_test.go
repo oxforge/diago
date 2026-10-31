@@ -966,8 +966,11 @@ func TestLayout_DeterministicFlatEdges(t *testing.T) {
 // port anchored on a group's face, the wire inside the group following
 // it, and a one-hop wire's port onto an anchored port (its in-port's x
 // tried before its out-port's, a cell inside the corners before a corner
-// cell). It confirms that the examples grow a node in place and one
-// before placement (corner_roomed, face_roomed), run a wire straight on
+// cell); and for a labelled fan's gaps (S8, Shape ports), kept again once
+// the router attaches the back edges at the sides. It confirms that the
+// examples grow a node in place and one
+// before placement (corner_roomed, face_roomed), widen a labelled fan's
+// gaps on the second pass (fan_gaps_widened, replay), run a wire straight on
 // its run (wire_straightened on run), slide an anchored port
 // (wire_straightened with a slid end on a Sleep's wire into its Counter)
 // and slide a port onto an anchored one (wire_straightened with a slid
@@ -984,6 +987,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 		"testdata/a-wire-out-of-a-nested-group.json", "testdata/a-wire-into-a-nested-group.json",
 		"testdata/a-wire-from-a-nested-group-onto-a-corner.json",
 		"testdata/a-node-grown-at-both-corners.json", "testdata/a-two-cycle-beside-a-long-back-edge.json",
+		"testdata/a-labelled-fan-out.json",
 	} {
 		raw, err := os.ReadFile(file)
 		require.NoError(t, err)
@@ -1004,6 +1008,8 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 					seen["grew"]++
 				case d == "face_roomed":
 					seen["face_roomed"]++
+				case d == "fan_gaps_widened" && entry["replay"] == true:
+					seen["fan_gaps_widened"]++
 				case d == "wire_straightened" && entry["on"] == "run":
 					seen["run"]++
 				case d == "wire_straightened" && (entry["edge"] == "fast->c1#0" || entry["edge"] == "slow->c2#0") &&
@@ -1021,7 +1027,7 @@ func TestLayout_DeterministicTextFaces(t *testing.T) {
 			}
 		}
 	}
-	for _, k := range []string{"grew", "face_roomed", "run", "anchored", "onto anchored", "onto anchored in-port"} {
+	for _, k := range []string{"grew", "face_roomed", "fan_gaps_widened", "run", "anchored", "onto anchored", "onto anchored in-port"} {
 		require.Positive(t, seen[k], "the examples must log %s", k)
 	}
 }

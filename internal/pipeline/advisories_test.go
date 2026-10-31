@@ -55,7 +55,7 @@ func TestRenderWithOptions_TextLabelDropped(t *testing.T) {
 	// three labelled edges from a to b and a labelled flat edge back,
 	// laid out DOWN, are known to drop the flat edge's "publish" label in
 	// text mode: the flat edge is routed on the composed layout (S9), after
-	// the fan's ports spread for the labels of the ranked edges alone, so
+	// the fan's gaps grew for the labels of the ranked edges alone, so
 	// S10 leaves its label unresolved and the text renderer finds no room
 	// for it on its own ladder. This end-to-end check rests on a layout
 	// that drops a label; the wiring itself is pinned on hand-built input

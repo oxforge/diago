@@ -147,11 +147,12 @@ func CornerRoom(dir model.Direction) float64 {
 // FacesOf is Faces for level node nd, whose in- and out-face keep the
 // room it grew by (lgraph.Node.Room) out of their ports' spread (Span.Pad),
 // and each the gap it grew by for a label's room (lgraph.Node.Held,
-// Span.Held).
+// Span.Held) and, in the text profile, what it grew by for a labelled
+// fan's gaps (lgraph.Node.Gaps), which Rank.Shift hands out.
 func FacesOf(nd lgraph.Node, dir model.Direction, text bool) (in, out Span) {
 	in, out = Faces(nd.Shape, nd.W, nd.H, dir, text)
 	in.Pad, out.Pad = nd.Room, nd.Room
-	in.Held, out.Held = nd.Held[Tail], nd.Held[Head]
+	in.Held, out.Held = nd.Held[Tail]+nd.Gaps, nd.Held[Head]+nd.Gaps
 	return in, out
 }
 

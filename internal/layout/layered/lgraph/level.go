@@ -16,6 +16,7 @@ type Node struct {
 	W, H     float64
 	Room     [2]float64 // in the text profile, the cells W grew by at its low and high end for a corner end (S8, Room), which its ports do not spread over
 	Held     [2]float64 // per face, its out-face (ports.Head) and its in-face (ports.Tail): what its usable span grew by for a label's room, the gap right of one end's port (S8, Label room), which its ports do not spread over
+	Gaps     float64    // in the text profile, the cells W grew by for the gaps a labelled fan keeps between its ports (S8, Shape ports), which its ports do not spread over
 }
 
 // Edge is one edge of a level. From and To index Level.Nodes.
@@ -26,6 +27,7 @@ type Edge struct {
 	Room      LoopRoom   // a labelled self-loop's room for its label (S8, Self-loops); zero for every other edge
 	Hold      LabelRoom  // the room kept for a label S10 found none for beside its straight wire (S8, Label room), or in the text profile Along for a labelled fan's label (S8, Shape ports); zero for every other edge
 	TextLabel [2]float64 // in the text profile, its label's extents in the engine's frame, across the flow and along it, which a labelled fan keeps room for (S8, Shape ports); zero for an unlabelled edge, a self-loop and on screen
+	Gap       [2]float64 // in the text profile, the cells the gap right of its port grows by on the face of its upstream (ports.Head) and downstream (ports.Tail) chain end, for a labelled fan (S8, Shape ports)
 }
 
 // LabelRoom is the room S8 keeps for an edge's label, or a cardinality,
