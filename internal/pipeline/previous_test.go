@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/oxforge/diago/internal/layoutdbg/layoutdbgtest"
@@ -21,15 +22,30 @@ func TestParsePrevious_Errors(t *testing.T) {
 		"wrong version":    []byte(`{"version":7,"scopes":{},"reversed":[]}`),
 		"sequence spec":    []byte(`{"type":"sequence","actors":[{"id":"a","label":"A"}],"interactions":[]}`),
 		"invalid spec":     []byte(`{"type":"flow","nodes":[{"id":"","label":""}],"edges":[]}`),
+		// a carrier's held labels of the wrong JSON type (C18, held)
+		"held not an object":    []byte(`{"version":1,"scopes":{},"reversed":[],"held":"label"}`),
+		"held entry not a list": []byte(`{"version":1,"scopes":{},"reversed":[],"held":{"a->b#0":"label"}}`),
+		"held name not a text":  []byte(`{"version":1,"scopes":{},"reversed":[],"held":{"a->b#0":[1]}}`),
 	}
+	svg, err := RenderWithOptions(ctx, []byte(hemmedSpec), Options{})
+	require.NoError(t, err)
+	require.Regexp(t, heldField, string(svg))
+	cases["svg with held a list"] = heldField.ReplaceAll(svg, []byte(`,&quot;held&quot;:[&quot;label&quot;]`))
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := ParsePrevious(ctx, data, "flow", "", "")
 			var ve schema.ValidationErrors
 			require.True(t, errors.As(err, &ve), "want ValidationErrors, got %v", err)
 			assert.Equal(t, "previous", ve[0].Field)
+			if strings.Contains(name, "held") {
+				assert.Contains(t, ve[0].Message, "LayoutHints.held", "the held field is the one refused")
+			}
 		})
 	}
+	ok := `{"version":1,"scopes":{},"reversed":[],"held":{"a->b#0":["label"]}}`
+	h, err := ParsePrevious(ctx, []byte(ok), "flow", "", "")
+	require.NoError(t, err, "the control: held labels of the right types")
+	assert.Equal(t, map[string][]string{"a->b#0": {model.HeldLabel}}, h.Held)
 }
 
 // TestParsePrevious_ASequenceRender: a sequence render discards its
