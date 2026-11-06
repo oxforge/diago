@@ -139,21 +139,21 @@ func previousHeld(ctx context.Context, g model.Graph, cfg Config, prev *model.La
 		}
 		var h hold
 		for _, name := range names {
-			fresh := e.From != e.To
+			present := e.From != e.To
 			switch name {
 			case model.HeldLabel:
-				fresh = fresh && e.Label != ""
-				h.label = h.label || fresh
+				present = present && e.Label != ""
+				h.label = h.label || present
 			case model.HeldFromCard:
-				fresh = fresh && e.FromCard != ""
-				h.card[0] = h.card[0] || fresh
+				present = present && e.FromCard != ""
+				h.card[0] = h.card[0] || present
 			case model.HeldToCard:
-				fresh = fresh && e.ToCard != ""
-				h.card[1] = h.card[1] || fresh
+				present = present && e.ToCard != ""
+				h.card[1] = h.card[1] || present
 			default:
-				fresh = false
+				present = false
 			}
-			if fresh {
+			if present {
 				kept[e.ID] = append(kept[e.ID], name)
 			} else {
 				stale[e.ID] = append(stale[e.ID], name)
