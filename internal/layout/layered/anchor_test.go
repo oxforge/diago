@@ -802,6 +802,51 @@ func TestAnchoring_ALeafThatBlocksAFlatRoute(t *testing.T) {
 	}
 }
 
+func TestAnchoring_AFlatEdgeNewInTheGraphFallsBackBesideANewlyFallingOne(t *testing.T) {
+	// C18.4's exemption with two fallbacks: as in
+	// TestAnchoring_ALeafThatBlocksAFlatRoute, a leaf above a2 blocks a1 ->
+	// b1, a flat edge the previous layout routed flat, and on its own its
+	// fallback moves a1 alone against the other survivors. The new graph
+	// also adds p1 -> q1, a flat edge the previous graph lacks, which m
+	// blocks on their row: it falls back too and moves p1. Only a1 -> b1 is
+	// recognized as newly falling back (metrics.NewlyRanked), yet KeptFlat
+	// keeps every edge the loop ranked flat, the new one included, so the
+	// layout C18.3 and C18.4 bind (metrics.Bound) keeps a1's layer and p1's
+	// alike: the exemption covers what either fallback moved. Both
+	// profiles, DOWN and RIGHT.
+	g := flatten(graph(t, nil, "a1->a2", "b1->b2", "a1->b1", "p1->p2", "m->m2", "q1->q2"), "a1->b1#0")
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		for _, text := range []bool{false, true} {
+			g.Direction = dir
+			cfg := screen()
+			if text {
+				cfg = TextConfig(dir)
+			}
+			where := fmt.Sprintf("%s text=%v", dir, text)
+			fresh, _ := anchored(t, g, cfg, nil)
+			require.Empty(t, fresh.LayoutHints.Ranked, "%s: the previous layout routes a1 -> b1 flat", where)
+			grown := g
+			grown.Nodes = append(slices.Clone(g.Nodes), model.Node{ID: "leaf", Label: "leaf"})
+			grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf->a2#0", From: "leaf", To: "a2"})
+			alone, _ := anchored(t, grown, cfg, fresh.LayoutHints)
+			require.Equal(t, []string{"a1->b1#0"}, alone.LayoutHints.Ranked, "%s: the control, the newly falling edge alone", where)
+			assert.Equal(t, []string{"/a1"}, metrics.Relayered(fresh.LayoutHints, alone.LayoutHints), "%s: it moves a1", where)
+			both := grown
+			both.Edges = append(slices.Clone(grown.Edges), model.Edge{ID: "p1->q1#0", From: "p1", To: "q1", Flat: true})
+			after, _ := anchored(t, both, cfg, fresh.LayoutHints)
+			require.Equal(t, []string{"a1->b1#0", "p1->q1#0"}, after.LayoutHints.Ranked, "%s: both fall back", where)
+			assert.Equal(t, []string{"a1->b1#0"}, metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints), "%s: only the edge the previous graph had flat", where)
+			assert.Equal(t, []string{"/a1", "/p1"}, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "%s: the new edge's fallback moves p1", where)
+			require.NotNil(t, after.KeptFlat, "%s", where)
+			assert.Empty(t, after.KeptFlat.Ranked, "%s: both kept flat", where)
+			bound := metrics.Bound(g, fresh.LayoutHints, after)
+			assert.Same(t, after.KeptFlat, bound, "%s", where)
+			assert.Empty(t, metrics.Relayered(fresh.LayoutHints, bound), "%s: what either moved is exempt", where)
+			assert.Equal(t, fresh.LayoutHints.Reversed, bound.Reversed, "%s", where)
+		}
+	}
+}
+
 func TestAnchoring_AKeptFallbackStillBindsC18_4(t *testing.T) {
 	// C18.4 and S13: a flat edge that fell back before stays ranked, so it
 	// moves nothing and the exemption for a flat edge that newly falls back
