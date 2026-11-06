@@ -203,8 +203,9 @@ var heldField = regexp.MustCompile(`,&quot;held&quot;:\{[^}]*\}`)
 // kept its second run names the label it kept room for in its carrier,
 // and a render anchored on it reproduces it byte for byte (C18.1). The
 // same SVG without the field, as written before it existed, anchors as a
-// carrier that held nothing: no held label is read and the second run is
-// compared with the first. A text render anchored on the SVG ignores the
+// carrier that held nothing: no held label is read, the second run is
+// compared with the first and wins, as on the fresh render, so the render
+// is the SVG the field was stripped from. A text render anchored on the SVG ignores the
 // held label: the label room is screen-only, so the text art is the one
 // anchored on the SVG without it.
 func TestRenderWithOptions_AnSVGHoldsTheLabelRoomItKept(t *testing.T) {
@@ -222,8 +223,9 @@ func TestRenderWithOptions_AnSVGHoldsTheLabelRoomItKept(t *testing.T) {
 	require.NotEqual(t, string(svg), string(old), "the field is stripped")
 	t.Run("an SVG without held labels", func(t *testing.T) {
 		ctx, log := layoutdbgtest.Capture()
-		_, err := RenderWithOptions(ctx, spec, Options{PreviousData: old})
+		onOld, err := RenderWithOptions(ctx, spec, Options{PreviousData: old})
 		require.NoError(t, err)
+		assert.Equal(t, string(svg), string(onOld), "anchored as before: the second run wins on its measures, as fresh, and holds the label again")
 		var kept []map[string]any
 		for _, r := range layoutdbgtest.Records(t, log) {
 			assert.NotEqual(t, "previous_held", r["decision"], "no held label to read")
