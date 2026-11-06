@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/oxforge/diago/internal/model"
 )
@@ -136,6 +137,26 @@ func TestBound(t *testing.T) {
 	for _, tc := range cases {
 		assert.Same(t, tc.want, Bound(prev, before, tc.after), tc.name)
 	}
+}
+
+func TestBound_AnUnmovedSurvivorsMoveStaysBound(t *testing.T) {
+	// C18.4 under a fallback: s2 moved because a->b newly fell back (it
+	// differs between kept and after), so it is exempt; s1 took another
+	// layer in kept already, where nothing fell back, so its move is not
+	// the fallback's and the check on Bound still reports it.
+	carrier := func(layers map[string]int, ranked ...string) *model.LayoutHints {
+		h := model.NewLayoutHints()
+		h.Scopes[""] = model.ScopeHints{Layers: layers, Order: map[string]int{}}
+		h.Ranked = ranked
+		return h
+	}
+	prev := model.Graph{Edges: []model.Edge{{ID: "a->b#0", From: "a", To: "b", Flat: true}}}
+	before := carrier(map[string]int{"a": 0, "b": 0, "s1": 1, "s2": 1, "c": 2})
+	kept := carrier(map[string]int{"a": 0, "b": 0, "s1": 2, "s2": 1, "c": 2})
+	after := &model.PositionedGraph{LayoutHints: carrier(map[string]int{"a": 0, "b": 0, "s1": 2, "s2": 2, "c": 2}, "a->b#0"), KeptFlat: kept}
+	require.Equal(t, []string{"/s1", "/s2"}, Relayered(before, after.LayoutHints), "the leaf layout moves both")
+	assert.Equal(t, []string{"/s1"}, Relayered(before, Bound(prev, before, after)), "s1's move is bound")
+	assert.Equal(t, []string{"/s2"}, FallbackMoved(before, after), "s2's is the fallback's")
 }
 
 func TestFallbackMoved(t *testing.T) {
