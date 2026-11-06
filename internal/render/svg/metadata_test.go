@@ -18,6 +18,7 @@ func TestRender_EmbedsLayoutMetadata(t *testing.T) {
 	s.Order["A"], s.Order["B"] = 0, 0
 	g.LayoutHints.Reversed = []string{"x->y#0"}
 	g.LayoutHints.Ranked = []string{"A->B#0"}
+	g.LayoutHints.Held = map[string][]string{"A->B#0": {model.HeldLabel, model.HeldToCard}}
 	out := Render(g, themetest.Default())
 	assert.Contains(t, out, `<metadata id="diago-layout">`)
 	assert.Less(t, strings.Index(out, "</defs>"), strings.Index(out, "<metadata"), "metadata follows defs")

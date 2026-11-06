@@ -36,7 +36,10 @@ const noise = 1e-6
 // (S8, Label room), when g has at most roomRunMax nodes and edges, and
 // returns the run that wins (roomRun). A non-nil
 // previous is a previous layout's carrier to anchor on (S13); the result
-// carries its own (C18).
+// carries its own (C18). On screen, the labels and cardinalities previous
+// held room for that g still carries (previousHeld) keep their room on
+// that second run too, within the same bound, and that run then stands
+// unless it fails (S13, Label room).
 func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.LayoutHints) (*model.PositionedGraph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
@@ -46,16 +49,17 @@ func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.Layo
 		return nil, err
 	}
 	sizes := size.Measure(ctx, g, cfg.Size)
+	prev := previousHeld(ctx, g, cfg, previous)
 	pg, err := composed(ctx, g, sizes, cfg, dir, previous, nil)
 	if err != nil {
 		return nil, err
 	}
 	placeTitles(ctx, dir, cfg, pg)
 	placeLabels(ctx, dir, g, cfg, pg, nil)
-	held := hemmed(ctx, g, cfg, dir, pg)
+	held := hemmed(ctx, g, cfg, dir, pg, prev)
 	finish(ctx, g, cfg, dir, pg)
 	if held != nil {
-		pg = roomRun(ctx, g, sizes, cfg, dir, previous, held, pg)
+		pg = roomRun(ctx, g, sizes, cfg, dir, previous, held, len(prev), pg)
 	}
 	return pg, nil
 }
@@ -87,17 +91,21 @@ func finish(ctx context.Context, g model.Graph, cfg Config, dir model.Direction,
 const roomRunMax = 40
 
 // roomRun lays g out once more keeping held, the room S10 found none for
-// on first, the finished first run (S8, Label room), its records marked
-// run: label_room, and returns the run that wins: the second when it has
+// on first, the finished first run, and the room for what the previous
+// carrier held (S8, Label room), its records marked run: label_room, and
+// returns the run that wins: the second when the previous carrier held
+// room for listed > 0 of held's edges (S13, Label room), or when it has
 // fewer label defects and no more contract violations and crossings
-// (wins), else, or when the second run fails, as on a deadline inside it,
-// the first. A graph of more than roomRunMax nodes and edges keeps its
-// first run without a second.
-func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, previous *model.LayoutHints, held holds, first *model.PositionedGraph) *model.PositionedGraph {
+// (wins); else, or when the second run fails, as on a deadline inside it,
+// the first. The second, when it wins, lists held in its carrier (C18,
+// held). A graph of more than roomRunMax nodes and edges keeps its first
+// run without a second, listed or not. label_room_kept gives listed on
+// every path.
+func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, previous *model.LayoutHints, held holds, listed int, first *model.PositionedGraph) *model.PositionedGraph {
 	if n := len(g.Nodes) + len(g.Edges); n > roomRunMax {
 		layoutdbg.Decision(ctx, "label_room_kept",
 			"phase", "labels", "module", "diago", "spec_ref", "S8",
-			"edges", len(held), "kept", false, "size", n, "max", roomRunMax)
+			"edges", len(held), "held", listed, "kept", false, "size", n, "max", roomRunMax)
 		return first
 	}
 	again := layoutdbg.With(ctx, "run", "label_room")
@@ -105,7 +113,7 @@ func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, 
 	if err != nil {
 		layoutdbg.Decision(ctx, "label_room_kept",
 			"phase", "labels", "module", "diago", "spec_ref", "S8",
-			"edges", len(held), "kept", false, "error", err.Error())
+			"edges", len(held), "held", listed, "kept", false, "error", err.Error())
 		return first
 	}
 	placeTitles(again, dir, cfg, second)
@@ -113,13 +121,14 @@ func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, 
 	finish(again, g, cfg, dir, second)
 	o := metrics.ScreenOptions(dir, ids(g))
 	a, b := metrics.Measure(first, o), metrics.Measure(second, o)
-	kept := wins(a, b)
+	kept := listed > 0 || wins(a, b)
 	layoutdbg.Decision(ctx, "label_room_kept",
 		"phase", "labels", "module", "diago", "spec_ref", "S8",
-		"edges", len(held), "labels", a.Labels, "labels_after", b.Labels,
+		"edges", len(held), "held", listed, "labels", a.Labels, "labels_after", b.Labels,
 		"violations", a.Violations, "violations_after", b.Violations,
 		"crossings", a.Crossings, "crossings_after", b.Crossings, "kept", kept)
 	if kept {
+		writeHeld(second.LayoutHints, held)
 		return second
 	}
 	return first
@@ -246,7 +255,7 @@ func placeLabels(ctx context.Context, dir model.Direction, g model.Graph, cfg Co
 			From: measure(e.FromCard), To: measure(e.ToCard),
 			Adorned: e.Relation.Adorned(), Source: index[e.From], Loop: e.From == e.To,
 		}
-		edges[i].First = held[e.ID].Along > 0
+		edges[i].First = held[e.ID].label
 	}
 	for lead, copies := range copyClasses(len(g.Edges), pg.AppliedCongruences) {
 		edges[lead].Copies = copies

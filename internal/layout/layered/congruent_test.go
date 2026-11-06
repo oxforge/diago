@@ -459,11 +459,44 @@ func TestCopyMembers_AChainThatCannotTakeTheReversalsChangesNothing(t *testing.T
 	n.copies = map[int]copying{o2b: {from: o1b, m: &broken}}
 	before := [2][]bool{slices.Clone(n.levels[o1b].reversed), slices.Clone(n.levels[o2b].reversed)}
 
-	k, err := n.copyMembers(&inner)
+	k, err := n.copyMembers(ctx, &inner)
 	require.Error(t, err)
 	assert.Equal(t, "o1b", n.name(k))
 	assert.Equal(t, map[int]copying{o2b: {from: o1b, m: &broken}}, n.copies, "nothing more copies")
 	assert.Equal(t, before, [2][]bool{n.levels[o1b].reversed, n.levels[o2b].reversed}, "no reversal changes")
+}
+
+// TestLayout_ACopyRecordsEachReversalItChanges pins S12's Rule A records:
+// b copies a's level, a's reversal included. b's own search reversed
+// b_q->b_s, which its edge_reversed logs and the copy drops, and the copy
+// reverses b_s->b_q, the counterpart of a's a_s->a_q: one
+// reversal_overridden record each. The control, twoDCs, copies a level
+// whose reversals match its own and logs none.
+func TestLayout_ACopyRecordsEachReversalItChanges(t *testing.T) {
+	records := func(g model.Graph) (reversed, overridden []string) {
+		ctx, buf := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, g, screen(), nil)
+		require.NoError(t, err)
+		require.Len(t, pg.AppliedCongruences, 1)
+		for _, r := range layoutdbgtest.Records(t, buf) {
+			switch r["decision"] {
+			case "edge_reversed":
+				reversed = append(reversed, r["edge"].(string))
+			case "reversal_overridden":
+				assert.Equal(t, "congruence", r["phase"])
+				overridden = append(overridden, fmt.Sprintf("%s %s %v, from %s %s", r["container"], r["edge"], r["reversed"], r["from"], r["counterpart"]))
+			}
+		}
+		return reversed, overridden
+	}
+	reversed, overridden := records(congruentCycles(t))
+	assert.Contains(t, reversed, "b_q->b_s#0", "b's own search reverses it")
+	assert.Equal(t, []string{
+		"b b_q->b_s#0 false, from a a_q->a_s#0",
+		"b b_s->b_q#0 true, from a a_s->a_q#0",
+	}, overridden)
+	_, overridden = records(twoDCs(t))
+	assert.Empty(t, overridden, "the control: a copy that changes no reversal")
 }
 
 // TestLayout_AChainedCopyReadsTheReversalsItDraws pins S12's Rule A on the

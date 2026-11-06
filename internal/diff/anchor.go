@@ -14,15 +14,16 @@ import (
 // and every entry the before scope lacks goes just before the nearest
 // entry to its right in after's layer that the merged layer holds, or at
 // its end (merge). A scope only after holds gives its order. Layers,
-// Reversed and Ranked are before's alone, and a removed edge the union
-// renamed has its slots renamed alike. before and after are left as they
-// were.
+// Reversed, Ranked and Held are before's alone, and a removed edge the
+// union renamed has its slots and its Held entry renamed alike. before and
+// after are left as they were.
 func (u UnionGraph) Anchor(before, after *model.LayoutHints) *model.LayoutHints {
 	out := &model.LayoutHints{
 		Version:  before.Version,
 		Scopes:   make(map[string]model.ScopeHints, len(before.Scopes)),
 		Reversed: slices.Clone(before.Reversed),
 		Ranked:   slices.Clone(before.Ranked),
+		Held:     u.renamedHeld(before.Held),
 	}
 	for id, b := range before.Scopes {
 		s := model.ScopeHints{Layers: maps.Clone(b.Layers), Order: u.renamed(b.Order)}
@@ -50,6 +51,22 @@ func (u UnionGraph) renamed(order map[string]int) map[string]int {
 			}
 		}
 		out[key] = i
+	}
+	return out
+}
+
+// renamedHeld is held with the entry of every removed edge the union
+// renamed keyed by its union id; nil for none.
+func (u UnionGraph) renamedHeld(held map[string][]string) map[string][]string {
+	if held == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(held))
+	for id, names := range held {
+		if uid, ok := u.RemovedEdgeIDs[id]; ok {
+			id = uid
+		}
+		out[id] = slices.Clone(names)
 	}
 	return out
 }

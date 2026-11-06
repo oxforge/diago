@@ -559,6 +559,59 @@ func TestAnchoring_AFirstRowOneLayoutLacksShiftsNothing(t *testing.T) {
 	assert.NotContains(t, strs(inG["missing"]), "a->c#0@2")
 }
 
+// TestAnchoring_ZeroIsTheCarriersFirstLayer: S13, rank. On a tie the
+// amount nearest zero wins, and zero puts the carrier's first layer, the
+// lowest its scope holds, on the longest-path layering's first. a, b and
+// d sat side by side on the top row, and a now feeds d. Unshifted, a, b,
+// c and e keep their layers and d moves below a; shifted one down, b, c,
+// d and e keep theirs and a, which would sit beside d, keeps none. Each
+// keeps four. At the root the carrier counts from 0; in group g, which x
+// feeds, from 1, below its first terminal row. Either way the unshifted
+// amount is the one nearest zero, so g's nodes keep the root's rows, one
+// lower. A stale entry counts too: with a gone node alone on the top row
+// and every other entry one row lower, zero is the gone node's row, the
+// amount that keeps b, c, d and e is now the unshifted one and wins the
+// tie, and a goes alone above them; the two cases above are its controls.
+func TestAnchoring_ZeroIsTheCarriersFirstLayer(t *testing.T) {
+	was := map[string]int{"a": 0, "b": 0, "c": 1, "d": 0, "e": 1}
+	want := map[string]int{"a": 0, "b": 0, "c": 1, "d": 1, "e": 1}
+	specs := []string{"b->e", "b->c", "a->d"}
+	aligned := func(recs []map[string]any) map[string]any {
+		r := record(recs, "layers_aligned", "")
+		require.NotNil(t, r)
+		return map[string]any{"shift": r["shift"], "adopted": r["adopted"], "shifts": r["shifts"]}
+	}
+
+	prev := model.NewLayoutHints()
+	maps.Copy(prev.Scope("").Layers, was)
+	pg, recs := anchored(t, graph(t, nil, specs...), screen(), prev)
+	assert.Equal(t, want, pg.LayoutHints.Scopes[""].Layers, "the control: at the root, the carrier counts from 0")
+	assert.Equal(t, map[string]any{"shift": 0.0, "adopted": 4.0, "shifts": []any{0.0, 1.0}}, aligned(recs))
+
+	stale := model.NewLayoutHints()
+	for id, l := range was {
+		stale.Scope("").Layers[id] = l + 1
+	}
+	stale.Scope("").Layers["gone"] = 0
+	pg, recs = anchored(t, graph(t, nil, specs...), screen(), stale)
+	assert.Equal(t, map[string]int{"a": 0, "b": 1, "c": 2, "d": 1, "e": 2}, pg.LayoutHints.Scopes[""].Layers,
+		"a stale top row is the zero: the tie goes to the amount that keeps b, c, d and e")
+	assert.Equal(t, map[string]any{"shift": 0.0, "adopted": 4.0, "shifts": []any{0.0, -1.0}}, aligned(recs))
+
+	g := grouped(graph(t, nil, append([]string{"x->a"}, specs...)...),
+		model.Group{ID: "g", Label: "G", Contains: []string{"a", "b", "c", "d", "e"}})
+	prev = model.NewLayoutHints()
+	for id, l := range was {
+		prev.Scope("g").Layers[id] = l + 1
+	}
+	pg, _ = anchored(t, g, screen(), prev)
+	lower := map[string]int{}
+	for id, l := range want {
+		lower[id] = l + 1
+	}
+	assert.Equal(t, lower, pg.LayoutHints.Scopes["g"].Layers, "in g, below its first terminal row")
+}
+
 func TestAnchoring_AFlatEdgeInTheCarrier(t *testing.T) {
 	// S13 with S9's Flat edges: a flat edge is on no level, so the carrier
 	// is the one the graph without it writes (bare), with no slot and no
@@ -705,24 +758,19 @@ func TestAnchoring_AFallbackAfterADeletionConverges(t *testing.T) {
 	}
 }
 
-// flatIDs lists g's flat edges.
-func flatIDs(g model.Graph) []string {
-	var out []string
-	for _, e := range g.Edges {
-		if e.Flat {
-			out = append(out, e.ID)
-		}
-	}
-	return out
-}
-
 func TestAnchoring_ALeafThatBlocksAFlatRoute(t *testing.T) {
 	// C18.4's exemption: a leaf above a2 lands between a1 and b1 on their
 	// row and blocks the straight run between them, so the anchored layout
-	// ranks a1 -> b1, a flat edge the previous layout routed flat; b1 and
-	// b2 take other layers against the other survivors, which C18.4 allows
-	// only because the new carrier ranks the edge and the previous one did
-	// not (metrics.NewlyRanked).
+	// ranks a1 -> b1, a flat edge the previous layout routed flat: b1 goes
+	// a layer below a1, and a2 and b2 with it, so a1 takes another layer
+	// against the other survivors, which C18.4 allows only because the new
+	// carrier ranks the edge and the previous one did not
+	// (metrics.NewlyRanked), and only for what the fallback moved
+	// (metrics.FallbackMoved): the same layout with the edge kept flat
+	// (KeptFlat), which C18.3 and C18.4 bind in its place (metrics.Bound),
+	// keeps every survivor's layer and every reversal. Here, where the
+	// edge's ends have ordinary edges and no groups, keeping it flat lays
+	// the graph out as without it.
 	for _, text := range []bool{false, true} {
 		g := flatten(twoChains(t), "a1->b1#0")
 		cfg := screen()
@@ -738,7 +786,64 @@ func TestAnchoring_ALeafThatBlocksAFlatRoute(t *testing.T) {
 		assert.True(t, edge(t, after, "a1->b1#0").FlatRanked, "text=%v", text)
 		assert.Equal(t, []string{"a1->b1#0"}, after.LayoutHints.Ranked, "text=%v", text)
 		assert.NotEmpty(t, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "text=%v: survivors moved", text)
-		assert.Equal(t, []string{"a1->b1#0"}, metrics.NewlyRanked(fresh.LayoutHints, after.LayoutHints, flatIDs(g)), "text=%v: exempt", text)
+		assert.Equal(t, []string{"a1->b1#0"}, metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints), "text=%v: exempt", text)
+		require.NotNil(t, after.KeptFlat, "text=%v", text)
+		bound := metrics.Bound(g, fresh.LayoutHints, after)
+		assert.Same(t, after.KeptFlat, bound, "text=%v: C18.4 binds the layout with the edge kept flat", text)
+		assert.Empty(t, metrics.Relayered(fresh.LayoutHints, bound), "text=%v: it moved no survivor", text)
+		assert.Equal(t, fresh.LayoutHints.Reversed, bound.Reversed, "text=%v: nor any reversal", text)
+		assert.Equal(t, []string{"/a2", "/b1", "/b2"}, metrics.FallbackMoved(fresh.LayoutHints, after), "text=%v: what the fallback moved", text)
+		without := grown
+		without.Edges = slices.DeleteFunc(slices.Clone(grown.Edges), func(e model.Edge) bool { return e.ID == "a1->b1#0" })
+		own, _ := anchored(t, without, cfg, fresh.LayoutHints)
+		assert.Equal(t, own.LayoutHints.Scopes, after.KeptFlat.Scopes, "text=%v: kept flat, as without it", text)
+		assert.Equal(t, own.LayoutHints.Reversed, after.KeptFlat.Reversed, "text=%v", text)
+		assert.Empty(t, after.KeptFlat.Ranked, "text=%v: it started with nothing ranked", text)
+	}
+}
+
+func TestAnchoring_AFlatEdgeNewInTheGraphFallsBackBesideANewlyFallingOne(t *testing.T) {
+	// C18.4's exemption with two fallbacks: as in
+	// TestAnchoring_ALeafThatBlocksAFlatRoute, a leaf above a2 blocks a1 ->
+	// b1, a flat edge the previous layout routed flat, and on its own its
+	// fallback moves a1 alone against the other survivors. The new graph
+	// also adds p1 -> q1, a flat edge the previous graph lacks, which m
+	// blocks on their row: it falls back too and moves p1. Only a1 -> b1 is
+	// recognized as newly falling back (metrics.NewlyRanked), yet KeptFlat
+	// keeps every edge the loop ranked flat, the new one included, so the
+	// layout C18.3 and C18.4 bind (metrics.Bound) keeps a1's layer and p1's
+	// alike: the exemption covers what either fallback moved. Both
+	// profiles, DOWN and RIGHT.
+	g := flatten(graph(t, nil, "a1->a2", "b1->b2", "a1->b1", "p1->p2", "m->m2", "q1->q2"), "a1->b1#0")
+	for _, dir := range []model.Direction{model.Down, model.Right} {
+		for _, text := range []bool{false, true} {
+			g.Direction = dir
+			cfg := screen()
+			if text {
+				cfg = TextConfig(dir)
+			}
+			where := fmt.Sprintf("%s text=%v", dir, text)
+			fresh, _ := anchored(t, g, cfg, nil)
+			require.Empty(t, fresh.LayoutHints.Ranked, "%s: the previous layout routes a1 -> b1 flat", where)
+			grown := g
+			grown.Nodes = append(slices.Clone(g.Nodes), model.Node{ID: "leaf", Label: "leaf"})
+			grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf->a2#0", From: "leaf", To: "a2"})
+			alone, _ := anchored(t, grown, cfg, fresh.LayoutHints)
+			require.Equal(t, []string{"a1->b1#0"}, alone.LayoutHints.Ranked, "%s: the control, the newly falling edge alone", where)
+			assert.Equal(t, []string{"/a1"}, metrics.Relayered(fresh.LayoutHints, alone.LayoutHints), "%s: it moves a1", where)
+			both := grown
+			both.Edges = append(slices.Clone(grown.Edges), model.Edge{ID: "p1->q1#0", From: "p1", To: "q1", Flat: true})
+			after, _ := anchored(t, both, cfg, fresh.LayoutHints)
+			require.Equal(t, []string{"a1->b1#0", "p1->q1#0"}, after.LayoutHints.Ranked, "%s: both fall back", where)
+			assert.Equal(t, []string{"a1->b1#0"}, metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints), "%s: only the edge the previous graph had flat", where)
+			assert.Equal(t, []string{"/a1", "/p1"}, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "%s: the new edge's fallback moves p1", where)
+			require.NotNil(t, after.KeptFlat, "%s", where)
+			assert.Empty(t, after.KeptFlat.Ranked, "%s: both kept flat", where)
+			bound := metrics.Bound(g, fresh.LayoutHints, after)
+			assert.Same(t, after.KeptFlat, bound, "%s", where)
+			assert.Empty(t, metrics.Relayered(fresh.LayoutHints, bound), "%s: what either moved is exempt", where)
+			assert.Equal(t, fresh.LayoutHints.Reversed, bound.Reversed, "%s", where)
+		}
 	}
 }
 
@@ -764,7 +869,9 @@ func TestAnchoring_AKeptFallbackStillBindsC18_4(t *testing.T) {
 			after, recs := flatRecords(t, grown, cfg, fresh.LayoutHints)
 			assert.Equal(t, []string{"previous_ranked [a->b#0] []"}, recs, "text=%v %s: kept, no route tried", text, leaf.ID)
 			assert.True(t, edge(t, after, "a->b#0").FlatRanked, "text=%v %s", text, leaf.ID)
-			assert.Nil(t, metrics.NewlyRanked(fresh.LayoutHints, after.LayoutHints, flatIDs(g)), "text=%v %s: not exempt", text, leaf.ID)
+			assert.Nil(t, metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints), "text=%v %s: not exempt", text, leaf.ID)
+			assert.Nil(t, after.KeptFlat, "text=%v %s: nothing fell back while laying it out", text, leaf.ID)
+			assert.Same(t, after.LayoutHints, metrics.Bound(g, fresh.LayoutHints, after), "text=%v %s: C18.4 binds the layout itself", text, leaf.ID)
 			assert.Empty(t, metrics.Relayered(fresh.LayoutHints, after.LayoutHints), "text=%v %s: no survivor moved", text, leaf.ID)
 		}
 	}

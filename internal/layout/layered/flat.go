@@ -2,6 +2,7 @@ package layered
 
 import (
 	"context"
+	"slices"
 
 	"github.com/oxforge/diago/internal/layout/layered/flat"
 	"github.com/oxforge/diago/internal/layout/layered/size"
@@ -16,7 +17,9 @@ import (
 // engine's frame with every edge of g, in g's order, its carrier listing
 // the flat edges that fell back (C18, ranked). An anchored layout (prev
 // not nil) starts with the flat edges prev lists there already ranked
-// (S13), so that it falls back wherever its previous layout did. A
+// (S13), so that it falls back wherever its previous layout did. Once a
+// flat edge fell back, the result also holds the carrier of the layout it
+// fell back on first, its ranked those it started with (KeptFlat, C18). A
 // non-nil held keeps room for the labels of the edges it names (S8, Label
 // room). A graph without flat edges is nested's layout itself.
 func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds) (*model.PositionedGraph, error) {
@@ -30,11 +33,15 @@ func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config,
 	if !flats {
 		return nested(ctx, g, sizes, cfg, dir, prev, held, nil)
 	}
+	start := slices.Clone(ranked)
 	pg, err := settle(ctx, g, sizes, cfg, dir, prev, held, ranked)
 	if err != nil {
 		return nil, err
 	}
 	writeRanked(pg.LayoutHints, g, ranked)
+	if pg.KeptFlat != nil {
+		writeRanked(pg.KeptFlat, g, start)
+	}
 	return pg, nil
 }
 
@@ -43,9 +50,13 @@ func composed(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config,
 // edges). When the router keeps no route for one, settle ranks it in
 // ranked, records it, and lays out again, until every flat edge is routed
 // or ranked: at most one redo per flat edge. Every flat edge it ranked, or
-// that ranked held already, is marked FlatRanked.
+// that ranked held already, is marked FlatRanked. When it ranked one, the
+// result's KeptFlat is the carrier of its first layout, the same layout
+// with every edge it ranked kept flat, which C18 binds in place of the
+// result's where a flat edge newly falls back.
 func settle(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, prev *model.LayoutHints, held holds, ranked []bool) (*model.PositionedGraph, error) {
 	o := flatOptions(cfg, dir)
+	var kept *model.LayoutHints // the first layout's carrier, once a flat edge fell back
 	for {
 		pg, err := nestedRanked(ctx, g, sizes, cfg, dir, prev, held, ranked)
 		if err != nil {
@@ -67,7 +78,11 @@ func settle(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, d
 			for i, e := range g.Edges {
 				pg.Edges[i].FlatRanked = e.Flat && ranked[i]
 			}
+			pg.KeptFlat = kept
 			return pg, nil
+		}
+		if kept == nil {
+			kept = pg.LayoutHints
 		}
 		ranked[failed] = true
 		layoutdbg.Decision(ctx, "flat_edge_ranked",

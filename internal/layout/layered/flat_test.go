@@ -97,8 +97,9 @@ func twoChains(t *testing.T) model.Graph {
 // TestLayout_AFlatEdgeRanksNothing pins S9's Flat edges: a flat edge
 // takes no part in the layering, so the two chains' heads it joins lie
 // side by side on one row, where it runs straight across the flow between
-// their facing sides, its label placed (S10); the same edge not flat
-// puts b1 a layer below a1. Every direction, both profiles.
+// their facing sides, its label placed (S10), and with nothing fallen
+// back the layout keeps no other carrier (KeptFlat); the same edge not
+// flat puts b1 a layer below a1. Every direction, both profiles.
 func TestLayout_AFlatEdgeRanksNothing(t *testing.T) {
 	for _, dir := range []model.Direction{model.Down, model.Up, model.Right, model.Left} {
 		for _, text := range []bool{false, true} {
@@ -111,6 +112,7 @@ func TestLayout_AFlatEdgeRanksNothing(t *testing.T) {
 			assert.True(t, sideAt(a1, e.Points[0], dir), "%s text=%v: from a1's side %v", dir, text, e.Points)
 			assert.True(t, sideAt(b1, e.Points[1], dir), "%s text=%v: into b1's side %v", dir, text, e.Points)
 			assert.False(t, e.FlatRanked, "%s text=%v", dir, text)
+			assert.Nil(t, pg.KeptFlat, "%s text=%v", dir, text)
 			assert.Equal(t, []string{"flat_edge_routed a1->b1#0"}, recs, "%s text=%v", dir, text)
 			require.NotNil(t, e.LabelPos, "%s text=%v: the flat edge's label is placed", dir, text)
 			assert.False(t, e.LabelUnresolved, "%s text=%v", dir, text)
@@ -514,7 +516,10 @@ func unflagged(t *testing.T, pg *model.PositionedGraph) string {
 // edge the router keeps no route for is made ordinary and the layout
 // redone with it ranked, exactly the layout of the same edge not flat,
 // marked FlatRanked, with a flat_edge_ranked record, and listed in the
-// carrier's ranked (C18). Both profiles.
+// carrier's ranked (C18). The layout keeps the carrier of the one it
+// fell back on, with the edge kept flat (KeptFlat), which ranks nothing:
+// here, where the edge's ends have ordinary edges, the chain's without
+// it. Both profiles.
 func TestLayout_AFlatEdgeWithNoRouteFallsBack(t *testing.T) {
 	for _, dir := range []model.Direction{model.Down, model.Right} {
 		for _, text := range []bool{false, true} {
@@ -525,6 +530,9 @@ func TestLayout_AFlatEdgeWithNoRouteFallsBack(t *testing.T) {
 			ordinary, _ := layFlat(t, graph(t, nil, "a->m", "m->b", "a->b"), dir, text)
 			assert.Equal(t, layoutJSON(t, ordinary), unflagged(t, pg), "%s text=%v: laid out as the ordinary edge", dir, text)
 			assert.Equal(t, []string{"a->b#0"}, pg.LayoutHints.Ranked, "%s text=%v", dir, text)
+			require.NotNil(t, pg.KeptFlat, "%s text=%v", dir, text)
+			chain, _ := layFlat(t, graph(t, nil, "a->m", "m->b"), dir, text)
+			assert.Equal(t, chain.LayoutHints, pg.KeptFlat, "%s text=%v: kept flat, as without it", dir, text)
 		}
 	}
 }
@@ -534,7 +542,9 @@ func TestLayout_AFlatEdgeWithNoRouteFallsBack(t *testing.T) {
 // first, on a layout the second is not routed on; the layout is redone
 // and every flat edge still flat is routed again on it, from the first,
 // so the flat edge that routes (x -> y) is routed on each of the three
-// layouts, and the second blocked one fails on the second layout.
+// layouts, and the second blocked one fails on the second layout. The
+// layout kept with the edges that fell back kept flat (KeptFlat) is the
+// first, on which neither is ranked.
 func TestLayout_FlatEdgesFallBackOneAtATime(t *testing.T) {
 	g := flatten(graph(t, nil, "x->x2", "y->y2", "x->y", "a->m", "m->b", "a->b", "c->n", "n->d", "c->d"), "x->y#0", "a->b#0", "c->d#0")
 	for _, text := range []bool{false, true} {
@@ -552,6 +562,8 @@ func TestLayout_FlatEdgesFallBackOneAtATime(t *testing.T) {
 		}
 		assert.Equal(t, []string{"a->b#0", "c->d#0"}, ranked, "text=%v", text)
 		assert.Len(t, edge(t, pg, "x->y#0").Points, 2, "text=%v: x -> y straight", text)
+		first, _ := layFlat(t, flatten(graph(t, nil, "x->x2", "y->y2", "x->y", "a->m", "m->b", "c->n", "n->d"), "x->y#0"), model.Down, text)
+		assert.Equal(t, first.LayoutHints, pg.KeptFlat, "text=%v: the first layout, as without the two", text)
 	}
 }
 

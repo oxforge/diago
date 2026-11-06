@@ -672,7 +672,7 @@ func level(g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, he
 		if !okFrom || !okTo {
 			return nil, fmt.Errorf("layered: edge %s joins %s and %s, not both nodes", e.ID, e.From, e.To)
 		}
-		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Hold: held[e.ID], TextLabel: textLabel(e, cfg, dir)}
+		lv.Edges[i] = lgraph.Edge{ID: e.ID, From: from, To: to, Room: loopLabelRoom(e, cfg, dir), Hold: held[e.ID].room, TextLabel: textLabel(e, cfg, dir)}
 	}
 	return lv, nil
 }

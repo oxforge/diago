@@ -43,6 +43,7 @@ import (
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.flat -probe.rule C9.1 -v
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.congruent -v
 //	go test ./internal/layout/layered/ -run TestProbe_Anchor -probe -v
+//	go test ./internal/layout/layered/ -run TestProbe_Anchor -probe -probe.rule C18.4 -v
 //	go test ./internal/layout/layered/ -run TestProbe_Dump -probe -probe.seed 145 -probe.dir DOWN -probe.flat -v
 //	go test ./internal/layout/layered/ -run 'TestProbe_Contract|TestProbe_Anchor' -probe -probe.flatedges -v
 //	go test ./internal/layout/layered/ -run TestProbe_Contract -probe -probe.decisions -v
@@ -61,7 +62,7 @@ var (
 	probeDecisions = flag.Bool("probe.decisions", false, "lay out random flowcharts of decisions instead (S7, Side-exit forcing)")
 	probePinned    = flag.Bool("probe.pinned", false, "make at least half the nodes circles or diamonds, the nodes S7 pins on screen (in text every shape is a box; ignored with -probe.decisions)")
 	probeLabels    = flag.Bool("probe.labels", false, "give every edge without a label one to three of ten words (S10), in every other mode")
-	probeRule      = flag.String("probe.rule", "", "print every violation of this rule")
+	probeRule      = flag.String("probe.rule", "", "print every violation of this rule; C18.4 in TestProbe_Anchor also prints every pair of survivors a leaf swaps")
 	probeSeed      = flag.Int64("probe.seed", -1, "TestProbe_Dump: the graph to dump")
 	probeDir       = flag.String("probe.dir", "DOWN", "TestProbe_Dump: the direction")
 	probeText      = flag.Bool("probe.text", false, "TestProbe_Dump: the text profile")
@@ -613,18 +614,26 @@ func TestProbe_Dump(t *testing.T) {
 // layout reproduces itself (1); with the middle node deleted, anchoring
 // once and twice agree (5); and with a leaf added, under a node or feeding
 // it, every reversed edge stays reversed (3) and every survivor keeps its
-// layer against the others (4). It counts the failures of each, the pairs
-// of survivors that trade places in a layer (which 4 allows only for
-// fewer crossings), how far the placement moves the survivors on screen,
-// which 4 does not bound (Q6, metrics.MeasureChurn), each for the leaf
-// under and the leaf above, and the contract violations of the grown and
-// the smaller anchored layouts beyond those of the same graphs laid out
-// fresh, by rule. A leaf layout whose carrier ranks a flat edge the fresh
-// layout routed flat is exempt from 3 and 4 (C18, metrics.NewlyRanked):
-// its failures of them are counted apart, as exempt. Under -probe.flatedges
-// it counts apart the violations on a flat edge's kept route, what became
-// of the flat edges in the fresh and in the anchored layouts, and the
-// failures of 3, 4 and 5 where the two layouts compared fell back on
+// layer against the others (4): under a node, where the leaf adds no layer
+// above the others, its very layer. It counts the failures of each, the
+// pairs of survivors that trade places in a layer (which 4 allows only for
+// fewer crossings; -probe.rule C18.4 prints each, for a person to check
+// against the crossings), how far the placement moves the survivors on
+// screen, which 4 does not bound (Q6, metrics.MeasureChurn), each for the
+// leaf under and the leaf above, and the contract violations of the grown
+// and the smaller anchored layouts beyond those of the same graphs laid
+// out fresh, by rule. Where a leaf layout's carrier ranks a flat edge the
+// fresh layout routed flat (metrics.NewlyRanked), 3 and 4 bind the same
+// layout with the edges that fell back kept flat (C18, metrics.Bound):
+// the leaf layout's failures of them that this one does not share, what
+// the fallback moved, are counted apart, as exempt, and so are the leaf
+// layouts that fail them only there and those that fail them on that
+// layout too. Under
+// -probe.flatedges it counts apart the violations on a flat edge's kept
+// route, what became of the flat edges in the fresh and in the anchored
+// layouts, the survivors the fallbacks moved (metrics.FallbackMoved)
+// among those of the leaf layouts where a flat edge newly falls back, and
+// the failures of 3, 4 and 5 where the two layouts compared fell back on
 // different flat edges (S9, Flat edges).
 func TestProbe_Anchor(t *testing.T) {
 	if !*probe {
@@ -655,7 +664,11 @@ func TestProbe_Anchor(t *testing.T) {
 		return out
 	}
 	differ := map[string]int{}
-	var newlyLeaves, exemptLeaves int // leaf layouts where a flat edge newly falls back, and those of them that fail 3 or 4
+	// leaf layouts where a flat edge newly falls back, those of them that
+	// fail 3 or 4 only where the fallback moved, and those that fail them
+	// on the layout with the edges kept flat (metrics.Bound)
+	var newlyLeaves, exemptLeaves, boundLeaves int
+	var survivors, fallbackMoved int // in those leaf layouts: the survivors, and those the fallbacks moved
 	fallbacks := func(guarantee string, a, b *model.PositionedGraph, n int) string {
 		if fa, fb := fellBack(a), fellBack(b); !slices.Equal(fa, fb) {
 			differ[guarantee] += n
@@ -706,35 +719,69 @@ func TestProbe_Anchor(t *testing.T) {
 					grown.Edges = append(slices.Clone(g.Edges), model.Edge{ID: "leaf-edge", From: from, To: to})
 					after := lay(grown, fresh.LayoutHints)
 					all = append(all, anchoredLayout{grown, after})
-					newly := metrics.NewlyRanked(fresh.LayoutHints, after.LayoutHints, flatIDs(g))
+					newly := metrics.NewlyRanked(g, fresh.LayoutHints, after.LayoutHints)
+					bound := metrics.Bound(g, fresh.LayoutHints, after)
+					var by []string // what the fallback moved
 					if newly != nil {
 						newlyLeaves++
+						by = metrics.FallbackMoved(fresh.LayoutHints, after)
+						fallbackMoved += len(by)
+						for scope, b := range fresh.LayoutHints.Scopes {
+							for id := range b.Layers {
+								if _, ok := after.LayoutHints.Scopes[scope].Layers[id]; ok {
+									survivors++
+								}
+							}
+						}
 					}
-					exempt := false
+					exempt, boundFails := false, false
 					for _, id := range fresh.LayoutHints.Reversed {
 						if !slices.Contains(after.LayoutHints.Reversed, id) {
-							if newly != nil {
+							if slices.Contains(bound.Reversed, id) {
 								exemptSticks++
 								exempt = true
 								t.Logf("C18.3 exempt %s leaf %s: %s, newly ranked %v", where, name, id, newly)
 								continue
 							}
 							sticks++
+							boundFails = true
 							t.Logf("C18.3 %s leaf %s: %s%s", where, name, id, fallbacks("C18.3", fresh, after, 1))
 						}
 					}
 					c := metrics.MeasureChurn(fresh, after, dir)
-					switch {
-					case c.Relayered > 0 && newly != nil:
-						exemptLayers[side] += c.Relayered
-						exempt = true
-						t.Logf("C18.4 exempt %s leaf %s: %d survivors on another layer, newly ranked %v", where, name, c.Relayered, newly)
-					case c.Relayered > 0:
-						layers[side] += c.Relayered
-						t.Logf("C18.4 %s leaf %s: %d survivors on another layer%s", where, name, c.Relayered, fallbacks("C18.4", fresh, after, c.Relayered))
+					relayered := metrics.Relayered
+					if name == "under" {
+						relayered = relayeredAtAll
 					}
-					if exempt {
+					failed := relayered(fresh.LayoutHints, bound)
+					var excused []string
+					for _, id := range relayered(fresh.LayoutHints, after.LayoutHints) {
+						if !slices.Contains(failed, id) {
+							excused = append(excused, id)
+						}
+					}
+					if n := len(excused); n > 0 {
+						exemptLayers[side] += n
+						exempt = true
+						t.Logf("C18.4 exempt %s leaf %s: %d survivors on another layer %v, newly ranked %v, which moved %v", where, name, n, excused, newly, by)
+					}
+					if n := len(failed); n > 0 {
+						layers[side] += n
+						boundFails = true
+						t.Logf("C18.4 %s leaf %s: %d survivors on another layer %v%s", where, name, n, failed, fallbacks("C18.4", fresh, after, n))
+					}
+					if exempt && !boundFails {
 						exemptLeaves++
+					}
+					if newly != nil && boundFails {
+						boundLeaves++
+					}
+					pairs := swaps(fresh.LayoutHints, after.LayoutHints)
+					require.Len(t, pairs, c.Swapped, "%s leaf %s: the swaps traced are those MeasureChurn counts", where, name)
+					if *probeRule == "C18.4" {
+						for _, p := range pairs {
+							t.Logf("C18.4 swap %s leaf %s: %s", where, name, p)
+						}
 					}
 					swapped[side] += c.Swapped
 					if !text {
@@ -780,7 +827,8 @@ func TestProbe_Anchor(t *testing.T) {
 		t.Logf("anchored: %s", anchoredRoutes)
 		t.Logf("of the C18 failures, between layouts that fell back on different flat edges: C18.5 %d, C18.3 %d, C18.4 layers %d",
 			differ["C18.5"], differ["C18.3"], differ["C18.4"])
-		t.Logf("leaf layouts where a flat edge newly falls back: %d, of which %d exempt from a failure of C18.3 or C18.4", newlyLeaves, exemptLeaves)
+		t.Logf("leaf layouts where a flat edge newly falls back: %d; %d of them fail C18.3 or C18.4 only where the fallback moved, %d on the layout with the edges kept flat (metrics.Bound); the fallbacks moved %d of their %d survivors",
+			newlyLeaves, exemptLeaves, boundLeaves, fallbackMoved, survivors)
 	}
 	for side, name := range sides {
 		slices.Sort(across[side])
@@ -788,6 +836,49 @@ func TestProbe_Anchor(t *testing.T) {
 		t.Logf("leaf %s: screen survivors' worst move after the median shift, across / along the flow: median %.0f / %.0f px, p90 %.0f / %.0f, max %.0f / %.0f", name,
 			pct(across[side], 50), pct(along[side], 50), pct(across[side], 90), pct(along[side], 90), pct(across[side], 100), pct(along[side], 100))
 	}
+}
+
+// relayeredAtAll lists the survivors of before's carrier whose layer
+// differs in after's, a layout anchored on it (C18), each as
+// "<scope>/<id>", sorted: metrics.Relayered without its allowance for a
+// move all the survivors of a scope share, which a leaf added under a
+// survivor never makes, since it adds no layer above the others (C18.4).
+func relayeredAtAll(before, after *model.LayoutHints) []string {
+	var out []string
+	for scope, b := range before.Scopes {
+		for id, l := range b.Layers {
+			if al, ok := after.Scopes[scope].Layers[id]; ok && al != l {
+				out = append(out, scope+"/"+id)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// swaps lists the pairs of survivors that share a layer in before's
+// carrier and in after's, a layout anchored on it, in the other order:
+// the pairs metrics.MeasureChurn counts as swapped, which C18.4 allows
+// only for an ordering with fewer crossings. Each is `scope "<scope>"
+// layer <layer>: <a>,<b> now <b>,<a>`, the layer before's, sorted.
+func swaps(before, after *model.LayoutHints) []string {
+	var out []string
+	for scope, b := range before.Scopes {
+		a := after.Scopes[scope]
+		for id, l := range b.Layers {
+			al, ok := a.Layers[id]
+			if !ok {
+				continue
+			}
+			for id2, l2 := range b.Layers {
+				if al2, ok := a.Layers[id2]; ok && l2 == l && al2 == al && b.Order[id] < b.Order[id2] && a.Order[id] > a.Order[id2] {
+					out = append(out, fmt.Sprintf("scope %q layer %d: %s,%s now %s,%s", scope, l, id, id2, id2, id))
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // TestFlowSpec_ReadsBackAsTheProbeGraph writes probe graphs of every mode

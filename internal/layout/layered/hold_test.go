@@ -3,6 +3,7 @@ package layered
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
@@ -322,13 +323,13 @@ func TestHemmed_TheRoomOfAHemmedLabel(t *testing.T) {
 	}
 	t.Run("a sideways label longer than its wire", func(t *testing.T) {
 		g := graphOf(text, "", "")
-		got := hemmed(context.Background(), g, cfg, model.Right, laid(straight, true, false, g))
-		assert.Equal(t, holds{"e": {Along: w + 2*gap, Across: [2]float64{h + 2*gap, h + 2*gap}}}, got)
+		got := hemmed(context.Background(), g, cfg, model.Right, laid(straight, true, false, g), nil)
+		assert.Equal(t, holds{"e": {room: lgraph.LabelRoom{Along: w + 2*gap, Across: [2]float64{h + 2*gap, h + 2*gap}}, label: true}}, got)
 	})
 	t.Run("the reach of a cardinality at a face the wire joins", func(t *testing.T) {
 		g := graphOf(text, "", card)
-		got := hemmed(context.Background(), g, cfg, model.Right, laid(straight, true, false, g))
-		assert.InDelta(t, w+2*(cfg.CardStep+cw/2), got["e"].Along, 1e-9, "the card's extent along the flow is its width under RIGHT")
+		got := hemmed(context.Background(), g, cfg, model.Right, laid(straight, true, false, g), nil)
+		assert.InDelta(t, w+2*(cfg.CardStep+cw/2), got["e"].room.Along, 1e-9, "the card's extent along the flow is its width under RIGHT")
 	})
 	t.Run("a cardinality on the node's other face reaches nothing", func(t *testing.T) {
 		g := graphOf(text, "", "")
@@ -336,41 +337,41 @@ func TestHemmed_TheRoomOfAHemmedLabel(t *testing.T) {
 		g.Edges = append(g.Edges, model.Edge{ID: "f", From: "z", To: "a", ToCard: card})
 		pg := laid(straight, true, false, g)
 		pg.Edges[1].Points = []model.Point{{X: 0, Y: -40}, {X: 0, Y: 0}} // into a's top face
-		got := hemmed(context.Background(), g, cfg, model.Right, pg)
-		assert.InDelta(t, w+2*gap, got["e"].Along, 1e-9)
+		got := hemmed(context.Background(), g, cfg, model.Right, pg, nil)
+		assert.InDelta(t, w+2*gap, got["e"].room.Along, 1e-9)
 	})
 	t.Run("an adorned edge's envelope", func(t *testing.T) {
 		g := graphOf(text, "", "")
 		g.Edges[0].Relation = model.RelationComposition
-		got := hemmed(context.Background(), g, cfg, model.Right, laid(straight, true, false, g))
-		assert.InDelta(t, w+2*cfg.EnvDepth, got["e"].Along, 1e-9)
+		got := hemmed(context.Background(), g, cfg, model.Right, laid(straight, true, false, g), nil)
+		assert.InDelta(t, w+2*cfg.EnvDepth, got["e"].room.Along, 1e-9)
 	})
 	t.Run("an unresolved cardinality, at its end", func(t *testing.T) {
 		g := graphOf("", card, "")
-		got := hemmed(context.Background(), g, cfg, model.Down, laid([]model.Point{{X: 0, Y: 40}, {X: 0, Y: 240}}, false, true, g))
-		assert.Equal(t, holds{"e": {Across: [2]float64{cw + 2*cfg.CardStep, 0}}}, got, "the card's extent across the flow is its width under DOWN")
+		got := hemmed(context.Background(), g, cfg, model.Down, laid([]model.Point{{X: 0, Y: 40}, {X: 0, Y: 240}}, false, true, g), nil)
+		assert.Equal(t, holds{"e": {room: lgraph.LabelRoom{Across: [2]float64{cw + 2*cfg.CardStep, 0}}, card: [2]bool{true, false}}}, got, "the card's extent across the flow is its width under DOWN")
 	})
 	t.Run("control: a resolved label", func(t *testing.T) {
 		g := graphOf(text, "", "")
-		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Right, laid(straight, false, false, g)))
+		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Right, laid(straight, false, false, g), nil))
 	})
 	t.Run("control: a wire long enough", func(t *testing.T) {
 		g := graphOf(text, "", "")
 		long := []model.Point{{X: 0, Y: 40}, {X: 0, Y: 40 + w + 2*gap}}
-		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Right, laid(long, true, false, g)))
+		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Right, laid(long, true, false, g), nil))
 	})
 	t.Run("control: a bent wire", func(t *testing.T) {
 		g := graphOf(text, "", "")
 		bent := []model.Point{{X: 0, Y: 40}, {X: 0, Y: 54}, {X: 30, Y: 54}, {X: 30, Y: 68}}
-		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Right, laid(bent, true, false, g)))
+		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Right, laid(bent, true, false, g), nil))
 	})
 	t.Run("control: upright, the label shorter than its wire", func(t *testing.T) {
 		g := graphOf(text, "", "")
-		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Down, laid([]model.Point{{X: 0, Y: 40}, {X: 0, Y: 88}}, true, false, g)))
+		assert.Nil(t, hemmed(context.Background(), g, cfg, model.Down, laid([]model.Point{{X: 0, Y: 40}, {X: 0, Y: 88}}, true, false, g), nil))
 	})
 	t.Run("control: the text profile", func(t *testing.T) {
 		g := graphOf(text, "", "")
-		assert.Nil(t, hemmed(context.Background(), g, TextConfig(model.Right), model.Right, laid(straight, true, false, g)))
+		assert.Nil(t, hemmed(context.Background(), g, TextConfig(model.Right), model.Right, laid(straight, true, false, g), nil))
 	})
 }
 
@@ -426,10 +427,10 @@ func TestPlaceLabels_OnlyAHeldLabelGoesFirst(t *testing.T) {
 	}
 	require.Greater(t, w, 14.0, "the two labels' spots between the wires overlap")
 	left := 80 - cfg.LabelGap - w/2 // b's label left of its wire, centered
-	pg := lay(holds{"b": {Across: [2]float64{30, 0}}})
+	pg := lay(holds{"b": {room: lgraph.LabelRoom{Across: [2]float64{30, 0}}, card: [2]bool{true, false}}})
 	assert.InDelta(t, 40+cfg.LabelGap+w/2, pg.Edges[0].LabelPos.X, 1e-9, "control: a first, right of its wire")
 	assert.NotEqual(t, 70.0, pg.Edges[1].LabelPos.Y, "control: b not at its run's middle left")
-	pg = lay(holds{"b": {Along: 60, Across: [2]float64{30, 30}}})
+	pg = lay(holds{"b": {room: lgraph.LabelRoom{Along: 60, Across: [2]float64{30, 30}}, label: true}})
 	assert.InDelta(t, left, pg.Edges[1].LabelPos.X, 1e-9, "b first, left of its wire")
 	assert.InDelta(t, 70, pg.Edges[1].LabelPos.Y, 1e-9, "at its run's middle")
 	assert.Less(t, pg.Edges[0].LabelPos.X, 40.0, "a then left of its own")
@@ -486,6 +487,7 @@ func TestLayout_AFailedSecondRunKeepsTheFirst(t *testing.T) {
 	require.Len(t, kept, 1)
 	assert.Equal(t, false, kept[0]["kept"])
 	assert.Contains(t, kept[0]["error"], "context canceled")
+	assert.EqualValues(t, 0, kept[0]["held"], "no previous carrier held any")
 }
 
 // TestLayout_OnlyAGraphUpToTheBoundRunsAgainForRoom pins S8's bound on the
@@ -535,8 +537,264 @@ func TestLayout_OnlyAGraphUpToTheBoundRunsAgainForRoom(t *testing.T) {
 				assert.Equal(t, false, kept[0]["kept"], "the first run stands")
 				assert.Equal(t, float64(size), kept[0]["size"])
 				assert.Equal(t, float64(bound), kept[0]["max"])
+				assert.EqualValues(t, 0, kept[0]["held"], "no previous carrier held any")
 				assert.Zero(t, second, "no second run")
 				assert.True(t, label.LabelUnresolved, "%s: the first run's label", c.edge)
+			})
+		}
+	}
+}
+
+// Examples of a layout whose label room kept its second run, from the
+// random-graph probe (-probe.spec): the labelled congruent probe's seed
+// 266, and the labelled flat-edges probe's seed 279 with and without n4,
+// the node the probe deletes.
+const (
+	keptForLabelRoom      = "testdata/a-layout-kept-for-its-label-room.json"
+	labelledFlatEdges     = "testdata/labelled-flat-edges.json"
+	labelledFlatEdgesLess = "testdata/labelled-flat-edges-less-a-node.json"
+)
+
+// heldRecords are the records of a layout's held labels (S13, Label
+// room): previous_held, the label_room records that name a held label,
+// and label_room_kept.
+func heldRecords(t *testing.T, log *bytes.Buffer) (previous map[string]any, rooms []string, kept map[string]any) {
+	t.Helper()
+	for _, r := range layoutdbgtest.Records(t, log) {
+		switch r["decision"] {
+		case "previous_held":
+			previous = r
+		case "label_room":
+			if r["held"] == true {
+				rooms = append(rooms, r["edge"].(string))
+			}
+		case "label_room_kept":
+			kept = r
+		}
+	}
+	return previous, rooms, kept
+}
+
+// withoutHeld is h with no held labels: a carrier as written before they
+// were recorded.
+func withoutHeld(h *model.LayoutHints) *model.LayoutHints {
+	c := *h
+	c.Held = nil
+	return &c
+}
+
+// TestLayout_ALayoutAnchoredOnItsOwnCarrierKeepsItsLabelRoom pins S13
+// (Label room) and C18.1 on a layout whose label room kept its second run
+// (S8, Label room): the labelled congruent probe's seed 266 under RIGHT
+// and LEFT finds no room for the labels of n5->n1#0 and n5->n1#1 beside
+// their short straight wire and keeps the run that makes room for them,
+// so its carrier holds both labels (C18, held). Anchored on that carrier,
+// the first run, on the second run's layers and order, finds neither
+// hemmed, and leaves as many label defects as the second run: the second
+// run keeps their room all the same and stands, and the layout reproduces,
+// carrier included. The controls: DOWN and UP, which keep their first run
+// and hold nothing. The subtests: a held label the graph no longer
+// carries is ignored, a relabelled edge keeps room for its new label, and
+// a text layout ignores held labels.
+func TestLayout_ALayoutAnchoredOnItsOwnCarrierKeepsItsLabelRoom(t *testing.T) {
+	cfg := screen()
+	example := func(t *testing.T, dir model.Direction) model.Graph {
+		return hemmedGraph(t, keptForLabelRoom, schema.ParseFlow, "", "", dir)
+	}
+	for _, dir := range []model.Direction{model.Right, model.Left, model.Down, model.Up} {
+		t.Run(dir.String(), func(t *testing.T) {
+			g := example(t, dir)
+			fresh, err := Layout(context.Background(), g, cfg, nil)
+			require.NoError(t, err)
+			ctx, log := layoutdbgtest.Capture()
+			again, err := Layout(ctx, g, cfg, fresh.LayoutHints)
+			require.NoError(t, err)
+			assert.Equal(t, layoutJSON(t, fresh), layoutJSON(t, again), "C18.1: anchored on its own carrier, the layout reproduces")
+			previous, rooms, kept := heldRecords(t, log)
+			if dir == model.Down || dir == model.Up {
+				assert.Nil(t, fresh.LayoutHints.Held, "control: the first run stands and holds nothing")
+				assert.Nil(t, previous, "control: no held label to read")
+				return
+			}
+			assert.Equal(t, map[string][]string{"n5->n1#0": {model.HeldLabel}, "n5->n1#1": {model.HeldLabel}}, fresh.LayoutHints.Held)
+			require.NotNil(t, previous)
+			assert.Equal(t, map[string]any{"n5->n1#0": []any{"label"}, "n5->n1#1": []any{"label"}}, previous["held"])
+			assert.Empty(t, previous["stale"])
+			assert.Equal(t, []string{"n5->n1#0", "n5->n1#1"}, rooms, "the room kept for both held labels")
+			require.NotNil(t, kept)
+			assert.Equal(t, true, kept["kept"])
+			assert.EqualValues(t, 2, kept["held"])
+			assert.Equal(t, kept["labels"], kept["labels_after"], "the second run saves no label defect: compared, it would lose")
+		})
+	}
+	t.Run("a held label the graph no longer carries is ignored", func(t *testing.T) {
+		g := example(t, model.Right)
+		fresh, err := Layout(context.Background(), g, cfg, nil)
+		require.NoError(t, err)
+		prev := *fresh.LayoutHints
+		prev.Held = map[string][]string{
+			"n5->n1#0":   {model.HeldLabel},                   // the edge is deleted
+			"n5->n1#1":   {model.HeldLabel, model.HeldToCard}, // its label removed, and it has no cardinality
+			"n7->n6#0":   {"middle"},                          // no such part
+			"src->n3":    {model.HeldFromCard},                // no cardinality
+			"gone->n0#0": {model.HeldLabel},                   // no such edge
+		}
+		edited := g
+		edited.Edges = slices.DeleteFunc(slices.Clone(g.Edges), func(e model.Edge) bool { return e.ID == "n5->n1#0" })
+		for i := range edited.Edges {
+			if edited.Edges[i].ID == "n5->n1#1" {
+				edited.Edges[i].Label = ""
+			}
+		}
+		ctx, log := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, edited, cfg, &prev)
+		require.NoError(t, err, "stale held labels never break a layout (C18.2)")
+		previous, rooms, _ := heldRecords(t, log)
+		require.NotNil(t, previous)
+		assert.Empty(t, previous["held"])
+		assert.Equal(t, map[string]any{
+			"n5->n1#0": []any{"label"}, "n5->n1#1": []any{"label", "to_card"}, "n7->n6#0": []any{"middle"},
+			"src->n3": []any{"from_card"}, "gone->n0#0": []any{"label"},
+		}, previous["stale"])
+		assert.Empty(t, rooms, "no room kept for a stale entry")
+		ignored, err := Layout(context.Background(), edited, cfg, withoutHeld(&prev))
+		require.NoError(t, err)
+		assert.Equal(t, layoutJSON(t, ignored), layoutJSON(t, pg), "as if the carrier held nothing")
+	})
+	t.Run("a relabelled edge keeps room for its new label", func(t *testing.T) {
+		g := example(t, model.Right)
+		fresh, err := Layout(context.Background(), g, cfg, nil)
+		require.NoError(t, err)
+		relabelled := g
+		relabelled.Edges = slices.Clone(g.Edges)
+		for i := range relabelled.Edges {
+			if relabelled.Edges[i].ID == "n5->n1#1" {
+				relabelled.Edges[i].Label = "a longer label than before"
+			}
+		}
+		ctx, log := layoutdbgtest.Capture()
+		pg, err := Layout(ctx, relabelled, cfg, fresh.LayoutHints)
+		require.NoError(t, err)
+		_, rooms, kept := heldRecords(t, log)
+		assert.Equal(t, []string{"n5->n1#0", "n5->n1#1"}, rooms, "the carrier names the part, never its text")
+		assert.Equal(t, true, kept["kept"])
+		_, along := size.Label("a longer label than before", cfg.Size)
+		for _, r := range layoutdbgtest.Records(t, log) {
+			if r["decision"] == "label_room" && r["edge"] == "n5->n1#1" {
+				assert.Greater(t, r["along"], along, "measured on the new label")
+			}
+		}
+		assert.Equal(t, map[string][]string{"n5->n1#0": {model.HeldLabel}, "n5->n1#1": {model.HeldLabel}}, pg.LayoutHints.Held)
+	})
+	t.Run("a text layout ignores held labels", func(t *testing.T) {
+		g := example(t, model.Right)
+		fresh, err := Layout(context.Background(), g, cfg, nil)
+		require.NoError(t, err)
+		require.NotEmpty(t, fresh.LayoutHints.Held)
+		ctx, log := layoutdbgtest.Capture()
+		text, err := Layout(ctx, g, TextConfig(model.Right), fresh.LayoutHints)
+		require.NoError(t, err)
+		previous, rooms, kept := heldRecords(t, log)
+		assert.Nil(t, previous, "no held label read in text")
+		assert.Empty(t, rooms)
+		assert.Nil(t, kept, "no second run in text")
+		assert.Nil(t, text.LayoutHints.Held, "a text carrier holds nothing")
+		without, err := Layout(context.Background(), g, TextConfig(model.Right), withoutHeld(fresh.LayoutHints))
+		require.NoError(t, err)
+		assert.Equal(t, layoutJSON(t, without), layoutJSON(t, text))
+	})
+}
+
+// TestLayout_AnAnchoredGraphOverTheBoundKeepsItsFirstRun pins S8's bound
+// on a layout anchored on a carrier that held room (S13, Label room; S0
+// step 7): the example of a layout kept for its label room under RIGHT,
+// 31 nodes and edges, its carrier holding two labels, padded with
+// unlinked nodes to 40 nodes and edges and anchored on that carrier, runs
+// again for the held labels and keeps that run, its carrier holding them
+// again; padded to 41, it keeps its first run with no second, so its
+// carrier holds nothing, and lays out as if the carrier held nothing,
+// while label_room_kept still says how many labels it held.
+func TestLayout_AnAnchoredGraphOverTheBoundKeepsItsFirstRun(t *testing.T) {
+	const bound = 40
+	cfg := screen()
+	g := hemmedGraph(t, keptForLabelRoom, schema.ParseFlow, "", "", model.Right)
+	fresh, err := Layout(context.Background(), g, cfg, nil)
+	require.NoError(t, err)
+	want := map[string][]string{"n5->n1#0": {model.HeldLabel}, "n5->n1#1": {model.HeldLabel}}
+	require.Equal(t, want, fresh.LayoutHints.Held)
+	require.Less(t, len(g.Nodes)+len(g.Edges), bound)
+	for _, size := range []int{bound, bound + 1} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			padded := g
+			padded.Nodes = slices.Clone(g.Nodes)
+			for i := 0; len(padded.Nodes)+len(padded.Edges) < size; i++ {
+				id := "pad" + strconv.Itoa(i)
+				padded.Nodes = append(padded.Nodes, model.Node{ID: id, Label: id})
+			}
+			ctx, log := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, padded, cfg, fresh.LayoutHints)
+			require.NoError(t, err)
+			second := 0
+			for _, r := range layoutdbgtest.Records(t, log) {
+				if r["run"] == "label_room" {
+					second++
+				}
+			}
+			_, _, kept := heldRecords(t, log)
+			require.NotNil(t, kept)
+			assert.EqualValues(t, 2, kept["held"])
+			if size <= bound {
+				assert.Equal(t, true, kept["kept"], "the held labels' run stands")
+				assert.Positive(t, second, "a second run")
+				assert.Equal(t, want, pg.LayoutHints.Held)
+				return
+			}
+			assert.Equal(t, false, kept["kept"], "the first run stands")
+			assert.Equal(t, float64(size), kept["size"])
+			assert.Equal(t, float64(bound), kept["max"])
+			assert.Zero(t, second, "no second run")
+			assert.Nil(t, pg.LayoutHints.Held, "its carrier holds nothing")
+			ignored, err := Layout(context.Background(), padded, cfg, withoutHeld(fresh.LayoutHints))
+			require.NoError(t, err)
+			assert.Equal(t, layoutJSON(t, ignored), layoutJSON(t, pg), "as if the carrier held nothing")
+		})
+	}
+}
+
+// TestLayout_ADeletionConvergesWithLabelledFlatEdges pins S13 (Label
+// room) and C18.5 with labelled flat edges: the labelled flat-edges
+// probe's seed 279 less n4, anchored on the whole graph's layout, falls
+// back on n0->n8#1 on its first run under RIGHT and LEFT, then finds no
+// room for n3->n7#0's label beside its short straight wire and keeps the
+// second run, which routes both flat edges; its carrier lists no fallback
+// and holds that label. Anchored again on that carrier, the first run
+// falls back on two flat edges and finds room for every label, yet the
+// second run keeps the held room, routes both flat edges again and
+// stands: the deletion converges in one step. The controls: DOWN and UP
+// on screen, and text in every direction.
+func TestLayout_ADeletionConvergesWithLabelledFlatEdges(t *testing.T) {
+	for _, dir := range []model.Direction{model.Right, model.Left, model.Down, model.Up} {
+		for _, text := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s text=%v", dir, text), func(t *testing.T) {
+				cfg := screen()
+				if text {
+					cfg = TextConfig(dir)
+				}
+				whole := hemmedGraph(t, labelledFlatEdges, schema.ParseFlow, "", "", dir)
+				smaller := hemmedGraph(t, labelledFlatEdgesLess, schema.ParseFlow, "", "", dir)
+				fresh, err := Layout(context.Background(), whole, cfg, nil)
+				require.NoError(t, err)
+				once, err := Layout(context.Background(), smaller, cfg, fresh.LayoutHints)
+				require.NoError(t, err)
+				twice, err := Layout(context.Background(), smaller, cfg, once.LayoutHints)
+				require.NoError(t, err)
+				assert.Equal(t, layoutJSON(t, once), layoutJSON(t, twice), "C18.5: a deletion converges in one step")
+				if !text && (dir == model.Right || dir == model.Left) {
+					assert.Equal(t, map[string][]string{"n3->n7#0": {model.HeldLabel}}, once.LayoutHints.Held)
+					assert.Empty(t, once.LayoutHints.Ranked, "the second run routes both flat edges")
+				} else {
+					assert.Nil(t, once.LayoutHints.Held, "control: nothing held")
+				}
 			})
 		}
 	}

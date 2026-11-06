@@ -117,7 +117,7 @@ func TestAnchor_ScopeOnlyAfterHoldsGivesItsOrder(t *testing.T) {
 
 func TestAnchor_KeepsBeforesDecisionsAndInputs(t *testing.T) {
 	// An unchanged pair merges to before's carrier; the inputs stay as
-	// they were, and reversed and ranked are before's.
+	// they were, and reversed, ranked and held are before's.
 	scope := func() model.ScopeHints {
 		return model.ScopeHints{
 			Layers: map[string]int{"a": 0, "b": 1, "c": 1},
@@ -126,15 +126,31 @@ func TestAnchor_KeepsBeforesDecisionsAndInputs(t *testing.T) {
 	}
 	before := carrier(map[string]model.ScopeHints{"": scope(), "g": scope()})
 	before.Reversed, before.Ranked = []string{"r1"}, []string{"f1"}
+	before.Held = map[string][]string{"h1": {model.HeldLabel}}
 	after := carrier(map[string]model.ScopeHints{"": scope(), "g": scope()})
 	after.Reversed = []string{"r2"}
+	after.Held = map[string][]string{"h2": {model.HeldLabel}}
 	got := UnionGraph{}.Anchor(before, after)
 	want := carrier(map[string]model.ScopeHints{"": scope(), "g": scope()})
 	want.Reversed, want.Ranked = []string{"r1"}, []string{"f1"}
+	want.Held = map[string][]string{"h1": {model.HeldLabel}}
 	assert.Equal(t, want, got)
 	assert.Equal(t, want, before, "before is not changed")
 	got.Scopes[""].Order["a"] = 9
 	got.Reversed[0] = "x"
+	got.Held["h1"][0] = "x"
 	assert.Equal(t, 0, before.Scopes[""].Order["a"], "the result shares no map with before")
 	assert.Equal(t, "r1", before.Reversed[0], "the result shares no slice with before")
+	assert.Equal(t, model.HeldLabel, before.Held["h1"][0], "nor a held entry")
+}
+
+func TestAnchor_ARemovedEdgesHeldLabelIsRenamed(t *testing.T) {
+	// A label room before kept for an edge the union renamed is kept
+	// under the union's id; a carrier that held none holds none.
+	before := carrier(map[string]model.ScopeHints{})
+	before.Held = map[string][]string{"e": {model.HeldLabel, model.HeldFromCard}, "f": {model.HeldToCard}}
+	u := UnionGraph{RemovedEdgeIDs: map[string]string{"e": "e__removed"}}
+	got := u.Anchor(before, carrier(map[string]model.ScopeHints{}))
+	assert.Equal(t, map[string][]string{"e__removed": {model.HeldLabel, model.HeldFromCard}, "f": {model.HeldToCard}}, got.Held)
+	assert.Nil(t, u.Anchor(carrier(map[string]model.ScopeHints{}), before).Held, "after's held is not read")
 }
