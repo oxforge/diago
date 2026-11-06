@@ -487,6 +487,7 @@ func TestLayout_AFailedSecondRunKeepsTheFirst(t *testing.T) {
 	require.Len(t, kept, 1)
 	assert.Equal(t, false, kept[0]["kept"])
 	assert.Contains(t, kept[0]["error"], "context canceled")
+	assert.EqualValues(t, 0, kept[0]["held"], "no previous carrier held any")
 }
 
 // TestLayout_OnlyAGraphUpToTheBoundRunsAgainForRoom pins S8's bound on the
@@ -536,6 +537,7 @@ func TestLayout_OnlyAGraphUpToTheBoundRunsAgainForRoom(t *testing.T) {
 				assert.Equal(t, false, kept[0]["kept"], "the first run stands")
 				assert.Equal(t, float64(size), kept[0]["size"])
 				assert.Equal(t, float64(bound), kept[0]["max"])
+				assert.EqualValues(t, 0, kept[0]["held"], "no previous carrier held any")
 				assert.Zero(t, second, "no second run")
 				assert.True(t, label.LabelUnresolved, "%s: the first run's label", c.edge)
 			})
@@ -701,6 +703,62 @@ func TestLayout_ALayoutAnchoredOnItsOwnCarrierKeepsItsLabelRoom(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, layoutJSON(t, without), layoutJSON(t, text))
 	})
+}
+
+// TestLayout_AnAnchoredGraphOverTheBoundKeepsItsFirstRun pins S8's bound
+// on a layout anchored on a carrier that held room (S13, Label room; S0
+// step 7): the example of a layout kept for its label room under RIGHT,
+// 31 nodes and edges, its carrier holding two labels, padded with
+// unlinked nodes to 40 nodes and edges and anchored on that carrier, runs
+// again for the held labels and keeps that run, its carrier holding them
+// again; padded to 41, it keeps its first run with no second, so its
+// carrier holds nothing, and lays out as if the carrier held nothing,
+// while label_room_kept still says how many labels it held.
+func TestLayout_AnAnchoredGraphOverTheBoundKeepsItsFirstRun(t *testing.T) {
+	const bound = 40
+	cfg := screen()
+	g := hemmedGraph(t, keptForLabelRoom, schema.ParseFlow, "", "", model.Right)
+	fresh, err := Layout(context.Background(), g, cfg, nil)
+	require.NoError(t, err)
+	want := map[string][]string{"n5->n1#0": {model.HeldLabel}, "n5->n1#1": {model.HeldLabel}}
+	require.Equal(t, want, fresh.LayoutHints.Held)
+	require.Less(t, len(g.Nodes)+len(g.Edges), bound)
+	for _, size := range []int{bound, bound + 1} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			padded := g
+			padded.Nodes = slices.Clone(g.Nodes)
+			for i := 0; len(padded.Nodes)+len(padded.Edges) < size; i++ {
+				id := "pad" + strconv.Itoa(i)
+				padded.Nodes = append(padded.Nodes, model.Node{ID: id, Label: id})
+			}
+			ctx, log := layoutdbgtest.Capture()
+			pg, err := Layout(ctx, padded, cfg, fresh.LayoutHints)
+			require.NoError(t, err)
+			second := 0
+			for _, r := range layoutdbgtest.Records(t, log) {
+				if r["run"] == "label_room" {
+					second++
+				}
+			}
+			_, _, kept := heldRecords(t, log)
+			require.NotNil(t, kept)
+			assert.EqualValues(t, 2, kept["held"])
+			if size <= bound {
+				assert.Equal(t, true, kept["kept"], "the held labels' run stands")
+				assert.Positive(t, second, "a second run")
+				assert.Equal(t, want, pg.LayoutHints.Held)
+				return
+			}
+			assert.Equal(t, false, kept["kept"], "the first run stands")
+			assert.Equal(t, float64(size), kept["size"])
+			assert.Equal(t, float64(bound), kept["max"])
+			assert.Zero(t, second, "no second run")
+			assert.Nil(t, pg.LayoutHints.Held, "its carrier holds nothing")
+			ignored, err := Layout(context.Background(), padded, cfg, withoutHeld(fresh.LayoutHints))
+			require.NoError(t, err)
+			assert.Equal(t, layoutJSON(t, ignored), layoutJSON(t, pg), "as if the carrier held nothing")
+		})
+	}
 }
 
 // TestLayout_ADeletionConvergesWithLabelledFlatEdges pins S13 (Label

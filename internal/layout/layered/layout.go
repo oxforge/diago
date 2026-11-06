@@ -99,12 +99,13 @@ const roomRunMax = 40
 // (wins); else, or when the second run fails, as on a deadline inside it,
 // the first. The second, when it wins, lists held in its carrier (C18,
 // held). A graph of more than roomRunMax nodes and edges keeps its first
-// run without a second, listed or not.
+// run without a second, listed or not. label_room_kept gives listed on
+// every path.
 func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, previous *model.LayoutHints, held holds, listed int, first *model.PositionedGraph) *model.PositionedGraph {
 	if n := len(g.Nodes) + len(g.Edges); n > roomRunMax {
 		layoutdbg.Decision(ctx, "label_room_kept",
 			"phase", "labels", "module", "diago", "spec_ref", "S8",
-			"edges", len(held), "kept", false, "size", n, "max", roomRunMax)
+			"edges", len(held), "held", listed, "kept", false, "size", n, "max", roomRunMax)
 		return first
 	}
 	again := layoutdbg.With(ctx, "run", "label_room")
@@ -112,7 +113,7 @@ func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, 
 	if err != nil {
 		layoutdbg.Decision(ctx, "label_room_kept",
 			"phase", "labels", "module", "diago", "spec_ref", "S8",
-			"edges", len(held), "kept", false, "error", err.Error())
+			"edges", len(held), "held", listed, "kept", false, "error", err.Error())
 		return first
 	}
 	placeTitles(again, dir, cfg, second)
