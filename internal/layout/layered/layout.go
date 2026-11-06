@@ -38,7 +38,8 @@ const noise = 1e-6
 // previous is a previous layout's carrier to anchor on (S13); the result
 // carries its own (C18). On screen, the labels and cardinalities previous
 // held room for that g still carries (previousHeld) keep their room on
-// that second run too, which then stands (S13, Label room).
+// that second run too, within the same bound, and that run then stands
+// unless it fails (S13, Label room).
 func Layout(ctx context.Context, g model.Graph, cfg Config, previous *model.LayoutHints) (*model.PositionedGraph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("layered: %w", err)
@@ -98,7 +99,7 @@ const roomRunMax = 40
 // (wins); else, or when the second run fails, as on a deadline inside it,
 // the first. The second, when it wins, lists held in its carrier (C18,
 // held). A graph of more than roomRunMax nodes and edges keeps its first
-// run without a second.
+// run without a second, listed or not.
 func roomRun(ctx context.Context, g model.Graph, sizes []size.Size, cfg Config, dir model.Direction, previous *model.LayoutHints, held holds, listed int, first *model.PositionedGraph) *model.PositionedGraph {
 	if n := len(g.Nodes) + len(g.Edges); n > roomRunMax {
 		layoutdbg.Decision(ctx, "label_room_kept",
