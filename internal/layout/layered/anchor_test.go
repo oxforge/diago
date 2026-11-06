@@ -568,16 +568,35 @@ func TestAnchoring_AFirstRowOneLayoutLacksShiftsNothing(t *testing.T) {
 // keeps four. At the root the carrier counts from 0; in group g, which x
 // feeds, from 1, below its first terminal row. Either way the unshifted
 // amount is the one nearest zero, so g's nodes keep the root's rows, one
-// lower.
+// lower. A stale entry counts too: with a gone node alone on the top row
+// and every other entry one row lower, zero is the gone node's row, the
+// amount that keeps b, c, d and e is now the unshifted one and wins the
+// tie, and a goes alone above them; the two cases above are its controls.
 func TestAnchoring_ZeroIsTheCarriersFirstLayer(t *testing.T) {
 	was := map[string]int{"a": 0, "b": 0, "c": 1, "d": 0, "e": 1}
 	want := map[string]int{"a": 0, "b": 0, "c": 1, "d": 1, "e": 1}
 	specs := []string{"b->e", "b->c", "a->d"}
+	aligned := func(recs []map[string]any) map[string]any {
+		r := record(recs, "layers_aligned", "")
+		require.NotNil(t, r)
+		return map[string]any{"shift": r["shift"], "adopted": r["adopted"], "shifts": r["shifts"]}
+	}
 
 	prev := model.NewLayoutHints()
 	maps.Copy(prev.Scope("").Layers, was)
-	pg, _ := anchored(t, graph(t, nil, specs...), screen(), prev)
+	pg, recs := anchored(t, graph(t, nil, specs...), screen(), prev)
 	assert.Equal(t, want, pg.LayoutHints.Scopes[""].Layers, "the control: at the root, the carrier counts from 0")
+	assert.Equal(t, map[string]any{"shift": 0.0, "adopted": 4.0, "shifts": []any{0.0, 1.0}}, aligned(recs))
+
+	stale := model.NewLayoutHints()
+	for id, l := range was {
+		stale.Scope("").Layers[id] = l + 1
+	}
+	stale.Scope("").Layers["gone"] = 0
+	pg, recs = anchored(t, graph(t, nil, specs...), screen(), stale)
+	assert.Equal(t, map[string]int{"a": 0, "b": 1, "c": 2, "d": 1, "e": 2}, pg.LayoutHints.Scopes[""].Layers,
+		"a stale top row is the zero: the tie goes to the amount that keeps b, c, d and e")
+	assert.Equal(t, map[string]any{"shift": 0.0, "adopted": 4.0, "shifts": []any{0.0, -1.0}}, aligned(recs))
 
 	g := grouped(graph(t, nil, append([]string{"x->a"}, specs...)...),
 		model.Group{ID: "g", Label: "G", Contains: []string{"a", "b", "c", "d", "e"}})
